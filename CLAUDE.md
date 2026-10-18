@@ -1,0 +1,289 @@
+# Cuentas Claras — app personal de finanzas (Flutter · Android/Huawei)
+
+Este archivo es la fuente de verdad del proyecto. Léelo completo antes de escribir código y
+respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
+
+## 1. Contexto
+
+- **Dueño y único usuario:** Abraham. No se publica en tiendas; se instala por APK.
+- **Teléfono:** Huawei **sin servicios de Google (GMS)**. Prohibido todo lo que dependa de GMS:
+  Firebase, Google Play Services, Play Integrity, Google Sign-In, `google_fonts` (descarga
+  fuentes en tiempo de ejecución), notificaciones push de FCM.
+- **PC:** Windows 11 con Flutter, Android Studio y VS Code ya instalados. Comandos en PowerShell.
+- **Idioma:** toda la interfaz y las respuestas en **español de México**.
+- **Origen del pedido:** quería una plantilla para registrar ingresos y gastos **fijos, variables y
+  de una sola exhibición**, más sencilla de llenar, dinámica, con gráficas, que "funcione sola"
+  todo el año y sirva por muchos años. Luego pidió que fuera una app nativa en su teléfono.
+- Nombre "Cuentas Claras" es **provisional**; centralízalo en una constante para cambiarlo fácil.
+
+### Entorno de esta PC (configurado y verificado el 18-oct-2026)
+
+- Windows 11, usuario `caop8`. El proyecto vive en el disco **D: (externo, "CAOP")**, que también
+  se usa en otra PC con usuario `caop`: no guardes rutas absolutas de C: en archivos versionados
+  (`android/local.properties` ya está en el `.gitignore` que genera Flutter; respétalo).
+- Flutter 3.47.7 stable (Dart 3.13.5) en `C:\Users\caop8\develop\flutter`, en el PATH de usuario.
+  Telemetría de Flutter y Dart desactivada.
+- JDK: Temurin 21 en `C:\Users\caop8\develop\jdk-21`, fijado con `flutter config --jdk-dir`.
+  **No uses el JBR de Android Studio** (es Java 25 y choca con Gradle).
+- Android SDK en `C:\Users\caop8\AppData\Local\Android\Sdk` (`ANDROID_HOME` de usuario):
+  platform-tools, `platforms/android-36`, `build-tools/37.0.0`, `ndk/28.2.13676358`. Licencias aceptadas.
+  El `sdkmanager` de 2026 es un envoltorio del nuevo `android sdk` y nombra los paquetes con `/`
+  (`platforms/android-36`), no con `;`.
+- `adb` en el PATH (platform-tools). Git 2.55 en el PATH.
+- `flutter doctor` marca Chrome y Visual Studio: son para web y escritorio Windows; ignóralos.
+- La carpeta `_setup/` solo tiene los scripts que dejaron listo este entorno. No es parte de la app:
+  agrégala al `.gitignore` y no la toques.
+
+## 2. Qué debe hacer (alcance v1)
+
+1. **Registrar en segundos** un gasto o ingreso: monto, categoría, tipo (Fijo / Variable / Único),
+   fecha (hoy por defecto) y concepto opcional.
+2. **Fijos que se registran solos:** sueldo, renta, teléfono, suscripciones, etc. Se capturan una vez
+   con su frecuencia y la app crea el movimiento cada vez que vence, aunque la app no se abra ese día.
+3. **Resumen del mes:** cuánto entró, cuánto salió, cuánto queda, % de ahorro, gasto por tipo,
+   presupuesto por categoría, próximos pagos fijos y últimos movimientos.
+4. **Análisis del año** con gráficas: ingresos vs gastos por mes, tipo de gasto por mes, gasto por
+   categoría y ahorro acumulado. Selector de año: sirve para cualquier año, sin "reiniciar" nada.
+5. **Categorías editables** con ícono, color y presupuesto mensual opcional.
+6. **Respaldo y exportación:** respaldo completo en JSON (guardar y restaurar) y exportación CSV
+   que abre en Excel. Recordatorio de respaldo, porque los datos viven solo en el teléfono.
+
+Fuera de v1 (ideas para después, no las hagas sin que las pida): bloqueo con PIN/huella,
+recordatorio diario para registrar gastos, widget de pantalla de inicio, exportar .xlsx real,
+sincronizar con la PC, varias monedas, cuentas/tarjetas separadas.
+
+## 3. Decisiones tomadas
+
+| Tema | Decisión | Por qué |
+|---|---|---|
+| Almacenamiento | SQLite local con `sqflite` | Datos privados, sin internet, robusto para años de registros |
+| Montos | Enteros en **centavos** (`int`) | Evita errores de redondeo con `double` |
+| Fechas | Texto `yyyy-MM-dd` (solo fecha, hora local) | Comparaciones simples, sin zonas horarias |
+| Estado | `ChangeNotifier` + `InheritedNotifier` (sin paquetes de estado) | Pocas dependencias |
+| Gráficas | `fl_chart` 1.x | Puro Dart, táctil |
+| Archivos | `file_picker` (`saveFile` con `bytes` y `pickFiles` con `withData`) | Usa el selector de Android (SAF), funciona sin GMS; no hace falta `share_plus` ni permisos de almacenamiento |
+| Idioma | `flutter_localizations` con `Locale('es','MX')` para el selector de fecha | — |
+| Formato | Moneda y meses formateados **a mano** en `lib/core` (no depender de `intl` ni de datos de locale) | Determinista y fácil de probar |
+| Íconos de categoría | Mapa fijo `String → Icons.*_rounded` | `IconData` dinámico rompe el tree-shaking del build release |
+| applicationId | `mx.abrakdabra.cuentas_claras` | **No cambiarlo nunca** después de instalar |
+| Firma | Keystore propio y fijo (ver §9) | Si cambia la firma, actualizar exige desinstalar = **se pierden los datos** |
+| Tema | Material 3, semilla `#0F766E` (verde azulado), claro/oscuro según el sistema | — |
+
+Dependencias: `sqflite`, `path`, `fl_chart`, `file_picker`, `flutter_localizations`.
+Dev: `flutter_test`, `flutter_lints`, `sqflite_common_ffi` (pruebas de BD en la PC),
+`flutter_launcher_icons`. Verifica en pub.dev las versiones actuales compatibles con el Flutter
+instalado antes de fijarlas, y no agregues otras sin justificarlo.
+
+Evita APIs deprecadas del Flutter actual: `withOpacity` → `withValues(alpha:)`,
+`Color.value` → `toARGB32()`, `DropdownButtonFormField(value:)`, `RadioListTile(groupValue:)`,
+`WillPopScope`. No pongas `GridView` dentro de `AlertDialog` (error de intrinsics); usa `Wrap`.
+
+## 4. Modelo de datos
+
+```sql
+CREATE TABLE categories(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,              -- 'expense' | 'income'
+  icon TEXT NOT NULL,              -- clave del mapa de íconos
+  color INTEGER NOT NULL,          -- ARGB
+  budget_cents INTEGER,            -- presupuesto MENSUAL, solo gastos, opcional
+  sort INTEGER NOT NULL DEFAULT 0,
+  archived INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE recurring(            -- "Fijos"
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  category_id INTEGER NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  frequency TEXT NOT NULL,         -- weekly|biweekly|monthly|bimonthly|quarterly|semiannual|annual
+  day INTEGER NOT NULL,            -- día de cobro (sale de start_date)
+  start_date TEXT NOT NULL,        -- primer pago
+  end_date TEXT,                   -- opcional, inclusivo
+  active INTEGER NOT NULL DEFAULT 1,
+  generated_until TEXT,            -- último día ya procesado
+  note TEXT
+);
+CREATE TABLE txns(                 -- movimientos
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date TEXT NOT NULL,
+  kind TEXT NOT NULL,              -- 'expense' | 'income'
+  nature TEXT NOT NULL,            -- 'fixed' | 'variable' | 'one_time'
+  category_id INTEGER NOT NULL,
+  amount_cents INTEGER NOT NULL,   -- siempre positivo; el signo lo da kind
+  note TEXT,
+  recurring_id INTEGER,            -- si lo generó un fijo
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_txns_date ON txns(date);
+CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT);  -- savings_goal, last_backup
+```
+
+Usa `onUpgrade` con versiones numeradas desde la v1 para que futuras migraciones no borren datos.
+
+### Categorías iniciales (se siembran en `onCreate`)
+
+Gastos: Vivienda, Servicios (luz, agua, gas, internet), Súper y despensa, Comida fuera, Transporte,
+Vehículo (moto/auto), Salud, Escuela, Suscripciones, Ropa y cuidado personal, Entretenimiento,
+Mascotas, Regalos, Deudas y tarjetas, Otros.
+
+Ingresos: Sueldo, Honorarios / freelance, Bonos y aguinaldo, Ventas, Rendimientos,
+Regalos recibidos, Reembolsos, Otros ingresos.
+
+Sin presupuestos precargados. **No** incluyas "Ahorro" como categoría de gasto: lo que no se gasta
+es el ahorro y así el % de ahorro sale correcto.
+
+## 5. Reglas de los fijos (recurrencia)
+
+Implementa la lógica como **funciones puras** en `lib/core/recurrence.dart`, con pruebas.
+
+`occurrencesBetween(frequency, day, start, end?, from, to)` devuelve las fechas de pago dentro de
+`[max(from, start), min(to, end)]`, ambos extremos inclusivos:
+
+- **Semanal:** `start`, `start + 7`, `start + 14`… (calcula días con `DateTime.utc` para no
+  depender de horario de verano).
+- **Quincenal:** dos pagos por mes. `a = day > 15 ? day - 15 : day`; si `a >= 15` los días son
+  15 y el último día del mes; si no, `a` y `a + 15` (topado al último día). Así "día 15" produce
+  15 y 30/31 (28/29 en febrero).
+- **Mensual, bimestral (2), trimestral (3), semestral (6), anual (12):** cada *n* meses desde el
+  mes de `start`, en `day`, topado al último día del mes (día 31 → 30 de abril, 28/29 de febrero).
+- Equivalente mensual para totales: semanal ×52/12, quincenal ×2, mensual ×1, bimestral ÷2,
+  trimestral ÷3, semestral ÷6, anual ÷12.
+
+**Generación** (`generateDue(today)` en el repositorio, dentro de una transacción):
+- Para cada fijo activo, crea un movimiento `nature='fixed'`, `recurring_id`, `note = nombre del
+  fijo` por cada fecha en `(generated_until, today]` (o desde `start_date` si nunca se generó).
+  Después pone `generated_until = today`. Correr dos veces el mismo día no duplica nada.
+- Se ejecuta al abrir la app, al volver a primer plano (`AppLifecycleState.resumed`) y al guardar
+  un fijo. Si la app no se abrió en semanas, al abrirla se ponen al día todos los pagos.
+- Si el primer pago es una fecha pasada, se registran los pagos desde entonces (dilo en la UI).
+- Editar un fijo afecta solo pagos futuros; los movimientos ya creados no cambian.
+- Pausar = `active = 0`. Al reactivar, `generated_until = ayer` para no cobrar el periodo pausado.
+- Borrar un fijo conserva sus movimientos (pone `recurring_id = NULL`), salvo que pida borrarlos.
+- Un movimiento generado se puede editar individualmente (p. ej. el recibo de luz cambió).
+
+**Pagos por venir** (no se guardan, se calculan): próximos 30 días para la lista del resumen, y
+lo que falta del mes visible para la proyección "quedarían $X". Para meses futuros, la proyección
+es el mes completo.
+
+## 6. Pantallas
+
+Barra inferior (`NavigationBar`, `IndexedStack`): **Inicio · Movimientos · Fijos · Análisis · Ajustes**.
+
+**Captura (hoja inferior, desde el botón + de Inicio y Movimientos)**
+- Gasto / Ingreso (`SegmentedButton`); monto grande con teclado numérico y foco automático.
+- Tipo: Variable (por defecto) / Único / Fijo, con una línea de ayuda que cambia según el tipo.
+- Si elige Fijo en un movimiento nuevo: interruptor "Repetir automáticamente" (encendido) y
+  frecuencia. Al guardar crea el fijo (empieza en la fecha elegida) y su primer movimiento.
+- Categorías como chips con ícono; fecha (Hoy por defecto, selector en español); concepto opcional.
+- Al editar: botón Eliminar. Aceptar "1234.5", "1,234.50" o "12,5" como montos válidos.
+
+**Inicio (mes seleccionado, ‹ octubre 2026 ›, tocar el mes abre un selector de mes/año)**
+- Tarjeta principal: Disponible (ingresos − gastos), ingresos, gastos, barra de "has gastado el X %
+  de lo que entró", % de ahorro contra la meta (20 % por defecto, editable).
+- En el mes actual: "Faltan fijos por $X → quedarían $Y".
+- Gasto por tipo: barra apilada Fijo/Variable/Único con montos.
+- Por categoría: gastado vs presupuesto con barra verde/ámbar/roja; tocar abre Movimientos filtrado.
+- Próximos pagos fijos (30 días). Últimos 5 movimientos con "Ver todos".
+- Aviso de respaldo si hay ≥15 movimientos y no se respalda hace 30 días o nunca.
+
+**Movimientos:** mes seleccionado, filtro Todo/Gastos/Ingresos, filtro por categoría y búsqueda
+(sin distinguir acentos). Lista agrupada por día con total del día ("Hoy", "Ayer", "Sáb 17 oct").
+Tocar edita; deslizar borra con "Deshacer" (quita el elemento de la lista en memoria *antes* de
+borrar en BD, o `Dismissible` lanza error).
+
+**Fijos:** totales mensuales equivalentes (ingresos fijos, gastos fijos, lo que queda para
+variables). Lista de ingresos fijos y gastos fijos con frecuencia ("Quincenal · días 15 y último",
+"Anual · 5 de marzo"), próximo pago y monto; pausados atenuados. Editor con nombre, tipo, monto,
+categoría, frecuencia, primer pago, fecha de fin opcional, pausar y eliminar.
+
+**Análisis (año seleccionado):** tarjetas de ingresos, gastos, ahorro, % ahorro, gasto promedio
+mensual (dividido entre meses con datos, no entre 12, porque empieza a usarla en octubre) y mes
+más caro. Gráficas: barras agrupadas ingresos vs gastos por mes; barras apiladas por tipo; dona por
+categoría (7 mayores + "Otras") con lista y %; línea de ahorro acumulado (hasta el mes actual si es
+el año en curso). Tabla compacta mes por mes. Tooltips táctiles con montos completos.
+
+**Ajustes:** Categorías (pestañas Gastos/Ingresos; crear, editar, borrar; si tiene movimientos se
+**archiva** en lugar de borrar), meta de ahorro (deslizador 0–50 %), Guardar respaldo (.json),
+Restaurar respaldo (confirmar: reemplaza todo), Exportar a Excel (.csv del año o de todo, UTF-8
+con BOM para que Excel respete acentos), "Último respaldo: hace N días", versión y la nota "Tus
+datos se guardan solo en este teléfono".
+
+Diseño: limpio, números grandes y legibles, colores fijos por significado (ingreso verde, gasto
+rojo, fijo azul, variable ámbar, único morado) en claro y oscuro. Pensado para una mano en un
+teléfono de ~390 dp de ancho: nada debe desbordar.
+
+## 7. Arquitectura sugerida
+
+```
+lib/
+  main.dart                 abre BD, AppState.init(), runApp
+  app.dart                  MaterialApp, tema, localización, AppScope (InheritedNotifier)
+  core/      dates.dart  money.dart  recurrence.dart          (puro, sin Flutter)
+  data/      models.dart database.dart seed.dart repository.dart backup.dart (CSV)
+  state/     app_state.dart  stats.dart                        (stats puro)
+  ui/        home_shell.dart  theme.dart
+             screens/ summary, movements, recurring, analysis, settings, categories
+             sheets/  txn_editor, recurring_editor, category_editor
+             widgets/ period_switcher, category_avatar, txn_tile, charts, common
+test/
+```
+
+`Repository.open({DatabaseFactory? factory, String? path})` para que las pruebas usen
+`databaseFactoryFfi` con `inMemoryDatabasePath`. `AppState` recibe un reloj inyectable
+(`DateTime Function() clock`) para probar fechas. Carga todos los movimientos en memoria (aun con
+varios años son pocos miles) y recarga después de cada cambio.
+
+## 8. Pruebas obligatorias
+
+- `money`: formato (`$1,234,567.89`, negativos, cero) y lectura de montos con coma/punto.
+- `recurrence`: día 31 en febrero y abril; quincenal día 15 y día 5; bimestral desde enero
+  (ene, mar, may…); anual; semanal; fecha de fin; inicio a mitad de mes; rango vacío.
+- `repository` (con ffi en memoria): fijo mensual desde 15-ene con hoy = 18-oct genera 10
+  movimientos; volver a generar no duplica; avanzar a 16-nov agrega 1; pausar y reactivar no
+  cobra lo pausado; respaldo JSON → restaurar en BD nueva conserva conteos y totales.
+- `stats`: totales por mes y tipo, % de ahorro, suma por categoría, ahorro acumulado.
+- Widget: la app arranca con BD en memoria en pantalla de teléfono
+  (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las 5
+  pestañas y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa `tester.runAsync`.
+
+Puerta de cada fase: `flutter analyze` sin errores ni warnings y `flutter test` en verde.
+
+## 9. Firma, versión e instalación
+
+1. Crear una sola vez el keystore **fuera del repo**, p. ej.
+   `& "$env:USERPROFILE\develop\jdk-21\bin\keytool.exe" -genkey -v -keystore $env:USERPROFILE\keys\cuentas_claras.jks -keyalg RSA -keysize 2048 -validity 10000 -alias cuentas`
+   (`keytool` no está en el PATH; usa esa ruta.)
+2. `android/key.properties` (en `.gitignore`) con la ruta y contraseñas; `build.gradle.kts` firma
+   el release con esa llave. Recuérdale a Abraham **guardar copia del .jks y su contraseña**:
+   si se pierde, la siguiente actualización obliga a desinstalar.
+3. Subir `versionCode` en cada entrega (`version: 1.0.0+N` en `pubspec.yaml`).
+4. `flutter build apk --release` → `build/app/outputs/flutter-apk/app-release.apk`. Renombrarlo a
+   `CuentasClaras-<versión>.apk`.
+5. Instalar: con el teléfono por USB y depuración activada, `adb install -r <apk>` (el `-r` conserva
+   datos). Si no hay cable, copiarlo al teléfono y abrirlo desde Archivos; en Huawei puede hacer
+   falta permitir "instalar apps desconocidas" o desactivar el Modo Puro temporalmente.
+6. Ícono: genera uno sencillo y original (fondo `#0F766E`, símbolo blanco) con
+   `flutter_launcher_icons`, ícono adaptable incluido. Nombre visible: "Cuentas Claras".
+
+Antes de entregar un APK, prueba en el teléfono que actualizar sobre la versión anterior conserva
+los datos.
+
+## 10. Plan por fases
+
+Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y qué sigue.
+
+| Fase | Entregable | Listo cuando |
+|---|---|---|
+| 0 | `flutter create --org mx.abrakdabra --project-name cuentas_claras --platforms android .`, dependencias, lints, git | Compila y corre el esqueleto |
+| 1 | `core/`, modelos, BD, siembra, repositorio, `generateDue` | Pruebas de §8 (money, recurrence, repository) en verde |
+| 2 | Captura y Movimientos | Registrar, editar, borrar/deshacer, filtrar y buscar funcionan |
+| 3 | Fijos | Crear/editar/pausar/borrar; se generan solos al abrir y al volver |
+| 4 | Inicio | Resumen, presupuestos, próximos pagos, proyección del mes |
+| 5 | Análisis | 4 gráficas + tarjetas + tabla, selector de año |
+| 6 | Ajustes, categorías, respaldo/restauración, CSV, recordatorio de respaldo | Respaldo → borrar datos → restaurar deja todo igual |
+| 7 | Ícono, firma fija, APK release, instalación en el Huawei | Instalado; una actualización conserva los datos |
+
+Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
+de agregar funciones nuevas.
