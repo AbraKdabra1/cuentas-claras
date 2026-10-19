@@ -8,18 +8,36 @@ import '../data/models.dart';
 /// Ingresos y gastos (ambos positivos, en centavos).
 typedef KindTotals = ({int income, int expense});
 
+/// Ingresos, gastos y apartados de fijos (positivos, en centavos).
+typedef FlowTotals = ({int income, int expense, int saving});
+
+/// Ingresos y gastos. Los apartados y retiros de ahorro no son ninguno de
+/// los dos (CLAUDE.md §5c).
 KindTotals sumByKind(Iterable<Txn> txns) {
   var income = 0;
   var expense = 0;
   for (final t in txns) {
-    if (t.isExpense) {
-      expense += t.amountCents;
-    } else {
-      income += t.amountCents;
+    switch (t.kind) {
+      case TxnKind.income:
+        income += t.amountCents;
+      case TxnKind.expense:
+        expense += t.amountCents;
+      case TxnKind.saving || TxnKind.withdrawal:
+        break;
     }
   }
   return (income: income, expense: expense);
 }
+
+/// Apartado neto: apartados menos retiros (puede ser negativo).
+int netSaved(Iterable<Txn> txns) => txns.fold(
+  0,
+  (sum, t) => switch (t.kind) {
+    TxnKind.saving => sum + t.amountCents,
+    TxnKind.withdrawal => sum - t.amountCents,
+    _ => sum,
+  },
+);
 
 /// `true` si el fijo sigue registrándose: activo y sin fecha de fin pasada.
 bool isRecurringRunning(Recurring r, DateTime today) =>
@@ -27,18 +45,22 @@ bool isRecurringRunning(Recurring r, DateTime today) =>
 
 /// Equivalente mensual de los fijos que siguen corriendo (ver
 /// [isRecurringRunning]): semanal ×52/12, quincenal ×2, anual ÷12, etc.
-KindTotals fixedMonthlyTotals(Iterable<Recurring> recurring, DateTime today) {
+FlowTotals fixedMonthlyTotals(Iterable<Recurring> recurring, DateTime today) {
   var income = 0;
   var expense = 0;
+  var saving = 0;
   for (final r in recurring) {
     if (!isRecurringRunning(r, today)) continue;
-    if (r.kind == TxnKind.expense) {
-      expense += r.monthlyCents;
-    } else {
-      income += r.monthlyCents;
+    switch (r.kind) {
+      case TxnKind.income:
+        income += r.monthlyCents;
+      case TxnKind.expense:
+        expense += r.monthlyCents;
+      case TxnKind.saving || TxnKind.withdrawal:
+        saving += r.monthlyCents;
     }
   }
-  return (income: income, expense: expense);
+  return (income: income, expense: expense, saving: saving);
 }
 
 /// Próximo pago que todavía no se ha registrado, o `null` si el fijo está en
@@ -56,13 +78,19 @@ class MonthSummary {
     required this.expense,
     required this.expenseByNature,
     required this.expenseByCategory,
+    this.saved = 0,
+    this.withdrawn = 0,
     this.txnCount = 0,
   });
 
   final int income;
   final int expense;
 
-  /// Movimientos del mes (gastos e ingresos).
+  /// Apartados de ahorro y retiros de lo apartado (no son gasto ni ingreso).
+  final int saved;
+  final int withdrawn;
+
+  /// Movimientos del mes (de todos los tipos).
   final int txnCount;
 
   bool get hasData => txnCount > 0;
@@ -73,12 +101,19 @@ class MonthSummary {
   /// Gastos por id de categoría (solo las que tienen gasto).
   final Map<int, int> expenseByCategory;
 
-  /// Ingresos menos gastos.
-  int get available => income - expense;
+  /// Apartados menos retiros.
+  int get netSaved => saved - withdrawn;
+
+  /// Ahorro del mes: ingresos menos gastos (lo apartado más lo que queda
+  /// libre).
+  int get balance => income - expense;
+
+  /// Disponible para gastar: ingresos − gastos − apartado neto.
+  int get available => balance - netSaved;
 
   /// Lo que no se gastó de lo que entró (0..1, negativo si se gastó de más);
-  /// `null` sin ingresos.
-  double? get savingsRate => income <= 0 ? null : (income - expense) / income;
+  /// incluye lo apartado. `null` sin ingresos.
+  double? get savingsRate => income <= 0 ? null : balance / income;
 
   /// Parte de lo que entró que ya se gastó; `null` sin ingresos.
   double? get spentRatio => income <= 0 ? null : expense / income;
@@ -87,19 +122,26 @@ class MonthSummary {
 MonthSummary monthSummary(Iterable<Txn> txns, int year, int month) {
   var income = 0;
   var expense = 0;
+  var saved = 0;
+  var withdrawn = 0;
   var count = 0;
   final byNature = {for (final n in Nature.values) n: 0};
   final byCategory = <int, int>{};
   for (final t in txns) {
     if (t.date.year != year || t.date.month != month) continue;
     count++;
-    if (t.isExpense) {
-      expense += t.amountCents;
-      byNature[t.nature] = byNature[t.nature]! + t.amountCents;
-      byCategory[t.categoryId] =
-          (byCategory[t.categoryId] ?? 0) + t.amountCents;
-    } else {
-      income += t.amountCents;
+    switch (t.kind) {
+      case TxnKind.expense:
+        expense += t.amountCents;
+        byNature[t.nature] = byNature[t.nature]! + t.amountCents;
+        byCategory[t.categoryId] =
+            (byCategory[t.categoryId] ?? 0) + t.amountCents;
+      case TxnKind.income:
+        income += t.amountCents;
+      case TxnKind.saving:
+        saved += t.amountCents;
+      case TxnKind.withdrawal:
+        withdrawn += t.amountCents;
     }
   }
   return MonthSummary(
@@ -107,6 +149,8 @@ MonthSummary monthSummary(Iterable<Txn> txns, int year, int month) {
     expense: expense,
     expenseByNature: byNature,
     expenseByCategory: byCategory,
+    saved: saved,
+    withdrawn: withdrawn,
     txnCount: count,
   );
 }
@@ -130,8 +174,11 @@ class YearSummary {
   int get income => months.fold(0, (sum, m) => sum + m.income);
   int get expense => months.fold(0, (sum, m) => sum + m.expense);
 
-  /// Ingresos menos gastos del año.
+  /// Ingresos menos gastos del año (incluye lo apartado).
   int get savings => income - expense;
+
+  /// Apartados menos retiros del año.
+  int get netSaved => months.fold(0, (sum, m) => sum + m.netSaved);
 
   double? get savingsRate => income <= 0 ? null : savings / income;
 
@@ -169,7 +216,7 @@ class YearSummary {
   /// Ahorro acumulado al cierre de cada mes, de enero a `upToMonth`.
   List<int> cumulativeSavings(int upToMonth) {
     var sum = 0;
-    return [for (var i = 0; i < upToMonth; i++) sum += months[i].available];
+    return [for (var i = 0; i < upToMonth; i++) sum += months[i].balance];
   }
 }
 
@@ -255,28 +302,43 @@ List<UpcomingPayment> upcomingPayments(
 
 /// Lo que falta por registrar de fijos en un mes: en el mes actual, lo que
 /// queda; en meses futuros, el mes completo; en meses pasados, nada.
-KindTotals pendingFixedInMonth(
+FlowTotals pendingFixedInMonth(
   Iterable<Recurring> recurring,
   DateTime today,
   int year,
   int month,
 ) {
   final end = DateTime.utc(year, month + 1, 0);
-  if (end.isBefore(today)) return (income: 0, expense: 0);
+  if (end.isBefore(today)) return (income: 0, expense: 0, saving: 0);
   var income = 0;
   var expense = 0;
+  var saving = 0;
   for (final p in upcomingPayments(
     recurring,
     DateTime.utc(year, month, 1),
     end,
   )) {
-    if (p.recurring.kind == TxnKind.expense) {
-      expense += p.recurring.amountCents;
-    } else {
-      income += p.recurring.amountCents;
+    final cents = p.recurring.amountCents;
+    switch (p.recurring.kind) {
+      case TxnKind.income:
+        income += cents;
+      case TxnKind.expense:
+        expense += cents;
+      case TxnKind.saving || TxnKind.withdrawal:
+        saving += cents;
     }
   }
-  return (income: income, expense: expense);
+  return (income: income, expense: expense, saving: saving);
+}
+
+/// Saldo apartado por categoría de ahorro (apartados − retiros de siempre).
+Map<int, int> savedByCategory(Iterable<Txn> txns) {
+  final out = <int, int>{};
+  for (final t in txns) {
+    if (!t.kind.isSavings) continue;
+    out[t.categoryId] = (out[t.categoryId] ?? 0) - t.signedCents;
+  }
+  return out;
 }
 
 /// Gasto del mes en una categoría de gastos.

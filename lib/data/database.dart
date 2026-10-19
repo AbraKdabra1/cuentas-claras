@@ -7,7 +7,14 @@ const String kDbFileName = 'cuentas_claras.db';
 
 /// Versión actual del esquema. Para cambiarlo: súbela y agrega la migración
 /// correspondiente en [_migrations]; nunca borres ni recrees tablas con datos.
-const int kDbVersion = 2;
+const int kDbVersion = 3;
+
+/// Crea la categoría "Ahorro" (tipo apartado) si no hay ninguna de ese tipo.
+/// Lo usan la migración v3 y la restauración de respaldos viejos.
+const String kEnsureSavingCategorySql = '''
+INSERT INTO categories(name, kind, icon, color, sort, archived)
+SELECT 'Ahorro', 'saving', 'savings', 4278225275, 0, 0
+WHERE NOT EXISTS (SELECT 1 FROM categories WHERE kind = 'saving')''';
 
 const List<String> _schemaV1 = [
   '''
@@ -82,6 +89,9 @@ CREATE TABLE debt_moves(
     'ALTER TABLE txns ADD COLUMN debt_id INTEGER',
     'ALTER TABLE recurring ADD COLUMN debt_id INTEGER',
   ],
+  // v3: apartados de ahorro (fase 8). `kind` ya es texto: solo hace falta
+  // una categoría de ahorro para empezar.
+  3: [kEnsureSavingCategorySql],
 };
 
 Future<void> _migrate(Database db, int from, int to) async {

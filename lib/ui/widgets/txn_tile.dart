@@ -48,10 +48,22 @@ class TxnTile extends StatelessWidget {
             if (showDate)
               TextSpan(text: '${relativeDayLabel(txn.date, state.today)} · '),
             if (hasNote) TextSpan(text: '$catName · '),
-            TextSpan(
-              text: txn.nature.label,
-              style: TextStyle(color: colors.nature(txn.nature)),
-            ),
+            if (txn.kind == TxnKind.withdrawal)
+              TextSpan(
+                text: txn.kind.label,
+                style: TextStyle(color: colors.saving),
+              )
+            else ...[
+              if (txn.kind == TxnKind.saving)
+                TextSpan(
+                  text: '${txn.kind.label} · ',
+                  style: TextStyle(color: colors.saving),
+                ),
+              TextSpan(
+                text: txn.nature.label,
+                style: TextStyle(color: colors.nature(txn.nature)),
+              ),
+            ],
             if (debt != null) TextSpan(text: ' · ${debt.name}'),
           ],
         ),

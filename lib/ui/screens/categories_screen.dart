@@ -17,9 +17,12 @@ class CategoriesScreen extends StatefulWidget {
 
 class _CategoriesScreenState extends State<CategoriesScreen>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 2, vsync: this);
+  late final TabController _tabs = TabController(
+    length: TxnKind.categoryKinds.length,
+    vsync: this,
+  );
 
-  TxnKind get _kind => _tabs.index == 0 ? TxnKind.expense : TxnKind.income;
+  TxnKind get _kind => TxnKind.categoryKinds[_tabs.index];
 
   @override
   void dispose() {
@@ -34,17 +37,16 @@ class _CategoriesScreenState extends State<CategoriesScreen>
         title: const Text('Categorías'),
         bottom: TabBar(
           controller: _tabs,
-          tabs: const [
-            Tab(text: 'Gastos'),
-            Tab(text: 'Ingresos'),
+          tabs: [
+            for (final k in TxnKind.categoryKinds)
+              Tab(text: categoryKindTitle(k)),
           ],
         ),
       ),
       body: TabBarView(
         controller: _tabs,
-        children: const [
-          _CategoryList(kind: TxnKind.expense),
-          _CategoryList(kind: TxnKind.income),
+        children: [
+          for (final k in TxnKind.categoryKinds) _CategoryList(kind: k),
         ],
       ),
       floatingActionButton: FloatingActionButton(

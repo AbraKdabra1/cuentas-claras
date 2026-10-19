@@ -262,6 +262,7 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
           segments: const [
             ButtonSegment(value: TxnKind.expense, label: Text('Gasto')),
             ButtonSegment(value: TxnKind.income, label: Text('Ingreso')),
+            ButtonSegment(value: TxnKind.saving, label: Text('Ahorro')),
           ],
           selected: {_kind},
           showSelectedIcon: false,
@@ -277,9 +278,12 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
           maxLength: 60,
           decoration: InputDecoration(
             labelText: 'Nombre',
-            hintText: _kind == TxnKind.expense
-                ? 'Ej. Renta, Netflix, Teléfono'
-                : 'Ej. Sueldo, Renta que cobro',
+            hintText: switch (_kind) {
+              TxnKind.income => 'Ej. Sueldo, Renta que cobro',
+              TxnKind.saving ||
+              TxnKind.withdrawal => 'Ej. Ahorro quincenal, Fondo de emergencia',
+              TxnKind.expense => 'Ej. Renta, Netflix, Teléfono',
+            },
             border: const OutlineInputBorder(),
             errorText: _nameError,
             counterText: '',

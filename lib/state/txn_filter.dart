@@ -20,8 +20,9 @@ class TxnFilter {
   TxnFilter withCategory(int? categoryId) =>
       TxnFilter(kind: kind, categoryId: categoryId);
 
+  /// El filtro "Ahorro" (`TxnKind.saving`) incluye también los retiros.
   bool matches(Txn t) =>
-      (kind == null || t.kind == kind) &&
+      (kind == null || t.kind == kind || t.kind.categoryKind == kind) &&
       (categoryId == null || t.categoryId == categoryId);
 
   @override
@@ -59,7 +60,8 @@ class DayGroup {
   final DateTime date;
   final List<Txn> txns;
 
-  /// Ingresos menos gastos del día.
+  /// Efecto del día en lo disponible: ingresos y retiros de ahorro menos
+  /// gastos y apartados.
   int get netCents => txns.fold(0, (sum, t) => sum + t.signedCents);
 }
 

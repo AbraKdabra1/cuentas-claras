@@ -19,23 +19,27 @@ import '../widgets/period_switcher.dart';
 import '../widgets/txn_tile.dart';
 
 /// "Faltan fijos por $X. Al cerrar el mes quedarían $Y." (mes actual) o
-/// "Fijos del mes…" (meses futuros). `null` si no hay fijos pendientes.
+/// "Fijos del mes…" (meses futuros). Los apartados fijos pendientes también
+/// restan de lo que quedaría para gastar. `null` si no hay fijos pendientes.
 /// Sin "→": no todas las fuentes del teléfono la tienen.
 String? projectionText(
-  KindTotals pending,
+  FlowTotals pending,
   int available, {
   required bool futureMonth,
 }) {
-  if (pending.income == 0 && pending.expense == 0) return null;
-  final left = available + pending.income - pending.expense;
+  if (pending.income == 0 && pending.expense == 0 && pending.saving == 0) {
+    return null;
+  }
+  final left = available + pending.income - pending.expense - pending.saving;
   final head = futureMonth ? 'Fijos del mes' : 'Faltan fijos';
-  final what = switch ((pending.income > 0, pending.expense > 0)) {
-    (true, true) =>
-      '$head: entran ${formatMoney(pending.income)} y salen '
-          '${formatMoney(pending.expense)}',
-    (true, false) => '$head: entran ${formatMoney(pending.income)}',
-    _ => '$head por ${formatMoney(pending.expense)}',
-  };
+  final parts = [
+    if (pending.income > 0) 'entran ${formatMoney(pending.income)}',
+    if (pending.expense > 0) 'salen ${formatMoney(pending.expense)}',
+    if (pending.saving > 0) 'apartas ${formatMoney(pending.saving)}',
+  ];
+  final what = pending.income == 0 && pending.saving == 0
+      ? '$head por ${formatMoney(pending.expense)}'
+      : '$head: ${parts.length == 1 ? parts.single : '${parts.sublist(0, parts.length - 1).join(', ')} y ${parts.last}'}';
   return '$what. Al cerrar el mes quedarían ${formatMoney(left)}.';
 }
 
@@ -103,6 +107,15 @@ class SummaryScreen extends StatelessWidget {
                   futureMonth: isFuture,
                 ),
               ),
+              if (state.txns.any((t) => t.kind.isSavings))
+                _SavingsCard(
+                  balance: state.savedBalance,
+                  thisMonth: summary.netSaved,
+                  onTap: () {
+                    state.setFilter(const TxnFilter(kind: TxnKind.saving));
+                    onShowMovements();
+                  },
+                ),
               if (openDebts.isNotEmpty)
                 _DebtsCard(statuses: openDebts, onTap: onShowDebts),
               _Section(
@@ -345,6 +358,7 @@ class _MainCard extends StatelessWidget {
     final spent = summary.spentRatio;
     final savings = summary.savingsRate;
     final metGoal = savings != null && savings * 100 >= goalPercent;
+    final netSaved = summary.netSaved;
 
     return Card.filled(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -354,7 +368,8 @@ class _MainCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Disponible',
+              // Con apartados, lo disponible ya no incluye lo ahorrado.
+              netSaved == 0 ? 'Disponible' : 'Disponible para gastar',
               style: theme.textTheme.labelLarge?.copyWith(
                 color: scheme.onSurfaceVariant,
               ),
@@ -391,6 +406,25 @@ class _MainCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (netSaved != 0) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Icon(Icons.savings_rounded, size: 20, color: colors.saving),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      netSaved > 0
+                          ? 'Apartaste ${formatMoney(netSaved)} para tu ahorro'
+                          : 'Retiraste ${formatMoney(-netSaved)} de tu ahorro',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colors.saving,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 16),
             if (spent == null)
               Text('Aún no registras ingresos este mes.', style: muted)
@@ -424,7 +458,11 @@ class _MainCard extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Ahorro: ${formatPercent(savings)} · meta $goalPercent %',
+                      netSaved > 0
+                          ? 'Ahorro: ${formatPercent(savings)} con lo apartado '
+                                '· meta $goalPercent %'
+                          : 'Ahorro: ${formatPercent(savings)} · meta '
+                                '$goalPercent %',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: savings < 0 ? colors.expense : null,
                       ),
@@ -451,6 +489,62 @@ class _MainCard extends StatelessWidget {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SavingsCard extends StatelessWidget {
+  const _SavingsCard({
+    required this.balance,
+    required this.thisMonth,
+    required this.onTap,
+  });
+
+  /// Saldo apartado de siempre.
+  final int balance;
+
+  /// Apartado neto del mes que se ve.
+  final int thisMonth;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.appColors;
+    final scheme = Theme.of(context).colorScheme;
+    return Card.outlined(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        onTap: onTap,
+        leading: CircleAvatar(
+          backgroundColor: colors.saving.withValues(alpha: 0.15),
+          foregroundColor: colors.saving,
+          child: const Icon(Icons.savings_rounded),
+        ),
+        title: Text.rich(
+          TextSpan(
+            text: 'Ahorro apartado: llevas ',
+            children: [
+              TextSpan(
+                text: formatMoney(balance),
+                style: TextStyle(
+                  color: colors.saving,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+        subtitle: Text(
+          thisMonth == 0
+              ? 'Nada apartado este mes'
+              : 'Este mes: ${formatMoney(thisMonth, signed: true)}',
+        ),
+        trailing: Icon(
+          Icons.chevron_right_rounded,
+          color: scheme.onSurfaceVariant,
         ),
       ),
     );
@@ -695,7 +789,9 @@ class _UpcomingList extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
-                        relativeDayLabel(p.date, today),
+                        p.recurring.kind == TxnKind.saving
+                            ? '${relativeDayLabel(p.date, today)} · apartado'
+                            : relativeDayLabel(p.date, today),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -705,10 +801,11 @@ class _UpcomingList extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Text(
+                  // Efecto en lo disponible: solo los ingresos suman.
                   formatMoney(
-                    p.recurring.kind == TxnKind.expense
-                        ? -p.recurring.amountCents
-                        : p.recurring.amountCents,
+                    p.recurring.kind == TxnKind.income
+                        ? p.recurring.amountCents
+                        : -p.recurring.amountCents,
                     signed: true,
                   ),
                   style: TextStyle(

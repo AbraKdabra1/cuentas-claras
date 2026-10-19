@@ -107,6 +107,7 @@ class _FixedList extends StatelessWidget {
 
     final incomes = sortedOf(TxnKind.income);
     final expenses = sortedOf(TxnKind.expense);
+    final savings = sortedOf(TxnKind.saving);
 
     if (all.isEmpty) {
       return EmptyState(
@@ -114,8 +115,8 @@ class _FixedList extends StatelessWidget {
         title: 'Aún no tienes fijos',
         message:
             'Agrega lo que se repite con el mismo monto: sueldo, renta, '
-            'teléfono, suscripciones. La app los registra sola cada vez que '
-            'toca, aunque no la abras ese día.',
+            'teléfono, suscripciones o tu ahorro de cada quincena. La app '
+            'los registra sola cada vez que toca, aunque no la abras ese día.',
         action: FilledButton.tonalIcon(
           onPressed: () => showRecurringEditor(context),
           icon: const Icon(Icons.add_rounded),
@@ -137,6 +138,10 @@ class _FixedList extends StatelessWidget {
           for (final e in expenses)
             _RecurringTile(recurring: e.r, next: e.next),
         ],
+        if (savings.isNotEmpty) ...[
+          const _GroupHeader('Apartados fijos'),
+          for (final e in savings) _RecurringTile(recurring: e.r, next: e.next),
+        ],
       ],
     );
   }
@@ -145,14 +150,41 @@ class _FixedList extends StatelessWidget {
 class _FixedSummary extends StatelessWidget {
   const _FixedSummary({required this.totals});
 
-  final KindTotals totals;
+  final FlowTotals totals;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.appColors;
-    final left = totals.income - totals.expense;
+    final left = totals.income - totals.expense - totals.saving;
     final muted = theme.colorScheme.onSurfaceVariant;
+    final stats = [
+      AmountStat(
+        label: 'Ingresos fijos',
+        cents: totals.income,
+        color: colors.income,
+      ),
+      AmountStat(
+        label: 'Gastos fijos',
+        cents: totals.expense,
+        color: colors.expense,
+      ),
+      if (totals.saving > 0)
+        AmountStat(
+          label: 'Apartados fijos',
+          cents: totals.saving,
+          color: colors.saving,
+        ),
+      AmountStat(
+        label: 'Para variables',
+        cents: left,
+        color: left < 0 ? colors.expense : theme.colorScheme.onSurface,
+      ),
+    ];
+    // Tres datos caben en un renglón; con apartados van de dos en dos.
+    final rows = stats.length == 4
+        ? [stats.sublist(0, 2), stats.sublist(2)]
+        : [stats];
     return Card.filled(
       margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       child: Padding(
@@ -164,43 +196,28 @@ class _FixedSummary extends StatelessWidget {
               'Cada mes (equivalente)',
               style: theme.textTheme.labelLarge?.copyWith(color: muted),
             ),
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: AmountStat(
-                    label: 'Ingresos fijos',
-                    cents: totals.income,
-                    color: colors.income,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: AmountStat(
-                    label: 'Gastos fijos',
-                    cents: totals.expense,
-                    color: colors.expense,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: AmountStat(
-                    label: 'Para variables',
-                    cents: left,
-                    color: left < 0
-                        ? colors.expense
-                        : theme.colorScheme.onSurface,
-                  ),
-                ),
-              ],
-            ),
+            for (final row in rows) ...[
+              const SizedBox(height: 12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final (i, s) in row.indexed) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    Expanded(child: s),
+                  ],
+                ],
+              ),
+            ],
             const SizedBox(height: 8),
             Text(
               left >= 0
-                  ? 'Lo que te queda cada mes para súper, salidas y demás '
-                        'gastos variables.'
-                  : 'Tus gastos fijos son mayores que tus ingresos fijos.',
+                  ? totals.saving > 0
+                        ? 'Lo que te queda cada mes, ya con tu ahorro aparte, '
+                              'para súper, salidas y demás gastos variables.'
+                        : 'Lo que te queda cada mes para súper, salidas y '
+                              'demás gastos variables.'
+                  : 'Lo fijo (gastos y apartados) es mayor que tus ingresos '
+                        'fijos.',
               style: theme.textTheme.bodySmall?.copyWith(color: muted),
             ),
           ],

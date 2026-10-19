@@ -43,7 +43,7 @@ class _MovementsScreenState extends State<MovementsScreen> {
     final filter = state.filter;
     final cats = [
       for (final c in state.categories)
-        if (filter.kind == null || c.kind == filter.kind) c,
+        if (filter.kind == null || c.kind == filter.kind!.categoryKind) c,
     ];
     final picked = await showModalBottomSheet<({int? id})>(
       context: context,
@@ -61,7 +61,7 @@ class _MovementsScreenState extends State<MovementsScreen> {
     final catId = f.categoryId;
     if (kind != null &&
         catId != null &&
-        state.categoryById(catId)?.kind != kind) {
+        state.categoryById(catId)?.kind != kind.categoryKind) {
       f = f.withCategory(null);
     }
     state.setFilter(f);
@@ -133,10 +133,21 @@ class _MovementsScreenState extends State<MovementsScreen> {
           child: SizedBox(
             width: double.infinity,
             child: SegmentedButton<TxnKind?>(
-              segments: const [
-                ButtonSegment(value: null, label: Text('Todo')),
-                ButtonSegment(value: TxnKind.expense, label: Text('Gastos')),
-                ButtonSegment(value: TxnKind.income, label: Text('Ingresos')),
+              segments: [
+                for (final (value, label) in const [
+                  (null, 'Todo'),
+                  (TxnKind.expense, 'Gastos'),
+                  (TxnKind.income, 'Ingresos'),
+                  (TxnKind.saving, 'Ahorro'),
+                ])
+                  ButtonSegment(
+                    value: value,
+                    label: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
               ],
               selected: {filter.kind},
               showSelectedIcon: false,
@@ -164,6 +175,7 @@ class _MovementsScreenState extends State<MovementsScreen> {
         if (visible.isNotEmpty)
           _TotalsBar(
             totals: sumByKind(visible),
+            netSaved: netSaved(visible),
             // Una categoría también fija el tipo: sin "Ingresos $0.00".
             kind: filter.kind ?? filterCat?.kind,
           ),
@@ -245,6 +257,8 @@ class _DayHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = context.appColors;
     final net = group.netCents;
+    // Un día solo de apartados no es un día de gasto: va en su color.
+    final onlySavings = group.txns.every((t) => t.kind.isSavings);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
       child: Row(
@@ -260,7 +274,11 @@ class _DayHeader extends StatelessWidget {
           Text(
             formatMoney(net, signed: true),
             style: theme.textTheme.labelLarge?.copyWith(
-              color: net < 0 ? colors.expense : colors.income,
+              color: onlySavings
+                  ? colors.saving
+                  : net < 0
+                  ? colors.expense
+                  : colors.income,
               fontFeatures: kTabularFigures,
             ),
           ),
@@ -289,35 +307,47 @@ class _SwipeBackground extends StatelessWidget {
 
 /// Totales de lo que se ve en la lista (respeta filtros y búsqueda).
 class _TotalsBar extends StatelessWidget {
-  const _TotalsBar({required this.totals, required this.kind});
+  const _TotalsBar({
+    required this.totals,
+    required this.netSaved,
+    required this.kind,
+  });
 
   final KindTotals totals;
+
+  /// Apartados menos retiros de lo que se ve.
+  final int netSaved;
   final TxnKind? kind;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
+    final k = kind?.categoryKind;
+    final stats = [
+      if (k == null || k == TxnKind.income)
+        AmountStat(
+          label: 'Ingresos',
+          cents: totals.income,
+          color: colors.income,
+        ),
+      if (k == null || k == TxnKind.expense)
+        AmountStat(
+          label: 'Gastos',
+          cents: totals.expense,
+          color: colors.expense,
+        ),
+      // Sin filtro, el apartado solo aparece si lo hubo.
+      if (k == TxnKind.saving || (k == null && netSaved != 0))
+        AmountStat(label: 'Apartado', cents: netSaved, color: colors.saving),
+    ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
       child: Row(
         children: [
-          if (kind != TxnKind.expense)
-            Expanded(
-              child: AmountStat(
-                label: 'Ingresos',
-                cents: totals.income,
-                color: colors.income,
-              ),
-            ),
-          if (kind == null) const SizedBox(width: 12),
-          if (kind != TxnKind.income)
-            Expanded(
-              child: AmountStat(
-                label: 'Gastos',
-                cents: totals.expense,
-                color: colors.expense,
-              ),
-            ),
+          for (final (i, s) in stats.indexed) ...[
+            if (i > 0) const SizedBox(width: 12),
+            Expanded(child: s),
+          ],
         ],
       ),
     );
@@ -336,9 +366,7 @@ class _CategoryPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nav = Navigator.of(context);
-    final showKindHeaders =
-        categories.any((c) => c.kind == TxnKind.expense) &&
-        categories.any((c) => c.kind == TxnKind.income);
+    final showKindHeaders = categories.map((c) => c.kind).toSet().length > 1;
 
     Widget header(String text) => Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
@@ -379,12 +407,12 @@ class _CategoryPicker extends StatelessWidget {
                 selected: selectedId == null,
                 onTap: () => nav.pop((id: null)),
               ),
-              for (final kind in TxnKind.values) ...[
-                if (showKindHeaders)
-                  header(kind == TxnKind.expense ? 'Gastos' : 'Ingresos'),
-                for (final c in categories)
-                  if (c.kind == kind) tile(c),
-              ],
+              for (final kind in TxnKind.categoryKinds)
+                if (categories.any((c) => c.kind == kind)) ...[
+                  if (showKindHeaders) header(categoryKindTitle(kind)),
+                  for (final c in categories)
+                    if (c.kind == kind) tile(c),
+                ],
             ],
           ),
         ),

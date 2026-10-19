@@ -40,8 +40,9 @@ abstract final class Backup {
 
 /// Exportación de movimientos a CSV para abrir en Excel: UTF-8 con BOM (para
 /// que respete acentos), coma como separador y punto decimal, como usa Excel
-/// en México. Los movimientos de deudas que no son gasto ni ingreso van al
-/// final de cada día, sin "Monto con signo" para no alterar las sumas.
+/// en México. Lo que no es gasto ni ingreso (apartados de ahorro y, al final
+/// de cada día, movimientos de deudas) va sin "Monto con signo" para no
+/// alterar las sumas.
 abstract final class CsvExport {
   static const header = [
     'Fecha',
@@ -82,7 +83,8 @@ abstract final class CsvExport {
               catName[t.categoryId] ?? '',
               t.note ?? '',
               _decimal(t.amountCents),
-              _decimal(t.signedCents),
+              // Apartados y retiros no son ingreso ni gasto (CLAUDE.md §5c).
+              t.kind.isSavings ? '' : _decimal(t.signedCents),
               recName[t.recurringId] ?? '',
               debtName[t.debtId] ?? '',
             ],

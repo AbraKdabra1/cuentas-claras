@@ -232,12 +232,11 @@ class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
         ),
         Padding(
           padding: const EdgeInsets.only(top: 4, bottom: 16),
-          child: Text(
-            _kind == TxnKind.expense
-                ? 'Categoría de gastos'
-                : 'Categoría de ingresos',
-            style: muted,
-          ),
+          child: Text(switch (_kind) {
+            TxnKind.expense => 'Categoría de gastos',
+            TxnKind.income => 'Categoría de ingresos',
+            _ => 'Categoría de ahorro: a dónde va lo que apartas',
+          }, style: muted),
         ),
         Row(
           children: [

@@ -201,12 +201,18 @@ void main() {
       expect(pendingFixedInMonth(all, today, 2026, 10), (
         income: 1250000,
         expense: 21900,
+        saving: 0,
       ));
       expect(pendingFixedInMonth(all, today, 2026, 11), (
         income: 2500000,
         expense: 850000 + 21900,
+        saving: 0,
       ));
-      expect(pendingFixedInMonth(all, today, 2026, 9), (income: 0, expense: 0));
+      expect(pendingFixedInMonth(all, today, 2026, 9), (
+        income: 0,
+        expense: 0,
+        saving: 0,
+      ));
     });
   });
 

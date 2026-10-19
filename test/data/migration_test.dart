@@ -34,7 +34,7 @@ void main() {
   });
   tearDown(() => dir.delete(recursive: true));
 
-  test('migrar v1 → v2 conserva los datos', () async {
+  test('migrar v1 → v3 conserva los datos', () async {
     // BD como la dejaría la versión 1 de la app.
     final v1 = await openAppDatabase(
       factory: databaseFactoryFfi,
@@ -68,7 +68,10 @@ void main() {
 
     final repo = await Repository.open(factory: databaseFactoryFfi, path: path);
     expect(await repo.db.getVersion(), kDbVersion);
-    expect(await repo.getCategories(), hasLength(catCount));
+    // Las de antes, más "Ahorro" (tipo apartado) que agrega la v3.
+    final cats = await repo.getCategories();
+    expect(cats, hasLength(catCount + 1));
+    expect(cats.where((c) => c.kind == TxnKind.saving).single.name, 'Ahorro');
     final t = (await repo.getAllTxns()).single;
     expect(t.amountCents, 12345);
     expect(t.note, 'Antes de migrar');

@@ -90,16 +90,24 @@ Future<void> seedMonth(AppState s) async {
 void main() {
   test('texto de la proyección', () {
     expect(
-      projectionText((income: 0, expense: 0), 100, futureMonth: false),
+      projectionText(
+        (income: 0, expense: 0, saving: 0),
+        100,
+        futureMonth: false,
+      ),
       isNull,
     );
     expect(
-      projectionText((income: 0, expense: 21900), 388470, futureMonth: false),
+      projectionText(
+        (income: 0, expense: 21900, saving: 0),
+        388470,
+        futureMonth: false,
+      ),
       r'Faltan fijos por $219.00. Al cerrar el mes quedarían $3,665.70.',
     );
     expect(
       projectionText(
-        (income: 1500000, expense: 21900),
+        (income: 1500000, expense: 21900, saving: 0),
         388470,
         futureMonth: false,
       ),
@@ -107,7 +115,11 @@ void main() {
       r'quedarían $18,665.70.',
     );
     expect(
-      projectionText((income: 1500000, expense: 0), 0, futureMonth: true),
+      projectionText(
+        (income: 1500000, expense: 0, saving: 0),
+        0,
+        futureMonth: true,
+      ),
       r'Fijos del mes: entran $15,000.00. Al cerrar el mes quedarían '
       r'$15,000.00.',
     );

@@ -50,6 +50,9 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
 7. **Deudas** (pedido el 19-oct-2026, fase 3b): préstamos, meses sin intereses, tarjetas de
    crédito y deudas con personas. Cada una con su saldo, los pagos que lo descuentan y el
    **restante por cubrir**. Reglas en §5b.
+8. **Apartados de ahorro** (pedido el 19-oct-2026 al probar la app, fase 8): el ahorro voluntario
+   que aparta cada quincena se registra como un fijo y baja lo disponible para gastar **sin contar
+   como gasto**; también se puede retirar de lo apartado. Reglas en §5c.
 
 Fuera de v1 (ideas para después, no las hagas sin que las pida): bloqueo con PIN/huella,
 recordatorio diario para registrar gastos, widget de pantalla de inicio, exportar .xlsx real,
@@ -137,7 +140,8 @@ Ingresos: Sueldo, Honorarios / freelance, Bonos y aguinaldo, Ventas, Rendimiento
 Regalos recibidos, Reembolsos, Otros ingresos.
 
 Sin presupuestos precargados. **No** incluyas "Ahorro" como categoría de gasto: lo que no se gasta
-es el ahorro y así el % de ahorro sale correcto.
+es el ahorro y así el % de ahorro sale correcto. El ahorro apartado usa categorías de tipo
+`'saving'` (la migración v3 crea "Ahorro"; ver §5c).
 
 ## 5. Reglas de los fijos (recurrencia)
 
@@ -223,6 +227,23 @@ ALTER TABLE recurring ADD COLUMN debt_id INTEGER;   -- sus movimientos generados
 - Saldo ≤ 0 → se ofrece marcarla liquidada (`closed = 1`, pausa su fijo ligado); no se borra su
   historial. Borrar una deuda borra sus `debt_moves` y desliga (no borra) sus gastos y fijos.
 - El respaldo JSON y el CSV incluyen deudas y `debt_moves`.
+
+## 5c. Apartados de ahorro (fase 8)
+
+- `txns.kind` admite además `'saving'` (**apartado**) y `'withdrawal'` (**retiro de ahorro**);
+  `categories.kind` admite `'saving'` (los retiros usan las mismas categorías). Esquema **v3**: solo
+  agrega la categoría "Ahorro" (`'saving'`, ícono `savings`) si no hay ninguna de ese tipo; también
+  se asegura al restaurar un respaldo viejo.
+- Apartados y retiros **no** son gasto ni ingreso: no cambian ingresos, gastos, el ahorro del mes
+  (ingresos − gastos) ni el % de ahorro; tampoco la dona de categorías.
+- **Disponible para gastar** = ingresos − gastos − (apartados − retiros) del mes. El efecto de un
+  movimiento en lo disponible (`signedCents`): ingreso +, gasto −, apartado −, retiro +.
+- **Saldo apartado** = Σ apartados − Σ retiros de siempre (total y por categoría de ahorro).
+- Un fijo puede ser de tipo apartado (p. ej. quincenal): genera apartados solos. No hay fijos de
+  retiro. Los apartados no se ligan a deudas.
+- Fijos: "Para variables" = ingresos fijos − gastos fijos − apartados fijos. La proyección de
+  Inicio también resta los apartados fijos pendientes.
+- CSV: tipo "Apartado"/"Retiro de ahorro", sin "Monto con signo" (no alteran ingresos − gastos).
 
 ## 6. Pantallas
 
@@ -311,6 +332,9 @@ varios años son pocos miles) y recarga después de cada cambio.
 - Deudas: saldo por tipo; abono de préstamo baja el saldo y cuenta como gasto; compra con tarjeta
   lo sube y cuenta como gasto; pago de tarjeta lo baja y no cuenta; el fijo ligado de un MSI baja
   el saldo al generarse; migración v1→v2 conserva datos; el respaldo incluye deudas.
+- Apartados: no cambian ingresos, gastos ni % de ahorro; bajan lo disponible; el retiro lo sube;
+  saldo apartado; fijo quincenal de apartado se genera solo; filtro "Ahorro" incluye retiros;
+  migración v2→v3 y respaldo viejo dejan una categoría de ahorro.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las 5
   pestañas y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa `tester.runAsync`.
@@ -365,6 +389,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 5 | Análisis | 4 gráficas + tarjetas + tabla, selector de año |
 | 6 | Ajustes, categorías, respaldo/restauración, CSV, recordatorio de respaldo | Respaldo → borrar datos → restaurar deja todo igual |
 | 7 | Ícono, firma fija, APK release, instalación en el Huawei | Instalado; una actualización conserva los datos |
+| 8 | Apartados de ahorro (§5c): tipo de movimiento, fijos de apartado, Inicio, Fijos, Movimientos, categorías, CSV | Disponible para gastar y % de ahorro correctos con apartados y retiros; migración v2→v3 |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.

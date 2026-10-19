@@ -343,6 +343,9 @@ class Repository {
         }
       }
       await batch.commit(noResult: true);
+      // Un respaldo anterior a los apartados (v1–v2) no trae categoría de
+      // ahorro.
+      await tx.execute(kEnsureSavingCategorySql);
       // Lo que hay ahora es justo lo de ese respaldo: cuenta como respaldado
       // ese día (si no, el aviso de respaldo saldría en cuanto se restaura).
       final exported = DateTime.tryParse('${snap['exported_at']}');

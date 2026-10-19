@@ -26,17 +26,23 @@ void main() {
   setUp(() async => repo = await openMemoryRepo());
   tearDown(() => repo.close());
 
-  test('siembra las categorías iniciales sin "Ahorro"', () async {
+  test('siembra las categorías iniciales sin "Ahorro" como gasto', () async {
     final cats = await repo.getCategories();
-    expect(
-      cats.where((c) => c.kind == TxnKind.expense),
-      hasLength(kSeedExpenseCategories.length),
-    );
+    final expense = cats.where((c) => c.kind == TxnKind.expense);
+    expect(expense, hasLength(kSeedExpenseCategories.length));
     expect(
       cats.where((c) => c.kind == TxnKind.income),
       hasLength(kSeedIncomeCategories.length),
     );
-    expect(cats.any((c) => c.name.toLowerCase().contains('ahorro')), isFalse);
+    // Lo que no se gasta es el ahorro: "Ahorro" no es un gasto, sino la
+    // única categoría de apartados (la crea la migración v3).
+    expect(
+      expense.any((c) => c.name.toLowerCase().contains('ahorro')),
+      isFalse,
+    );
+    final saving = cats.where((c) => c.kind == TxnKind.saving).single;
+    expect(saving.name, 'Ahorro');
+    expect(saving.icon, 'savings');
     expect(cats.every((c) => c.budgetCents == null), isTrue);
   });
 

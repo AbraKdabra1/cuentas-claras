@@ -6,6 +6,7 @@ import '../data/backup.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import 'debts.dart';
+import 'stats.dart';
 import 'txn_filter.dart';
 
 /// Estado global. Tiene en memoria categorías, fijos y **todos** los
@@ -63,11 +64,14 @@ class AppState extends ChangeNotifier {
 
   /// Categorías para elegir en la captura: las no archivadas del tipo
   /// indicado, más la categoría `including` aunque esté archivada (al editar
-  /// un movimiento viejo).
+  /// un movimiento viejo). Los retiros usan las categorías de ahorro.
   List<Category> categoriesFor(TxnKind kind, {int? including}) => [
     for (final c in _categories)
-      if (c.kind == kind && (!c.archived || c.id == including)) c,
+      if (c.kind == kind.categoryKind && (!c.archived || c.id == including)) c,
   ];
+
+  /// Saldo apartado de siempre: apartados menos retiros.
+  int get savedBalance => netSaved(_txns);
 
   // ------------------------------------------------------------------- carga
 

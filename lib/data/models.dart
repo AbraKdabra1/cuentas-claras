@@ -3,11 +3,26 @@ import '../core/recurrence.dart';
 
 enum TxnKind {
   expense('expense', 'Gasto'),
-  income('income', 'Ingreso');
+  income('income', 'Ingreso'),
+
+  /// Apartado de ahorro: no es gasto; baja lo disponible para gastar.
+  saving('saving', 'Apartado'),
+
+  /// Retiro de lo apartado: no es ingreso; vuelve a lo disponible.
+  withdrawal('withdrawal', 'Retiro de ahorro');
 
   const TxnKind(this.code, this.label);
   final String code;
   final String label;
+
+  /// Tipos que tienen categorías propias (los retiros usan las de ahorro).
+  static const categoryKinds = [expense, income, saving];
+
+  /// Tipo de categoría que usa este movimiento.
+  TxnKind get categoryKind => this == withdrawal ? saving : this;
+
+  /// Apartado o retiro: mueve dinero entre lo disponible y lo apartado.
+  bool get isSavings => this == saving || this == withdrawal;
 
   static TxnKind fromCode(String code) => TxnKind.values.firstWhere(
     (k) => k.code == code,
@@ -253,8 +268,12 @@ class Txn {
 
   bool get isExpense => kind == TxnKind.expense;
 
-  /// Monto con signo: negativo si es gasto.
-  int get signedCents => isExpense ? -amountCents : amountCents;
+  /// Efecto en lo disponible para gastar: ingreso y retiro de ahorro suman;
+  /// gasto y apartado restan.
+  int get signedCents => switch (kind) {
+    TxnKind.income || TxnKind.withdrawal => amountCents,
+    TxnKind.expense || TxnKind.saving => -amountCents,
+  };
 
   Txn copyWith({
     int? Function()? id,

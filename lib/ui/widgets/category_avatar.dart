@@ -51,6 +51,13 @@ const Map<String, IconData> kCategoryIcons = {
 
 IconData categoryIcon(String key) => kCategoryIcons[key] ?? Icons.label_rounded;
 
+/// "Gastos", "Ingresos" o "Ahorro" (pestañas y encabezados de categorías).
+String categoryKindTitle(TxnKind kind) => switch (kind.categoryKind) {
+  TxnKind.expense => 'Gastos',
+  TxnKind.income => 'Ingresos',
+  _ => 'Ahorro',
+};
+
 /// Color de la categoría, aclarado en tema oscuro para que se lea.
 Color categoryColor(BuildContext context, Category? c) {
   final base = c == null ? Colors.grey : Color(c.color);

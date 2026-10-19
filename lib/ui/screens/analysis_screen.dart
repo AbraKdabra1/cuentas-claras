@@ -191,6 +191,21 @@ class _StatsGrid extends StatelessWidget {
             : formatMoney(s.months[worst - 1].expense),
         color: onSurface,
       ),
+      // El ahorro del año se parte en lo apartado y lo que quedó libre.
+      if (s.netSaved != 0) ...[
+        (
+          label: 'Apartado',
+          value: formatMoney(s.netSaved),
+          caption: 'parte de tu ahorro',
+          color: colors.saving,
+        ),
+        (
+          label: 'Libre (sin apartar)',
+          value: formatMoney(s.savings - s.netSaved),
+          caption: 'el resto de tu ahorro',
+          color: onSurface,
+        ),
+      ],
     ];
     return LayoutBuilder(
       builder: (context, constraints) {

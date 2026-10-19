@@ -112,7 +112,11 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   bool _saving = false;
 
   bool get _isNew => widget.txn == null;
-  bool get _createsRecurring => _isNew && _nature == Nature.fixed && _repeat;
+  bool get _createsRecurring =>
+      _isNew &&
+      _nature == Nature.fixed &&
+      _repeat &&
+      _kind != TxnKind.withdrawal;
 
   @override
   void initState() {
@@ -139,12 +143,22 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   void _setKind(TxnKind kind) => setState(() {
     _kind = kind;
     final id = _categoryId;
-    if (id != null && _state.categoryById(id)?.kind != kind) {
+    if (id != null && _state.categoryById(id)?.kind != kind.categoryKind) {
       _categoryId = null;
     }
   });
 
-  String get _natureHelp => switch ((_nature, _kind)) {
+  /// Los retiros de ahorro no tienen naturaleza ni se repiten.
+  bool get _isWithdrawal => _kind == TxnKind.withdrawal;
+
+  String get _natureHelp => switch ((_nature, _kind.categoryKind)) {
+    (Nature.variable, TxnKind.saving) =>
+      'Lo que apartas cuando puedes, sin monto fijo.',
+    (Nature.oneTime, TxnKind.saving) =>
+      'Un apartado extraordinario: aguinaldo, un bono, una venta.',
+    (Nature.fixed, TxnKind.saving) =>
+      'Apartas lo mismo cada quincena o cada mes.',
+    (_, TxnKind.withdrawal) => '',
     (Nature.variable, TxnKind.expense) =>
       'Cambia de un mes a otro: súper, gasolina, salidas.',
     (Nature.variable, TxnKind.income) =>
@@ -179,7 +193,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       id: old?.id,
       date: _date,
       kind: _kind,
-      nature: _nature,
+      nature: _isWithdrawal ? Nature.oneTime : _nature,
       categoryId: _categoryId!,
       amountCents: amount.cents!,
       note: note.isEmpty ? null : note,
@@ -247,11 +261,35 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           segments: const [
             ButtonSegment(value: TxnKind.expense, label: Text('Gasto')),
             ButtonSegment(value: TxnKind.income, label: Text('Ingreso')),
+            ButtonSegment(value: TxnKind.saving, label: Text('Ahorro')),
           ],
-          selected: {_kind},
+          selected: {_kind.categoryKind},
           showSelectedIcon: false,
           onSelectionChanged: (s) => _setKind(s.first),
         ),
+        if (_kind.isSavings) ...[
+          const SizedBox(height: 8),
+          SegmentedButton<TxnKind>(
+            segments: const [
+              ButtonSegment(value: TxnKind.saving, label: Text('Apartar')),
+              ButtonSegment(value: TxnKind.withdrawal, label: Text('Retirar')),
+            ],
+            selected: {_kind},
+            showSelectedIcon: false,
+            onSelectionChanged: (s) => _setKind(s.first),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              _isWithdrawal
+                  ? 'Usas parte de lo apartado: vuelve a lo disponible para '
+                        'gastar. Registra aparte el gasto en que lo uses.'
+                  : 'Mueves dinero a tu ahorro: no cuenta como gasto, pero '
+                        'ya no está disponible para gastar.',
+              style: mutedSmall,
+            ),
+          ),
+        ],
         const SizedBox(height: 8),
         AmountField(
           key: const ValueKey('txn-amount'),
@@ -273,22 +311,24 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
             _showCategoryError = false;
           }),
         ),
-        const SectionLabel('Tipo'),
-        SegmentedButton<Nature>(
-          segments: const [
-            ButtonSegment(value: Nature.variable, label: Text('Variable')),
-            ButtonSegment(value: Nature.oneTime, label: Text('Único')),
-            ButtonSegment(value: Nature.fixed, label: Text('Fijo')),
-          ],
-          selected: {_nature},
-          showSelectedIcon: false,
-          onSelectionChanged: (s) => setState(() => _nature = s.first),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text(_natureHelp, style: mutedSmall),
-        ),
-        if (_isNew && _nature == Nature.fixed) ...[
+        if (!_isWithdrawal) ...[
+          const SectionLabel('Tipo'),
+          SegmentedButton<Nature>(
+            segments: const [
+              ButtonSegment(value: Nature.variable, label: Text('Variable')),
+              ButtonSegment(value: Nature.oneTime, label: Text('Único')),
+              ButtonSegment(value: Nature.fixed, label: Text('Fijo')),
+            ],
+            selected: {_nature},
+            showSelectedIcon: false,
+            onSelectionChanged: (s) => setState(() => _nature = s.first),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(_natureHelp, style: mutedSmall),
+          ),
+        ],
+        if (_isNew && _nature == Nature.fixed && !_isWithdrawal) ...[
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Repetir automáticamente'),
