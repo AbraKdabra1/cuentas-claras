@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../app.dart';
 import '../core/app_info.dart';
 import 'screens/movements_screen.dart';
+import 'screens/recurring_screen.dart';
+import 'sheets/recurring_editor.dart';
 import 'sheets/txn_editor.dart';
 import 'widgets/common.dart';
 
@@ -16,6 +21,24 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+
+  /// Al volver a primer plano se registran los fijos que vencieron (la app
+  /// pudo quedarse abierta en segundo plano de un día para otro).
+  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
+    onResume: () => unawaited(AppScope.read(context).onResumed()),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle; // Lo crea ya para empezar a escuchar.
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   static const _destinations = [
     NavigationDestination(
@@ -61,14 +84,7 @@ class _HomeShellState extends State<HomeShell> {
                 'Movimientos.',
           ),
           MovementsScreen(),
-          PlaceholderScreen(
-            title: 'Fijos',
-            icon: Icons.event_repeat_rounded,
-            message:
-                'Aquí administrarás sueldo, renta, suscripciones y demás '
-                'pagos que se registran solos. Mientras, puedes crear uno '
-                'con + eligiendo el tipo Fijo.',
-          ),
+          RecurringScreen(),
           PlaceholderScreen(
             title: 'Análisis',
             icon: Icons.insights_rounded,
@@ -84,13 +100,19 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ],
       ),
-      floatingActionButton: _index <= 1
-          ? FloatingActionButton(
-              tooltip: 'Registrar movimiento',
-              onPressed: () => showTxnEditor(context),
-              child: const Icon(Icons.add_rounded),
-            )
-          : null,
+      floatingActionButton: switch (_index) {
+        0 || 1 => FloatingActionButton(
+          tooltip: 'Registrar movimiento',
+          onPressed: () => showTxnEditor(context),
+          child: const Icon(Icons.add_rounded),
+        ),
+        2 => FloatingActionButton(
+          tooltip: 'Nuevo fijo',
+          onPressed: () => showRecurringEditor(context),
+          child: const Icon(Icons.add_rounded),
+        ),
+        _ => null,
+      },
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (i) => setState(() => _index = i),

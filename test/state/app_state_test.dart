@@ -121,4 +121,92 @@ void main() {
       expect(state.txns, isEmpty);
     });
   });
+
+  group('fijos', () {
+    // Reloj que se puede adelantar.
+    late DateTime now;
+    late AppState s;
+
+    setUp(() async {
+      now = DateTime(2026, 10, 19, 10);
+      s = await openTestState(clock: () => now);
+    });
+    tearDown(() => s.repo.close());
+
+    Recurring renta({DateTime? start}) => Recurring(
+      name: 'Renta',
+      kind: TxnKind.expense,
+      categoryId: categoryId(s, 'Vivienda'),
+      amountCents: 850000,
+      frequency: Frequency.monthly,
+      day: (start ?? d(2026, 8, 15)).day,
+      startDate: start ?? d(2026, 8, 15),
+    );
+
+    test('nuevo con fecha pasada registra los pagos desde entonces', () async {
+      expect(await s.saveRecurring(renta()), 3);
+      expect(s.txnCountFor(s.recurring.single.id!), 3);
+      expect(s.recurring.single.generatedUntil, d(2026, 10, 19));
+    });
+
+    test('editar solo afecta pagos futuros', () async {
+      await s.saveRecurring(renta());
+      final r = s.recurring.single;
+      expect(
+        await s.saveRecurring(r.copyWith(amountCents: 900000, name: 'Depa')),
+        0,
+      );
+      expect(s.txns.every((t) => t.amountCents == 850000), isTrue);
+      expect(s.txns.every((t) => t.note == 'Renta'), isTrue);
+
+      now = DateTime(2026, 11, 15, 8);
+      await s.onResumed();
+      expect(s.txns.first.date, d(2026, 11, 15));
+      expect(s.txns.first.amountCents, 900000);
+      expect(s.txns.first.note, 'Depa');
+    });
+
+    test('pausar y reactivar no cobra lo que pasó en pausa', () async {
+      await s.saveRecurring(renta());
+      final r = s.recurring.single;
+      await s.saveRecurring(r.copyWith(active: false));
+      expect(s.recurring.single.active, isFalse);
+
+      now = DateTime(2026, 12, 20, 9);
+      await s.onResumed();
+      expect(s.txns, hasLength(3), reason: 'en pausa no genera');
+
+      await s.saveRecurring(s.recurring.single.copyWith(active: true));
+      expect(s.txns, hasLength(3), reason: 'no cobra nov ni dic');
+
+      now = DateTime(2027, 1, 15, 9);
+      await s.onResumed();
+      expect(s.txns, hasLength(4));
+      expect(s.txns.first.date, d(2027, 1, 15));
+    });
+
+    test('al volver a primer plano registra lo que venció', () async {
+      expect(await s.saveRecurring(renta(start: d(2026, 10, 20))), 0);
+      expect(s.txns, isEmpty);
+      await s.onResumed();
+      expect(s.txns, isEmpty, reason: 'mismo día, nada nuevo');
+
+      now = DateTime(2026, 10, 20, 7);
+      await s.onResumed();
+      expect(s.txns.single.date, d(2026, 10, 20));
+      expect(s.today, d(2026, 10, 20));
+    });
+
+    test('borrar conserva sus movimientos salvo que se pida', () async {
+      await s.saveRecurring(renta());
+      await s.deleteRecurring(s.recurring.single);
+      expect(s.recurring, isEmpty);
+      expect(s.txns, hasLength(3));
+      expect(s.txns.every((t) => t.recurringId == null), isTrue);
+
+      await s.saveRecurring(renta());
+      await s.deleteRecurring(s.recurring.single, deleteTxns: true);
+      expect(s.txns, hasLength(3), reason: 'solo quedan los del primero');
+    });
+  });
 }

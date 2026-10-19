@@ -1,55 +1,10 @@
-import 'package:cuentas_claras/app.dart';
 import 'package:cuentas_claras/core/recurrence.dart';
 import 'package:cuentas_claras/data/models.dart';
-import 'package:cuentas_claras/state/app_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/harness.dart';
 import '../support/test_state.dart';
-
-/// Monta la app con BD en memoria en una pantalla de teléfono
-/// (1080×2340 px a 2.75 = ~393×851 dp).
-Future<AppState> pumpApp(
-  WidgetTester tester, {
-  Future<void> Function(AppState state)? seed,
-}) async {
-  tester.view.physicalSize = const Size(1080, 2340);
-  tester.view.devicePixelRatio = 2.75;
-  addTearDown(tester.view.reset);
-  final state = (await tester.runAsync(() async {
-    final s = await openTestState();
-    if (seed != null) await seed(s);
-    return s;
-  }))!;
-  addTearDown(() => tester.runAsync(state.repo.close));
-  await tester.pumpWidget(CuentasClarasApp(state: state));
-  await tester.pumpAndSettle();
-  return state;
-}
-
-Finder navItem(String label) =>
-    find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
-
-Finder kindSegment(String label) => find.descendant(
-  of: find.byType(SegmentedButton<TxnKind?>),
-  matching: find.text(label),
-);
-
-Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
-  // Primero se asienta: tras escribir, el campo enfocado se vuelve a
-  // desplazar a la vista en el siguiente frame y desharía ensureVisible.
-  await tester.pumpAndSettle();
-  await tester.ensureVisible(finder);
-  await tester.pumpAndSettle();
-  await tester.tap(finder);
-  await tester.pumpAndSettle();
-}
-
-Future<void> openCapture(WidgetTester tester) =>
-    tapAndSettle(tester, find.byType(FloatingActionButton));
-
-const amountField = ValueKey('txn-amount');
-const noteField = ValueKey('txn-note');
 
 void main() {
   testWidgets('arranca en teléfono, recorre las 5 pestañas y abre la captura '

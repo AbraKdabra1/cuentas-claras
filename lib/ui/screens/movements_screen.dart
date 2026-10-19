@@ -303,7 +303,7 @@ class _TotalsBar extends StatelessWidget {
         children: [
           if (kind != TxnKind.expense)
             Expanded(
-              child: _Total(
+              child: AmountStat(
                 label: 'Ingresos',
                 cents: totals.income,
                 color: colors.income,
@@ -312,7 +312,7 @@ class _TotalsBar extends StatelessWidget {
           if (kind == null) const SizedBox(width: 12),
           if (kind != TxnKind.income)
             Expanded(
-              child: _Total(
+              child: AmountStat(
                 label: 'Gastos',
                 cents: totals.expense,
                 color: colors.expense,
@@ -320,42 +320,6 @@ class _TotalsBar extends StatelessWidget {
             ),
         ],
       ),
-    );
-  }
-}
-
-class _Total extends StatelessWidget {
-  const _Total({required this.label, required this.cents, required this.color});
-
-  final String label;
-  final int cents;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            formatMoney(cents),
-            style: theme.textTheme.titleMedium?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w600,
-              fontFeatures: kTabularFigures,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

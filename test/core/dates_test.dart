@@ -30,6 +30,11 @@ void main() {
     expect(formatMonthYear(2026, 10), 'octubre 2026');
     expect(formatDayShort(DateTime.utc(2026, 10, 17)), 'Sáb 17 oct');
     expect(formatDayOfMonth(DateTime.utc(2027, 3, 5)), '5 de marzo');
+    expect(formatDateLong(DateTime.utc(2026, 3, 5), today), '5 de marzo');
+    expect(
+      formatDateLong(DateTime.utc(2027, 3, 5), today),
+      '5 de marzo de 2027',
+    );
     expect(relativeDayLabel(today, today), 'Hoy');
     expect(relativeDayLabel(DateTime.utc(2026, 10, 17), today), 'Ayer');
     expect(relativeDayLabel(DateTime.utc(2026, 10, 19), today), 'Mañana');

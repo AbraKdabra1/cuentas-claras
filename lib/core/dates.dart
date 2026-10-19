@@ -134,6 +134,12 @@ String formatDateMedium(DateTime d) =>
 String formatDayOfMonth(DateTime d) =>
     '${d.day} de ${kMonthNames[d.month - 1]}';
 
+/// "5 de marzo", o "5 de marzo de 2025" si no es del año de `today`.
+String formatDateLong(DateTime d, DateTime today) {
+  final base = formatDayOfMonth(d);
+  return d.year == today.year ? base : '$base de ${d.year}';
+}
+
 /// "Hoy", "Ayer", "Mañana" o "Sáb 17 oct" (con año si no es el de `today`).
 String relativeDayLabel(DateTime d, DateTime today) {
   final diff = daysBetween(today, d);

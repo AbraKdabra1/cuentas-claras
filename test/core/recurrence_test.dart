@@ -352,6 +352,14 @@ void main() {
       describeFrequency(Frequency.weekly, 0, d(2026, 10, 17)),
       'Semanal · cada sábado',
     );
+    expect(
+      describeFrequency(Frequency.bimonthly, 12, d(2026, 9, 12)),
+      'Bimestral · día 12 desde septiembre',
+    );
+    expect(
+      describeFrequency(Frequency.bimonthly, 12, d(2026, 9, 12), short: true),
+      'Bimestral · día 12',
+    );
     expect(Frequency.fromCode('semiannual'), Frequency.semiannual);
   });
 }

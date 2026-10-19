@@ -130,9 +130,19 @@ int monthlyEquivalent(int amountCents, Frequency frequency) =>
       Frequency.annual => (amountCents / 12).round(),
     };
 
-/// "Quincenal · días 15 y último", "Anual · 5 de marzo", "Mensual · día 10".
-String describeFrequency(Frequency frequency, int day, DateTime start) {
+/// "Quincenal · días 15 y último", "Anual · 5 de marzo", "Mensual · día 10",
+/// "Bimestral · día 12 desde septiembre". Con `short`, sin el "desde…" (para
+/// listas, donde ya se ve el próximo pago).
+String describeFrequency(
+  Frequency frequency,
+  int day,
+  DateTime start, {
+  bool short = false,
+}) {
   final detail = switch (frequency) {
+    Frequency.bimonthly ||
+    Frequency.quarterly ||
+    Frequency.semiannual when short => 'día $day',
     Frequency.weekly => 'cada ${kWeekdayNames[start.weekday - 1]}',
     Frequency.biweekly => () {
       final a = day > 15 ? day - 15 : day;

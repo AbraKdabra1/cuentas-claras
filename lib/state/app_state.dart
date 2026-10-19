@@ -134,15 +134,52 @@ class AppState extends ChangeNotifier {
 
   // ------------------------------------------------------------------ fijos
 
-  /// Crea un fijo desde la hoja de captura: empieza en `t.date` y se registran
-  /// de una vez los pagos que ya vencieron (el primero, si es hoy o antes, y
-  /// los anteriores si la fecha es pasada). Devuelve cuántos se registraron.
+  /// Al volver a primer plano: pudo cambiar el día, así que registra lo que
+  /// haya vencido mientras la app estaba en segundo plano.
+  Future<void> onResumed() async {
+    await repo.generateDue(today);
+    await reload();
+  }
+
+  /// Movimientos ya registrados por un fijo.
+  int txnCountFor(int recurringId) =>
+      _txns.where((t) => t.recurringId == recurringId).length;
+
+  /// Guarda un fijo nuevo o editado y registra de una vez lo que ya venció
+  /// (si el primer pago es una fecha pasada, todos los pagos desde entonces).
+  /// Editar solo afecta pagos futuros. Pausar/reactivar sigue las reglas de
+  /// [Repository.setRecurringActive]. Devuelve cuántos movimientos registró.
+  Future<int> saveRecurring(Recurring r) async {
+    final old = r.id == null ? null : recurringById(r.id!);
+    if (old == null) {
+      await repo.insertRecurring(r);
+    } else {
+      await repo.updateRecurring(r);
+      if (old.active != r.active) {
+        await repo.setRecurringActive(r.id!, r.active, today);
+      }
+    }
+    // Los demás fijos ya están al día (se generan al abrir y al volver), así
+    // que lo que se crea aquí es de este fijo.
+    final created = await repo.generateDue(today);
+    await reload();
+    return created;
+  }
+
+  /// Borra un fijo; sus movimientos se conservan salvo que `deleteTxns`.
+  Future<void> deleteRecurring(Recurring r, {bool deleteTxns = false}) async {
+    await repo.deleteRecurring(r.id!, deleteTxns: deleteTxns);
+    await reload();
+  }
+
+  /// Crea un fijo desde la hoja de captura (empieza en `t.date`). Devuelve
+  /// cuántos pagos registró de una vez.
   Future<int> createRecurringFromTxn(
     Txn t, {
     required Frequency frequency,
     required String name,
-  }) async {
-    final r = Recurring(
+  }) => saveRecurring(
+    Recurring(
       name: name,
       kind: t.kind,
       categoryId: t.categoryId,
@@ -150,18 +187,6 @@ class AppState extends ChangeNotifier {
       frequency: frequency,
       day: t.date.day,
       startDate: t.date,
-    );
-    final due = occurrencesBetween(
-      frequency,
-      r.day,
-      r.startDate,
-      null,
-      r.startDate,
-      today,
-    ).length;
-    await repo.insertRecurring(r);
-    await repo.generateDue(today);
-    await reload();
-    return due;
-  }
+    ),
+  );
 }

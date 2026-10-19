@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../app.dart';
 import '../../core/dates.dart';
@@ -10,8 +9,8 @@ import '../../core/recurrence.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
-import '../widgets/category_avatar.dart';
 import '../widgets/common.dart';
+import '../widgets/form_fields.dart';
 
 /// Abre la hoja de captura: movimiento nuevo o, con `txn`, edición.
 /// Al cerrarse muestra el aviso que corresponda (con "Deshacer" si se borró).
@@ -133,72 +132,40 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     }
   });
 
-  /// "5 de marzo", con año si no es el actual.
-  String _dateText(DateTime d) {
-    final base = formatDayOfMonth(d);
-    return d.year == _state.today.year ? base : '$base de ${d.year}';
-  }
-
   String get _natureHelp => switch ((_nature, _kind)) {
     (Nature.variable, TxnKind.expense) =>
       'Cambia de un mes a otro: súper, gasolina, salidas.',
     (Nature.variable, TxnKind.income) =>
       'Entra de forma irregular: comisiones, propinas, trabajos sueltos.',
-    (Nature.oneTime, TxnKind.expense) => 'Algo extraordinario que no se repite: un viaje, una reparación, un aparato.',
-    (Nature.oneTime, TxnKind.income) => 'Algo extraordinario que no se repite: un premio, una venta grande, una devolución.',
+    (Nature.oneTime, TxnKind.expense) =>
+      'Algo extraordinario que no se repite: un viaje, una reparación, '
+          'un aparato.',
+    (Nature.oneTime, TxnKind.income) =>
+      'Algo extraordinario que no se repite: un premio, una venta grande, '
+          'una devolución.',
     (Nature.fixed, TxnKind.expense) =>
       'Se repite con el mismo monto: renta, teléfono, suscripciones.',
     (Nature.fixed, TxnKind.income) =>
       'Se repite con el mismo monto: sueldo, una renta que cobras.',
   };
 
-  String get _repeatHelp {
-    final today = _state.today;
-    final when = describeFrequency(_frequency, _date.day, _date);
-    if (_date.isAfter(today)) {
-      return '$when. El primer pago se registrará solo el ${_dateText(_date)}.';
-    }
-    if (_date.isBefore(today)) {
-      final n = occurrencesBetween(
-        _frequency,
-        _date.day,
-        _date,
-        null,
-        _date,
-        today,
-      ).length;
-      return n == 1
-          ? '$when. Como la fecha ya pasó, se registrará de una vez el pago del ${_dateText(_date)}.'
-          : '$when. Como la fecha ya pasó, se registrarán de una vez $n pagos, desde el ${_dateText(_date)}.';
-    }
-    return '$when. Hoy se registra el primer pago.';
-  }
-
   Future<void> _pickDate() async {
-    final today = _state.today;
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: DateTime(_date.year, _date.month, _date.day),
-      firstDate: DateTime(2000),
-      lastDate: DateTime(today.year + 5, 12, 31),
+    final picked = await pickDate(
+      context,
+      initial: _date,
+      today: _state.today,
       helpText: 'Fecha del movimiento',
     );
-    if (picked != null && mounted) setState(() => _date = dateOnly(picked));
+    if (picked != null && mounted) setState(() => _date = picked);
   }
 
   Future<void> _save() async {
     if (_saving) return;
-    final text = _amount.text.trim();
-    final cents = parseMoney(text);
-    final amountError = text.isEmpty
-        ? 'Escribe el monto'
-        : (cents == null || cents == 0)
-        ? 'Monto no válido'
-        : null;
+    final amount = readAmount(_amount.text);
     final missingCategory = _categoryId == null;
-    if (amountError != null || missingCategory) {
+    if (amount.error != null || missingCategory) {
       setState(() {
-        _amountError = amountError;
+        _amountError = amount.error;
         _showCategoryError = missingCategory;
       });
       return;
@@ -212,7 +179,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       kind: _kind,
       nature: _nature,
       categoryId: _categoryId!,
-      amountCents: cents!,
+      amountCents: amount.cents!,
       note: note.isEmpty ? null : note,
       recurringId: old?.recurringId,
       createdAt: old?.createdAt ?? _state.clock(),
@@ -234,13 +201,11 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           frequency: _frequency,
           name: name,
         );
-        message = switch (n) {
-          0 =>
-            'Fijo creado. El primer pago se registrará solo el ${_dateText(_date)}.',
-          1 => 'Fijo creado y registrado su primer pago.',
-          _ =>
-            'Fijo creado. Se registraron $n pagos desde el ${_dateText(_date)}.',
-        };
+        message = recurringCreatedMessage(
+          n,
+          nextOccurrence(_frequency, _date.day, _date, null, _date),
+          _state.today,
+        );
       } else {
         await _state.saveTxn(txn);
         final month = _state.month;
@@ -249,7 +214,8 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
         message = !_isNew
             ? 'Cambios guardados'
             : otherMonth
-            ? '${_kind.label} registrado en ${formatMonthYear(_date.year, _date.month)}'
+            ? '${_kind.label} registrado en '
+                  '${formatMonthYear(_date.year, _date.month)}'
             : '${_kind.label} registrado';
       }
       nav.pop(_Saved(message));
@@ -272,237 +238,138 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     );
     final recurringId = widget.txn?.recurringId;
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SegmentedButton<TxnKind>(
-                    segments: const [
-                      ButtonSegment(
-                        value: TxnKind.expense,
-                        label: Text('Gasto'),
-                      ),
-                      ButtonSegment(
-                        value: TxnKind.income,
-                        label: Text('Ingreso'),
-                      ),
-                    ],
-                    selected: {_kind},
-                    showSelectedIcon: false,
-                    onSelectionChanged: (s) => _setKind(s.first),
-                  ),
-                  const SizedBox(height: 8),
-                  _amountField(theme, colors),
-                  const SectionLabel('Categoría'),
-                  _categoryChips(state),
-                  if (_showCategoryError)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        'Elige una categoría',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.error,
-                        ),
-                      ),
-                    ),
-                  const SectionLabel('Tipo'),
-                  SegmentedButton<Nature>(
-                    segments: const [
-                      ButtonSegment(
-                        value: Nature.variable,
-                        label: Text('Variable'),
-                      ),
-                      ButtonSegment(
-                        value: Nature.oneTime,
-                        label: Text('Único'),
-                      ),
-                      ButtonSegment(value: Nature.fixed, label: Text('Fijo')),
-                    ],
-                    selected: {_nature},
-                    showSelectedIcon: false,
-                    onSelectionChanged: (s) =>
-                        setState(() => _nature = s.first),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(_natureHelp, style: mutedSmall),
-                  ),
-                  if (_isNew && _nature == Nature.fixed) ...[
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Repetir automáticamente'),
-                      subtitle: const Text(
-                        'La app lo registrará sola cada vez que toque',
-                      ),
-                      value: _repeat,
-                      onChanged: (v) => setState(() => _repeat = v),
-                    ),
-                    if (_repeat) ...[
-                      DropdownButtonFormField<Frequency>(
-                        initialValue: _frequency,
-                        decoration: const InputDecoration(
-                          labelText: 'Frecuencia',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: [
-                          for (final f in Frequency.values)
-                            DropdownMenuItem(value: f, child: Text(f.label)),
-                        ],
-                        onChanged: (f) =>
-                            setState(() => _frequency = f ?? _frequency),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Text(_repeatHelp, style: mutedSmall),
-                      ),
-                    ],
-                  ],
-                  if (recurringId != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.event_repeat_rounded,
-                            size: 18,
-                            color: colors.fixed,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Lo registró el fijo '
-                              '«${state.recurringById(recurringId)?.name ?? 'borrado'}». '
-                              'Cambiarlo aquí no afecta los próximos pagos.',
-                              style: mutedSmall,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  const SectionLabel('Fecha'),
-                  _dateChips(state.today),
-                  const SizedBox(height: 16),
-                  TextField(
-                    key: const ValueKey('txn-note'),
-                    controller: _note,
-                    textCapitalization: TextCapitalization.sentences,
-                    textInputAction: TextInputAction.done,
-                    maxLength: 80,
-                    decoration: const InputDecoration(
-                      labelText: 'Concepto (opcional)',
-                      hintText: 'Ej. Tacos con la familia',
-                      border: OutlineInputBorder(),
-                      counterText: '',
-                    ),
-                    onSubmitted: (_) => _save(),
-                  ),
-                  if (_saveError != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        _saveError!,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.error,
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 8),
-                ],
+    return SheetBody(
+      fields: [
+        SegmentedButton<TxnKind>(
+          segments: const [
+            ButtonSegment(value: TxnKind.expense, label: Text('Gasto')),
+            ButtonSegment(value: TxnKind.income, label: Text('Ingreso')),
+          ],
+          selected: {_kind},
+          showSelectedIcon: false,
+          onSelectionChanged: (s) => _setKind(s.first),
+        ),
+        const SizedBox(height: 8),
+        AmountField(
+          key: const ValueKey('txn-amount'),
+          controller: _amount,
+          color: colors.kind(_kind),
+          autofocus: _isNew,
+          errorText: _amountError,
+          onChanged: (_) {
+            if (_amountError != null) setState(() => _amountError = null);
+          },
+        ),
+        const SectionLabel('Categoría'),
+        CategoryChips(
+          categories: state.categoriesFor(_kind, including: _categoryId),
+          selectedId: _categoryId,
+          showError: _showCategoryError,
+          onSelected: (id) => setState(() {
+            _categoryId = id;
+            _showCategoryError = false;
+          }),
+        ),
+        const SectionLabel('Tipo'),
+        SegmentedButton<Nature>(
+          segments: const [
+            ButtonSegment(value: Nature.variable, label: Text('Variable')),
+            ButtonSegment(value: Nature.oneTime, label: Text('Único')),
+            ButtonSegment(value: Nature.fixed, label: Text('Fijo')),
+          ],
+          selected: {_nature},
+          showSelectedIcon: false,
+          onSelectionChanged: (s) => setState(() => _nature = s.first),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(_natureHelp, style: mutedSmall),
+        ),
+        if (_isNew && _nature == Nature.fixed) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Repetir automáticamente'),
+            subtitle: const Text(
+              'La app lo registrará sola cada vez que toque',
+            ),
+            value: _repeat,
+            onChanged: (v) => setState(() => _repeat = v),
+          ),
+          if (_repeat) ...[
+            FrequencyField(
+              value: _frequency,
+              onChanged: (f) => setState(() => _frequency = f),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                recurringScheduleHelp(
+                  frequency: _frequency,
+                  start: _date,
+                  today: state.today,
+                ),
+                style: mutedSmall,
               ),
             ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: Row(
-                children: [
-                  if (!_isNew) ...[
-                    TextButton.icon(
-                      onPressed: _saving
-                          ? null
-                          : () =>
-                                Navigator.of(context)
-                                    .pop(_Deleted(widget.txn!)),
-                      icon: const Icon(Icons.delete_outline_rounded),
-                      label: const Text('Eliminar'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: theme.colorScheme.error,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: _saving ? null : _save,
-                      child: Text(_isNew ? 'Guardar' : 'Guardar cambios'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          ],
         ],
-      ),
-    );
-  }
-
-  Widget _amountField(ThemeData theme, AppColors colors) {
-    final style = theme.textTheme.displaySmall?.copyWith(
-      color: colors.kind(_kind),
-      fontWeight: FontWeight.w600,
-      fontFeatures: kTabularFigures,
-    );
-    return TextField(
-      key: const ValueKey('txn-amount'),
-      controller: _amount,
-      autofocus: _isNew,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))],
-      textInputAction: TextInputAction.done,
-      style: style,
-      decoration: InputDecoration(
-        prefixText: r'$ ',
-        prefixStyle: style,
-        hintText: '0.00',
-        errorText: _amountError,
-      ),
-      onChanged: (_) {
-        if (_amountError != null) setState(() => _amountError = null);
-      },
-    );
-  }
-
-  Widget _categoryChips(AppState state) {
-    final cats = state.categoriesFor(_kind, including: _categoryId);
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final c in cats)
-          ChoiceChip(
-            avatar: Icon(
-              categoryIcon(c.icon),
-              color: categoryColor(context, c),
+        if (recurringId != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Row(
+              children: [
+                Icon(Icons.event_repeat_rounded, size: 18, color: colors.fixed),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Lo registró el fijo '
+                    '«${state.recurringById(recurringId)?.name ?? 'borrado'}». '
+                    'Cambiarlo aquí no afecta los próximos pagos.',
+                    style: mutedSmall,
+                  ),
+                ),
+              ],
             ),
-            label: Text(c.name, overflow: TextOverflow.ellipsis),
-            selected: c.id == _categoryId,
-            showCheckmark: false,
-            visualDensity: VisualDensity.compact,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            onSelected: (_) => setState(() {
-              _categoryId = c.id;
-              _showCategoryError = false;
-            }),
           ),
+        const SectionLabel('Fecha'),
+        _dateChips(state.today),
+        const SizedBox(height: 16),
+        TextField(
+          key: const ValueKey('txn-note'),
+          controller: _note,
+          textCapitalization: TextCapitalization.sentences,
+          textInputAction: TextInputAction.done,
+          maxLength: 80,
+          decoration: const InputDecoration(
+            labelText: 'Concepto (opcional)',
+            hintText: 'Ej. Tacos con la familia',
+            border: OutlineInputBorder(),
+            counterText: '',
+          ),
+          onSubmitted: (_) => _save(),
+        ),
+        if (_saveError != null) ErrorText(_saveError!),
+      ],
+      actions: [
+        if (!_isNew) ...[
+          TextButton.icon(
+            onPressed: _saving
+                ? null
+                : () => Navigator.of(context).pop(_Deleted(widget.txn!)),
+            icon: const Icon(Icons.delete_outline_rounded),
+            label: const Text('Eliminar'),
+            style: TextButton.styleFrom(
+              foregroundColor: theme.colorScheme.error,
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+        Expanded(
+          child: FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(_isNew ? 'Guardar' : 'Guardar cambios'),
+          ),
+        ),
       ],
     );
   }

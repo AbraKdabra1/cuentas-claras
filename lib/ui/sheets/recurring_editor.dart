@@ -1,0 +1,465 @@
+import 'package:flutter/material.dart';
+
+import '../../app.dart';
+import '../../core/dates.dart';
+import '../../core/money.dart';
+import '../../core/recurrence.dart';
+import '../../data/models.dart';
+import '../../state/app_state.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import '../widgets/form_fields.dart';
+
+/// Abre el editor de un fijo (nuevo o, con `recurring`, existente) y muestra
+/// el aviso al cerrarse.
+Future<void> showRecurringEditor(
+  BuildContext context, {
+  Recurring? recurring,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final message = await showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (_) => RecurringEditorSheet(recurring: recurring),
+  );
+  if (message == null) return;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+}
+
+/// Hoja para crear o editar un fijo: nombre, tipo, monto, categoría,
+/// frecuencia, primer pago, fecha de fin opcional, pausar y eliminar.
+class RecurringEditorSheet extends StatefulWidget {
+  const RecurringEditorSheet({super.key, this.recurring});
+
+  final Recurring? recurring;
+
+  @override
+  State<RecurringEditorSheet> createState() => _RecurringEditorSheetState();
+}
+
+class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
+  late final AppState _state = AppScope.read(context);
+  late TxnKind _kind;
+  int? _categoryId;
+  late Frequency _frequency;
+  late DateTime _start;
+  DateTime? _end;
+  late bool _active;
+  late final TextEditingController _name;
+  late final TextEditingController _amount;
+
+  String? _nameError;
+  String? _amountError;
+  bool _showCategoryError = false;
+  String? _endError;
+  String? _saveError;
+  bool _saving = false;
+
+  Recurring? get _old => widget.recurring;
+  bool get _isNew => _old == null;
+
+  @override
+  void initState() {
+    super.initState();
+    final r = _old;
+    _kind = r?.kind ?? TxnKind.expense;
+    _categoryId = r?.categoryId;
+    _frequency = r?.frequency ?? Frequency.monthly;
+    _start = r?.startDate ?? _state.today;
+    _end = r?.endDate;
+    _active = r?.active ?? true;
+    _name = TextEditingController(text: r?.name ?? '');
+    _amount = TextEditingController(
+      text: r == null ? '' : formatMoneyInput(r.amountCents),
+    );
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _amount.dispose();
+    super.dispose();
+  }
+
+  void _setKind(TxnKind kind) => setState(() {
+    _kind = kind;
+    final id = _categoryId;
+    if (id != null && _state.categoryById(id)?.kind != kind) {
+      _categoryId = null;
+    }
+  });
+
+  Future<void> _pickStart() async {
+    final d = await pickDate(
+      context,
+      initial: _start,
+      today: _state.today,
+      helpText: 'Primer pago',
+    );
+    if (d != null && mounted) {
+      setState(() {
+        _start = d;
+        _endError = null;
+      });
+    }
+  }
+
+  Future<void> _pickEnd() async {
+    final d = await pickDate(
+      context,
+      initial: _end ?? _start,
+      today: _state.today,
+      helpText: 'Último pago posible',
+    );
+    if (d != null && mounted) {
+      setState(() {
+        _end = d;
+        _endError = null;
+      });
+    }
+  }
+
+  String _help(DateTime today) {
+    if (_isNew) {
+      return recurringScheduleHelp(
+        frequency: _frequency,
+        start: _start,
+        end: _end,
+        today: today,
+      );
+    }
+    final when = describeFrequency(_frequency, _start.day, _start);
+    return '$when. Los cambios aplican a los próximos pagos; los que ya se '
+        'registraron no cambian.';
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final name = _name.text.trim();
+    final amount = readAmount(_amount.text);
+    final missingCategory = _categoryId == null;
+    final end = _end;
+    final endError = end != null && end.isBefore(_start)
+        ? 'La fecha de fin no puede ser antes del primer pago'
+        : null;
+    if (name.isEmpty ||
+        amount.error != null ||
+        missingCategory ||
+        endError != null) {
+      setState(() {
+        _nameError = name.isEmpty ? 'Escribe un nombre' : null;
+        _amountError = amount.error;
+        _showCategoryError = missingCategory;
+        _endError = endError;
+      });
+      return;
+    }
+
+    final old = _old;
+    final r = Recurring(
+      id: old?.id,
+      name: name,
+      kind: _kind,
+      categoryId: _categoryId!,
+      amountCents: amount.cents!,
+      frequency: _frequency,
+      day: _start.day,
+      startDate: _start,
+      endDate: end,
+      active: _active,
+      generatedUntil: old?.generatedUntil,
+      note: old?.note,
+    );
+    final nav = Navigator.of(context);
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    try {
+      final today = _state.today;
+      final created = await _state.saveRecurring(r);
+      final String message;
+      if (old == null) {
+        message = recurringCreatedMessage(
+          created,
+          nextOccurrence(_frequency, _start.day, _start, end, _start),
+          today,
+        );
+      } else if (old.active && !_active) {
+        message = 'Fijo en pausa';
+      } else if (!old.active && _active) {
+        message = 'Fijo reactivado';
+      } else {
+        message = 'Cambios guardados';
+      }
+      nav.pop(message);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveError = 'No se pudo guardar. Intenta de nuevo. ($e)';
+      });
+    }
+  }
+
+  Future<void> _delete() async {
+    final r = _old!;
+    final count = _state.txnCountFor(r.id!);
+    final nav = Navigator.of(context);
+    final deleteTxns = await showDialog<bool>(
+      context: context,
+      builder: (_) => _DeleteRecurringDialog(name: r.name, txnCount: count),
+    );
+    if (deleteTxns == null || !mounted) return;
+    setState(() => _saving = true);
+    try {
+      await _state.deleteRecurring(r, deleteTxns: deleteTxns);
+      nav.pop(switch ((count, deleteTxns)) {
+        (0, _) => 'Fijo eliminado',
+        (1, true) => 'Fijo y su movimiento eliminados',
+        (_, true) => 'Fijo y sus $count movimientos eliminados',
+        (1, false) => 'Fijo eliminado; su movimiento se conserva',
+        (_, false) => 'Fijo eliminado; sus $count movimientos se conservan',
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveError = 'No se pudo eliminar. Intenta de nuevo. ($e)';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final theme = Theme.of(context);
+    final colors = context.appColors;
+    final today = state.today;
+    final end = _end;
+    final mutedSmall = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+
+    return SheetBody(
+      fields: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(
+            _isNew ? 'Nuevo fijo' : 'Editar fijo',
+            style: theme.textTheme.titleLarge,
+          ),
+        ),
+        SegmentedButton<TxnKind>(
+          segments: const [
+            ButtonSegment(value: TxnKind.expense, label: Text('Gasto')),
+            ButtonSegment(value: TxnKind.income, label: Text('Ingreso')),
+          ],
+          selected: {_kind},
+          showSelectedIcon: false,
+          onSelectionChanged: (s) => _setKind(s.first),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          key: const ValueKey('recurring-name'),
+          controller: _name,
+          autofocus: _isNew,
+          textCapitalization: TextCapitalization.sentences,
+          textInputAction: TextInputAction.next,
+          maxLength: 60,
+          decoration: InputDecoration(
+            labelText: 'Nombre',
+            hintText: _kind == TxnKind.expense
+                ? 'Ej. Renta, Netflix, Teléfono'
+                : 'Ej. Sueldo, Renta que cobro',
+            border: const OutlineInputBorder(),
+            errorText: _nameError,
+            counterText: '',
+          ),
+          onChanged: (_) {
+            if (_nameError != null) setState(() => _nameError = null);
+          },
+        ),
+        AmountField(
+          key: const ValueKey('recurring-amount'),
+          controller: _amount,
+          color: colors.kind(_kind),
+          errorText: _amountError,
+          onChanged: (_) {
+            if (_amountError != null) setState(() => _amountError = null);
+          },
+        ),
+        const SectionLabel('Categoría'),
+        CategoryChips(
+          categories: state.categoriesFor(_kind, including: _categoryId),
+          selectedId: _categoryId,
+          showError: _showCategoryError,
+          onSelected: (id) => setState(() {
+            _categoryId = id;
+            _showCategoryError = false;
+          }),
+        ),
+        const SectionLabel('Cada cuándo'),
+        FrequencyField(
+          value: _frequency,
+          onChanged: (f) => setState(() => _frequency = f),
+        ),
+        const SizedBox(height: 8),
+        _DateTile(
+          icon: Icons.event_rounded,
+          title: 'Primer pago',
+          value: formatDateLong(_start, today),
+          onTap: _pickStart,
+        ),
+        _DateTile(
+          icon: Icons.event_busy_rounded,
+          title: 'Fecha de fin (opcional)',
+          value: end == null ? 'Sin fecha de fin' : formatDateLong(end, today),
+          onTap: _pickEnd,
+          onClear: end == null ? null : () => setState(() => _end = null),
+        ),
+        if (_endError != null) ErrorText(_endError!),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(_help(today), style: mutedSmall),
+        ),
+        if (!_isNew)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Activo'),
+            subtitle: Text(
+              _active
+                  ? 'Se registra solo cada vez que toca.'
+                  : 'En pausa: no se registran pagos. Al reactivarlo no se '
+                        'cobra lo que pasó en pausa.',
+            ),
+            value: _active,
+            onChanged: (v) => setState(() => _active = v),
+          ),
+        if (_saveError != null) ErrorText(_saveError!),
+      ],
+      actions: [
+        if (!_isNew) ...[
+          TextButton.icon(
+            onPressed: _saving ? null : _delete,
+            icon: const Icon(Icons.delete_outline_rounded),
+            label: const Text('Eliminar'),
+            style: TextButton.styleFrom(
+              foregroundColor: theme.colorScheme.error,
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+        Expanded(
+          child: FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(_isNew ? 'Guardar fijo' : 'Guardar cambios'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DateTile extends StatelessWidget {
+  const _DateTile({
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.onTap,
+    this.onClear,
+  });
+
+  final IconData icon;
+  final String title;
+  final String value;
+  final VoidCallback onTap;
+  final VoidCallback? onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: Text(value),
+      onTap: onTap,
+      trailing: onClear == null
+          ? null
+          : IconButton(
+              tooltip: 'Quitar fecha de fin',
+              onPressed: onClear,
+              icon: const Icon(Icons.close_rounded),
+            ),
+    );
+  }
+}
+
+/// Confirma el borrado. Devuelve `null` (cancelar) o si también se borran
+/// los movimientos ya registrados.
+class _DeleteRecurringDialog extends StatefulWidget {
+  const _DeleteRecurringDialog({required this.name, required this.txnCount});
+
+  final String name;
+  final int txnCount;
+
+  @override
+  State<_DeleteRecurringDialog> createState() => _DeleteRecurringDialogState();
+}
+
+class _DeleteRecurringDialogState extends State<_DeleteRecurringDialog> {
+  bool _deleteTxns = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final nav = Navigator.of(context);
+    final n = widget.txnCount;
+    return AlertDialog(
+      title: Text('¿Eliminar «${widget.name}»?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Ya no se registrarán más pagos.'),
+          if (n > 0) ...[
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: _deleteTxns,
+              onChanged: (v) => setState(() => _deleteTxns = v ?? false),
+              title: Text(
+                'Borrar también ${n == 1 ? 'su movimiento registrado' : 'sus $n movimientos registrados'}',
+              ),
+            ),
+            Text(
+              switch ((_deleteTxns, n == 1)) {
+                (true, true) => 'Desaparece de tu historial y de tus totales.',
+                (true, false) =>
+                  'Desaparecen de tu historial y de tus totales.',
+                (false, true) => 'Se queda en tu historial.',
+                (false, false) => 'Se quedan en tu historial.',
+              },
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: nav.pop, child: const Text('Cancelar')),
+        TextButton(
+          onPressed: () => nav.pop(_deleteTxns),
+          style: TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
+          child: const Text('Eliminar'),
+        ),
+      ],
+    );
+  }
+}
