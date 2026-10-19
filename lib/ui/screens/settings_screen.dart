@@ -1,0 +1,167 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../app.dart';
+import '../../core/app_info.dart';
+import '../../data/models.dart';
+import '../../state/app_state.dart';
+import '../backup_actions.dart';
+import 'categories_screen.dart';
+
+/// Ajustes: categorías, meta de ahorro, respaldo, exportación a Excel y
+/// "acerca de".
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  /// Valor del deslizador mientras se arrastra; se guarda al soltar.
+  double? _goal;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final goal = _goal ?? state.savingsGoalPercent.toDouble();
+    final expenseCats = state.categories
+        .where((c) => c.kind == TxnKind.expense && !c.archived)
+        .length;
+    final incomeCats = state.categories
+        .where((c) => c.kind == TxnKind.income && !c.archived)
+        .length;
+    final year = state.today.year;
+    final last = state.lastBackup;
+
+    Widget header(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 4),
+      child: Text(
+        text,
+        style: theme.textTheme.titleSmall?.copyWith(
+          color: theme.colorScheme.primary,
+        ),
+      ),
+    );
+
+    return Column(
+      children: [
+        AppBar(title: const Text('Ajustes')),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 32),
+            children: [
+              header('Categorías'),
+              ListTile(
+                leading: const Icon(Icons.category_rounded),
+                title: const Text('Categorías'),
+                subtitle: Text(
+                  '$expenseCats de gastos · $incomeCats de ingresos · '
+                  'íconos, colores y presupuestos',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const CategoriesScreen(),
+                  ),
+                ),
+              ),
+              header('Meta de ahorro'),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  'Ahorrar el ${goal.round()} % de lo que entra cada mes. '
+                  'Inicio y Análisis te muestran si la alcanzas.',
+                ),
+              ),
+              SliderTheme(
+                // Sin las 50 marquitas: el valor ya se lee arriba.
+                data: SliderTheme.of(context)
+                    .copyWith(tickMarkShape: SliderTickMarkShape.noTickMark),
+                child: Slider(
+                  value: goal,
+                  max: 50,
+                  divisions: 50,
+                  label: '${goal.round()} %',
+                  onChanged: (v) => setState(() => _goal = v),
+                  onChangeEnd: (v) async {
+                    await state.setSavingsGoal(v.round());
+                    if (mounted) setState(() => _goal = null);
+                  },
+                ),
+              ),
+              header('Respaldo'),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Icon(
+                      state.backupReminderDue
+                          ? Icons.warning_amber_rounded
+                          : Icons.verified_user_outlined,
+                      size: 20,
+                      color: state.backupReminderDue
+                          ? theme.colorScheme.error
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(lastBackupText(last, state.today))),
+                  ],
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.save_alt_rounded),
+                title: const Text('Guardar respaldo'),
+                subtitle: const Text(
+                  'Un archivo .json con todo: guárdalo fuera del teléfono '
+                  '(Drive, correo, la PC).',
+                ),
+                onTap: () => unawaited(saveBackup(context)),
+              ),
+              ListTile(
+                leading: const Icon(Icons.restore_rounded),
+                title: const Text('Restaurar respaldo'),
+                subtitle: const Text('Reemplaza todo con un respaldo .json.'),
+                onTap: () => unawaited(restoreBackup(context)),
+              ),
+              header('Exportar a Excel'),
+              ListTile(
+                leading: const Icon(Icons.table_view_rounded),
+                title: Text('Movimientos de $year (.csv)'),
+                onTap: () => unawaited(exportCsv(context, year: year)),
+              ),
+              ListTile(
+                leading: const Icon(Icons.table_view_outlined),
+                title: const Text('Todos los movimientos (.csv)'),
+                onTap: () => unawaited(exportCsv(context)),
+              ),
+              header('Acerca de'),
+              ListTile(
+                leading: const Icon(Icons.info_outline_rounded),
+                title: Text('$kAppName $kAppVersion'),
+                subtitle: const Text(
+                  'Tus datos se guardan solo en este teléfono. Guarda un '
+                  'respaldo de vez en cuando.',
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  '${state.txns.length} movimientos · '
+                  '${state.recurring.length} fijos · '
+                  '${state.debts.length} deudas',
+                  style: muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

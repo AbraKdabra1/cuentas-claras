@@ -1,0 +1,95 @@
+import 'package:flutter/material.dart';
+
+import '../app.dart';
+import '../data/backup.dart';
+import '../data/file_gateway.dart';
+import '../data/repository.dart';
+
+void _say(ScaffoldMessengerState messenger, String text) => messenger
+  ..hideCurrentSnackBar()
+  ..showSnackBar(SnackBar(content: Text(text)));
+
+/// Guarda el respaldo completo (.json) donde elija el usuario y, si lo
+/// guardó, lo anota como último respaldo.
+Future<void> saveBackup(BuildContext context) async {
+  final state = AppScope.read(context);
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final saved = await FileGateway.instance.save(
+      fileName: Backup.suggestedFileName(state.clock()),
+      bytes: await Backup.toJsonBytes(state.repo),
+      mimeType: 'application/json',
+    );
+    if (!saved) return;
+    await state.markBackedUp();
+    _say(messenger, 'Respaldo guardado');
+  } catch (e) {
+    _say(messenger, 'No se pudo guardar el respaldo. ($e)');
+  }
+}
+
+/// Confirma, pide el archivo y reemplaza todo con el respaldo.
+Future<void> restoreBackup(BuildContext context) async {
+  final state = AppScope.read(context);
+  final messenger = ScaffoldMessenger.of(context);
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('¿Restaurar un respaldo?'),
+      content: const Text(
+        'Todo lo que hay ahora en la app (movimientos, fijos, deudas, '
+        'categorías y ajustes) se reemplaza por lo del respaldo. No se puede '
+        'deshacer.\n\nSi quieres conservar lo actual, guarda antes un '
+        'respaldo.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('Elegir respaldo'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  try {
+    final bytes = await FileGateway.instance.open();
+    if (bytes == null) return;
+    await state.restoreBackup(bytes);
+    final n = state.txns.length;
+    _say(
+      messenger,
+      'Respaldo restaurado: ${n == 1 ? '1 movimiento' : '$n movimientos'}',
+    );
+  } on BackupException catch (e) {
+    _say(messenger, e.message);
+  } catch (e) {
+    _say(messenger, 'No se pudo restaurar el respaldo. ($e)');
+  }
+}
+
+/// Exporta los movimientos de `year` (o todos) a un .csv para Excel.
+Future<void> exportCsv(BuildContext context, {int? year}) async {
+  final state = AppScope.read(context);
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final saved = await FileGateway.instance.save(
+      fileName: CsvExport.suggestedFileName(state.clock(), year: year),
+      bytes: CsvExport.bytes(
+        txns: state.txns,
+        debtMoves: state.debtMoves,
+        categories: state.categories,
+        recurring: state.recurring,
+        debts: state.debts,
+        year: year,
+      ),
+      mimeType: 'text/csv',
+    );
+    if (saved) _say(messenger, 'Archivo para Excel guardado');
+  } catch (e) {
+    _say(messenger, 'No se pudo exportar. ($e)');
+  }
+}

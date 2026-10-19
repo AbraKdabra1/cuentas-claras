@@ -1,0 +1,401 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../app.dart';
+import '../../core/money.dart';
+import '../../core/text.dart';
+import '../../data/models.dart';
+import '../../state/app_state.dart';
+import '../widgets/category_avatar.dart';
+import '../widgets/common.dart';
+
+/// Colores para elegir (ARGB). Incluye los de las categorías sembradas.
+const List<int> kCategoryPalette = [
+  0xFF5C6BC0,
+  0xFF1E88E5,
+  0xFF039BE5,
+  0xFF00ACC1,
+  0xFF00897B,
+  0xFF2E7D32,
+  0xFF43A047,
+  0xFF7CB342,
+  0xFFF9A825,
+  0xFFEF6C00,
+  0xFFE53935,
+  0xFFEC407A,
+  0xFFD81B60,
+  0xFFAD1457,
+  0xFF8E24AA,
+  0xFF7E57C2,
+  0xFF8D6E63,
+  0xFF6D4C41,
+  0xFF546E7A,
+  0xFF757575,
+];
+
+/// Abre el editor de una categoría nueva (del tipo `kind`) o existente.
+Future<void> showCategoryEditor(
+  BuildContext context, {
+  Category? category,
+  required TxnKind kind,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final message = await showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (_) => CategoryEditorSheet(category: category, kind: kind),
+  );
+  if (message == null) return;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+}
+
+class CategoryEditorSheet extends StatefulWidget {
+  const CategoryEditorSheet({super.key, this.category, required this.kind});
+
+  final Category? category;
+  final TxnKind kind;
+
+  @override
+  State<CategoryEditorSheet> createState() => _CategoryEditorSheetState();
+}
+
+class _CategoryEditorSheetState extends State<CategoryEditorSheet> {
+  late final AppState _state = AppScope.read(context);
+  late final TextEditingController _name;
+  late final TextEditingController _budget;
+  late String _icon;
+  late int _color;
+  late bool _archived;
+
+  String? _nameError;
+  String? _budgetError;
+  String? _saveError;
+  bool _saving = false;
+
+  Category? get _old => widget.category;
+  bool get _isNew => _old == null;
+  TxnKind get _kind => _old?.kind ?? widget.kind;
+
+  @override
+  void initState() {
+    super.initState();
+    final c = _old;
+    _name = TextEditingController(text: c?.name ?? '');
+    final budget = c?.budgetCents;
+    _budget = TextEditingController(
+      text: budget == null ? '' : formatMoneyInput(budget),
+    );
+    _icon = c?.icon ?? 'more';
+    _color = c?.color ?? kCategoryPalette.first;
+    _archived = c?.archived ?? false;
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _budget.dispose();
+    super.dispose();
+  }
+
+  Category get _draft => Category(
+    id: _old?.id,
+    name: _name.text.trim(),
+    kind: _kind,
+    icon: _icon,
+    color: _color,
+    budgetCents: _old?.budgetCents,
+    sort: _old?.sort ?? 0,
+    archived: _archived,
+  );
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final name = _name.text.trim();
+    final folded = foldForSearch(name);
+    final duplicate = _state.categories.any(
+      (c) =>
+          c.kind == _kind &&
+          c.id != _old?.id &&
+          foldForSearch(c.name) == folded,
+    );
+    final budgetText = _budget.text.trim();
+    final budget = budgetText.isEmpty ? null : parseMoney(budgetText);
+    final nameError = name.isEmpty
+        ? 'Escribe un nombre'
+        : duplicate
+        ? 'Ya tienes una categoría con ese nombre'
+        : null;
+    final budgetError = budgetText.isNotEmpty && budget == null
+        ? 'Monto no válido'
+        : null;
+    if (nameError != null || budgetError != null) {
+      setState(() {
+        _nameError = nameError;
+        _budgetError = budgetError;
+      });
+      return;
+    }
+
+    final nav = Navigator.of(context);
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    try {
+      await _state.saveCategory(
+        // Presupuesto de 0 = sin presupuesto. Solo gastos tienen presupuesto.
+        _draft.copyWith(
+          budgetCents: () =>
+              _kind == TxnKind.expense && budget != null && budget > 0
+              ? budget
+              : null,
+        ),
+      );
+      nav.pop(
+        _isNew
+            ? 'Categoría creada'
+            : _old!.archived && !_archived
+            ? 'Categoría reactivada'
+            : 'Cambios guardados',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveError = 'No se pudo guardar. Intenta de nuevo. ($e)';
+      });
+    }
+  }
+
+  Future<void> _delete() async {
+    final c = _old!;
+    final nav = Navigator.of(context);
+    final inUse = await _state.repo.categoryInUse(c.id!);
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('¿Eliminar «${c.name}»?'),
+        content: Text(
+          inUse
+              ? 'Tiene movimientos o fijos, así que se archiva: ya no '
+                    'aparecerá para registrar, pero su historial se conserva.'
+              : 'No tiene movimientos; se borra por completo.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            child: Text(inUse ? 'Archivar' : 'Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _saving = true);
+    try {
+      final archived = await _state.deleteOrArchiveCategory(c);
+      nav.pop(archived ? 'Categoría archivada' : 'Categoría eliminada');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveError = 'No se pudo eliminar. Intenta de nuevo. ($e)';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: scheme.onSurfaceVariant,
+    );
+    final preview = _draft;
+
+    return SheetBody(
+      fields: [
+        Text(
+          _isNew ? 'Nueva categoría' : 'Editar categoría',
+          style: theme.textTheme.titleLarge,
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 16),
+          child: Text(
+            _kind == TxnKind.expense
+                ? 'Categoría de gastos'
+                : 'Categoría de ingresos',
+            style: muted,
+          ),
+        ),
+        Row(
+          children: [
+            CategoryAvatar(category: preview, size: 48),
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextField(
+                key: const ValueKey('category-name'),
+                controller: _name,
+                autofocus: _isNew,
+                textCapitalization: TextCapitalization.sentences,
+                maxLength: 40,
+                decoration: InputDecoration(
+                  labelText: 'Nombre',
+                  border: const OutlineInputBorder(),
+                  errorText: _nameError,
+                  counterText: '',
+                ),
+                onChanged: (_) => setState(() => _nameError = null),
+              ),
+            ),
+          ],
+        ),
+        const SectionLabel('Ícono'),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final MapEntry(key: key, value: icon)
+                in kCategoryIcons.entries)
+              _Choice(
+                selected: key == _icon,
+                tooltip: key,
+                color: scheme.surfaceContainerHighest,
+                borderColor: scheme.primary,
+                onTap: () => setState(() => _icon = key),
+                child: Icon(icon, color: categoryColor(context, preview)),
+              ),
+          ],
+        ),
+        const SectionLabel('Color'),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final argb in kCategoryPalette)
+              _Choice(
+                selected: argb == _color,
+                tooltip: 'Color',
+                color: Color(argb),
+                borderColor: scheme.onSurface,
+                onTap: () => setState(() => _color = argb),
+                child: argb == _color
+                    ? const Icon(Icons.check_rounded, color: Colors.white)
+                    : null,
+              ),
+          ],
+        ),
+        if (_kind == TxnKind.expense) ...[
+          const SectionLabel('Presupuesto mensual (opcional)'),
+          TextField(
+            key: const ValueKey('category-budget'),
+            controller: _budget,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp('[0-9.,]')),
+            ],
+            decoration: InputDecoration(
+              prefixText: r'$ ',
+              hintText: 'Sin presupuesto',
+              border: const OutlineInputBorder(),
+              errorText: _budgetError,
+            ),
+            onChanged: (_) => setState(() => _budgetError = null),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'En Inicio su barra se pone ámbar al 80 % y roja si te pasas.',
+              style: muted,
+            ),
+          ),
+        ],
+        if (_old?.archived ?? false)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Archivada'),
+            subtitle: const Text(
+              'No aparece para registrar; su historial se conserva.',
+            ),
+            value: _archived,
+            onChanged: (v) => setState(() => _archived = v),
+          ),
+        if (_saveError != null) ErrorText(_saveError!),
+      ],
+      actions: [
+        if (!_isNew) ...[
+          TextButton.icon(
+            onPressed: _saving ? null : _delete,
+            icon: const Icon(Icons.delete_outline_rounded),
+            label: const Text('Eliminar'),
+            style: TextButton.styleFrom(foregroundColor: scheme.error),
+          ),
+          const SizedBox(width: 8),
+        ],
+        Expanded(
+          child: FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(_isNew ? 'Guardar categoría' : 'Guardar cambios'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Círculo seleccionable (ícono o color).
+class _Choice extends StatelessWidget {
+  const _Choice({
+    required this.selected,
+    required this.tooltip,
+    required this.color,
+    required this.borderColor,
+    required this.onTap,
+    this.child,
+  });
+
+  final bool selected;
+  final String tooltip;
+  final Color color;
+  final Color borderColor;
+  final VoidCallback onTap;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      selected: selected,
+      label: tooltip,
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: selected ? borderColor : Colors.transparent,
+              width: 2.5,
+            ),
+          ),
+          alignment: Alignment.center,
+          child: child,
+        ),
+      ),
+    );
+  }
+}

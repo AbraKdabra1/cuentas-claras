@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show ChangeNotifier;
 
 import '../core/dates.dart';
 import '../core/recurrence.dart';
+import '../data/backup.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import 'debts.dart';
@@ -141,6 +142,57 @@ class AppState extends ChangeNotifier {
   Future<void> restoreTxn(Txn t) async {
     await repo.insertTxn(t);
     await reload();
+  }
+
+  // ---------------------------------------------------- ajustes y respaldo
+
+  Future<void> setSavingsGoal(int percent) async {
+    await repo.setSetting(SettingKeys.savingsGoal, '$percent');
+    await reload();
+  }
+
+  /// Fecha del último respaldo guardado (o del respaldo restaurado).
+  DateTime? get lastBackup => tryParseYmd(_settings[SettingKeys.lastBackup]);
+
+  /// Hay que recordar respaldar: ya hay datos que perder (≥ 15 movimientos)
+  /// y nunca se ha respaldado o hace 30 días o más.
+  bool get backupReminderDue =>
+      isBackupReminderDue(_txns.length, lastBackup, today);
+
+  Future<void> markBackedUp() async {
+    await repo.setSetting(SettingKeys.lastBackup, toYmd(today));
+    await reload();
+  }
+
+  /// Reemplaza todo con el respaldo y pone al día los fijos (el respaldo pudo
+  /// ser de hace días). Lanza [BackupException] si el archivo no sirve.
+  Future<void> restoreBackup(List<int> bytes) async {
+    await Backup.restoreFromJsonBytes(repo, bytes);
+    await init();
+  }
+
+  // ------------------------------------------------------------- categorías
+
+  /// Guarda una categoría nueva (al final de su tipo) o editada.
+  Future<void> saveCategory(Category c) async {
+    if (c.id == null) {
+      final last = _categories
+          .where((x) => x.kind == c.kind)
+          .fold(-1, (m, x) => x.sort > m ? x.sort : m);
+      await repo.insertCategory(c.copyWith(sort: last + 1));
+    } else {
+      await repo.updateCategory(c);
+    }
+    await reload();
+  }
+
+  /// Borra la categoría o, si tiene movimientos o fijos, la archiva (deja de
+  /// aparecer para registrar, pero su historial se conserva). Devuelve `true`
+  /// si se archivó.
+  Future<bool> deleteOrArchiveCategory(Category c) async {
+    final archived = await repo.deleteOrArchiveCategory(c.id!);
+    await reload();
+    return archived;
   }
 
   // ------------------------------------------------------------------ fijos
@@ -377,6 +429,24 @@ class AppState extends ChangeNotifier {
     await repo.deleteDebtMove(m.id!);
     await reload();
   }
+}
+
+/// Recordar respaldo con ≥ 15 movimientos si nunca se respaldó o hace 30
+/// días o más.
+bool isBackupReminderDue(int txnCount, DateTime? lastBackup, DateTime today) =>
+    txnCount >= 15 &&
+    (lastBackup == null || daysBetween(lastBackup, today) >= 30);
+
+/// "Último respaldo: hoy", "…: ayer", "…: hace 12 días" o "Nunca has
+/// guardado un respaldo".
+String lastBackupText(DateTime? lastBackup, DateTime today) {
+  if (lastBackup == null) return 'Nunca has guardado un respaldo';
+  final days = daysBetween(lastBackup, today);
+  return switch (days) {
+    <= 0 => 'Último respaldo: hoy',
+    1 => 'Último respaldo: ayer',
+    _ => 'Último respaldo: hace $days días',
+  };
 }
 
 /// Plan de pagos de un préstamo o MSI nuevo: se convierte en su fijo ligado.

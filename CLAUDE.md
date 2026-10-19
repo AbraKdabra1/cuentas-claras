@@ -65,7 +65,7 @@ crédito sí se siguen, como deudas).
 | Fechas | Texto `yyyy-MM-dd` (solo fecha, hora local) | Comparaciones simples, sin zonas horarias |
 | Estado | `ChangeNotifier` + `InheritedNotifier` (sin paquetes de estado) | Pocas dependencias |
 | Gráficas | `fl_chart` 1.x | Puro Dart, táctil |
-| Archivos | `file_picker` (`saveFile` con `bytes` y `pickFiles` con `withData`) | Usa el selector de Android (SAF), funciona sin GMS; no hace falta `share_plus` ni permisos de almacenamiento |
+| Archivos | `file_picker` 13: `FilePicker.saveFile(fileName, bytes, mimeType)` y `FilePicker.pickFile()` + `readAsBytes()` (ya no hay `withData`), detrás de `FileGateway` para poder probarlo | Usa el selector de Android (SAF), funciona sin GMS; no hace falta `share_plus` ni permisos de almacenamiento |
 | Idioma | `flutter_localizations` con `Locale('es','MX')` para el selector de fecha | — |
 | Formato | Moneda y meses formateados **a mano** en `lib/core` (no depender de `intl` ni de datos de locale) | Determinista y fácil de probar |
 | Íconos de categoría | Mapa fijo `String → Icons.*_rounded` | `IconData` dinámico rompe el tree-shaking del build release |

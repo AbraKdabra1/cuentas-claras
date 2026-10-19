@@ -2,9 +2,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../core/app_info.dart';
+import '../core/dates.dart';
+import 'models.dart';
 import 'repository.dart';
 
-/// Respaldo completo en JSON (UTF-8). La exportación CSV llega en la fase 6.
+String _two(int n) => n.toString().padLeft(2, '0');
+
+/// Respaldo completo en JSON (UTF-8).
 abstract final class Backup {
   static Future<Uint8List> toJsonBytes(Repository repo) async {
     final snap = await repo.exportSnapshot();
@@ -29,8 +33,133 @@ abstract final class Backup {
   }
 
   /// `CuentasClaras-respaldo-2026-10-18.json` (sin espacios en el nombre).
-  static String suggestedFileName(DateTime now) {
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${kAppName.replaceAll(' ', '')}-respaldo-${now.year}-${two(now.month)}-${two(now.day)}.json';
+  static String suggestedFileName(DateTime now) =>
+      '${kAppName.replaceAll(' ', '')}-respaldo-${now.year}-'
+      '${_two(now.month)}-${_two(now.day)}.json';
+}
+
+/// Exportación de movimientos a CSV para abrir en Excel: UTF-8 con BOM (para
+/// que respete acentos), coma como separador y punto decimal, como usa Excel
+/// en México. Los movimientos de deudas que no son gasto ni ingreso van al
+/// final de cada día, sin "Monto con signo" para no alterar las sumas.
+abstract final class CsvExport {
+  static const header = [
+    'Fecha',
+    'Tipo',
+    'Naturaleza',
+    'Categoría',
+    'Concepto',
+    'Monto',
+    'Monto con signo',
+    'Fijo',
+    'Deuda',
+  ];
+
+  /// Con `year`, solo ese año; sin él, todo.
+  static String build({
+    required Iterable<Txn> txns,
+    required Iterable<DebtMove> debtMoves,
+    required Iterable<Category> categories,
+    required Iterable<Recurring> recurring,
+    required Iterable<Debt> debts,
+    int? year,
+  }) {
+    final catName = {for (final c in categories) c.id: c.name};
+    final recName = {for (final r in recurring) r.id: r.name};
+    final debtName = {for (final d in debts) d.id: d.name};
+    bool inYear(DateTime d) => year == null || d.year == year;
+
+    final rows = <(DateTime, int, List<String>)>[
+      for (final t in txns)
+        if (inYear(t.date))
+          (
+            t.date,
+            0,
+            [
+              toYmd(t.date),
+              t.kind.label,
+              t.nature.label,
+              catName[t.categoryId] ?? '',
+              t.note ?? '',
+              _decimal(t.amountCents),
+              _decimal(t.signedCents),
+              recName[t.recurringId] ?? '',
+              debtName[t.debtId] ?? '',
+            ],
+          ),
+      for (final m in debtMoves)
+        if (inYear(m.date))
+          (
+            m.date,
+            1,
+            [
+              toYmd(m.date),
+              'Deuda',
+              m.kind.label,
+              '',
+              m.note ?? '',
+              _decimal(m.amountCents.abs()),
+              '',
+              '',
+              debtName[m.debtId] ?? '',
+            ],
+          ),
+    ];
+    rows.sort((a, b) {
+      final c = a.$1.compareTo(b.$1);
+      return c != 0 ? c : a.$2.compareTo(b.$2);
+    });
+
+    final buf = StringBuffer()..write('${header.map(_field).join(',')}\r\n');
+    for (final (_, _, cells) in rows) {
+      buf.write('${cells.map(_field).join(',')}\r\n');
+    }
+    return buf.toString();
   }
+
+  /// Igual que [build], codificado en UTF-8 con BOM.
+  static Uint8List bytes({
+    required Iterable<Txn> txns,
+    required Iterable<DebtMove> debtMoves,
+    required Iterable<Category> categories,
+    required Iterable<Recurring> recurring,
+    required Iterable<Debt> debts,
+    int? year,
+  }) => Uint8List.fromList([
+    0xEF,
+    0xBB,
+    0xBF,
+    ...utf8.encode(
+      build(
+        txns: txns,
+        debtMoves: debtMoves,
+        categories: categories,
+        recurring: recurring,
+        debts: debts,
+        year: year,
+      ),
+    ),
+  ]);
+
+  /// `CuentasClaras-movimientos-2026.csv` o, todo,
+  /// `CuentasClaras-movimientos-todo-2026-10-19.csv`.
+  static String suggestedFileName(DateTime now, {int? year}) {
+    final app = kAppName.replaceAll(' ', '');
+    return year != null
+        ? '$app-movimientos-$year.csv'
+        : '$app-movimientos-todo-${now.year}-${_two(now.month)}-'
+              '${_two(now.day)}.csv';
+  }
+
+  /// Centavos como número decimal con punto y sin separador de miles:
+  /// `-123450` → `-1234.50`.
+  static String _decimal(int cents) {
+    final sign = cents < 0 ? '-' : '';
+    final abs = cents.abs();
+    return '$sign${abs ~/ 100}.${_two(abs % 100)}';
+  }
+
+  /// Entre comillas si trae coma, comillas o saltos de línea.
+  static String _field(String s) =>
+      s.contains(RegExp('[",\r\n]')) ? '"${s.replaceAll('"', '""')}"' : s;
 }

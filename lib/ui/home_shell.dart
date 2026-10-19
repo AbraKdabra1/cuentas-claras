@@ -10,7 +10,7 @@ import 'screens/summary_screen.dart';
 import 'sheets/debt_editor.dart';
 import 'sheets/recurring_editor.dart';
 import 'sheets/txn_editor.dart';
-import 'widgets/common.dart';
+import 'screens/settings_screen.dart';
 
 /// Barra inferior con las 5 pestañas. Un solo `Scaffold` para que los avisos
 /// (SnackBar) suban el botón + en lugar de taparlo.
@@ -99,13 +99,7 @@ class _HomeShellState extends State<HomeShell> {
             onSectionChanged: (i) => setState(() => _fijosSection = i),
           ),
           const AnalysisScreen(),
-          // Ajustes se construye en la fase 6.
-          const PlaceholderScreen(
-            title: 'Ajustes',
-            icon: Icons.settings_rounded,
-            message:
-                'Categorías, meta de ahorro, respaldo y exportación a Excel.',
-          ),
+          const SettingsScreen(),
         ],
       ),
       floatingActionButton: switch (_index) {

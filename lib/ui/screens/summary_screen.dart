@@ -5,9 +5,11 @@ import '../../core/app_info.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../data/models.dart';
+import '../../state/app_state.dart';
 import '../../state/debts.dart';
 import '../../state/stats.dart';
 import '../../state/txn_filter.dart';
+import '../backup_actions.dart';
 import '../sheets/txn_editor.dart';
 import '../theme.dart';
 import '../widgets/category_avatar.dart';
@@ -90,6 +92,8 @@ class SummaryScreen extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 96),
             children: [
               if (isNewUser) const _FirstSteps(),
+              if (state.backupReminderDue)
+                _BackupReminder(text: lastBackupText(state.lastBackup, today)),
               _MainCard(
                 summary: summary,
                 goalPercent: state.savingsGoalPercent,
@@ -230,6 +234,53 @@ class _Section extends StatelessWidget {
           else
             child,
         ],
+      ),
+    );
+  }
+}
+
+class _BackupReminder extends StatelessWidget {
+  const _BackupReminder({required this.text});
+
+  /// "Nunca has guardado un respaldo" o "Último respaldo: hace 40 días".
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card.filled(
+      color: scheme.errorContainer,
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.warning_amber_rounded,
+                  color: scheme.onErrorContainer,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Respalda tus datos: viven solo en este teléfono. $text.',
+                    style: TextStyle(color: scheme.onErrorContainer),
+                  ),
+                ),
+              ],
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => saveBackup(context),
+                child: const Text('Guardar respaldo'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -343,6 +343,15 @@ class Repository {
         }
       }
       await batch.commit(noResult: true);
+      // Lo que hay ahora es justo lo de ese respaldo: cuenta como respaldado
+      // ese día (si no, el aviso de respaldo saldría en cuanto se restaura).
+      final exported = DateTime.tryParse('${snap['exported_at']}');
+      if (exported != null) {
+        await tx.insert('settings', {
+          'key': SettingKeys.lastBackup,
+          'value': toYmd(dateOnly(exported)),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
     });
   }
 }

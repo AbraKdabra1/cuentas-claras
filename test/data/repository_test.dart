@@ -277,7 +277,14 @@ void main() {
       addTearDown(fresh.close);
       expect(await fresh.getAllTxns(), isEmpty, reason: 'debe ser otra BD');
       await Backup.restoreFromJsonBytes(fresh, bytes);
-      expect(await summary(fresh), before);
+      // Igual, más el último respaldo = día del respaldo (reloj: 18-oct).
+      expect(await summary(fresh), {
+        ...before,
+        'settings': {
+          ...before['settings']! as Map<String, String>,
+          SettingKeys.lastBackup: '2026-10-18',
+        },
+      });
 
       // Mismos movimientos campo por campo (ids incluidos).
       final a = (await repo.getAllTxns()).map((t) => t.toMap()).toList();

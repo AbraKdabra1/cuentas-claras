@@ -52,36 +52,6 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-/// Pestaña que todavía no se construye (llega en una fase posterior).
-class PlaceholderScreen extends StatelessWidget {
-  const PlaceholderScreen({
-    super.key,
-    required this.title,
-    required this.icon,
-    required this.message,
-  });
-
-  final String title;
-  final IconData icon;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        AppBar(title: Text(title)),
-        Expanded(
-          child: EmptyState(
-            icon: icon,
-            title: 'Próximamente',
-            message: message,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// Cuerpo de una hoja inferior con formulario: el contenido se desplaza y los
 /// botones quedan fijos abajo, siempre por encima del teclado.
 class SheetBody extends StatelessWidget {
