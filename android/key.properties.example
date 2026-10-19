@@ -1,0 +1,7 @@
+# Copia este archivo como android/key.properties (no se versiona) y llena las
+# contraseñas. tool/crear_llave.ps1 lo crea solo la primera vez.
+# Usa diagonales normales (/) en la ruta del .jks.
+storePassword=CAMBIA_ESTO
+keyPassword=CAMBIA_ESTO
+keyAlias=cuentas
+storeFile=C:/Users/TU_USUARIO/keys/cuentas_claras.jks

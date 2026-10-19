@@ -319,9 +319,13 @@ Puerta de cada fase: `flutter analyze` sin errores ni warnings y `flutter test` 
 
 ## 9. Firma, versión e instalación
 
-1. Crear una sola vez el keystore **fuera del repo**, p. ej.
-   `& "$env:USERPROFILE\develop\jdk-21\bin\keytool.exe" -genkey -v -keystore $env:USERPROFILE\keys\cuentas_claras.jks -keyalg RSA -keysize 2048 -validity 10000 -alias cuentas`
-   (`keytool` no está en el PATH; usa esa ruta.)
+1. Crear una sola vez el keystore **fuera del repo** con
+   `powershell -ExecutionPolicy Bypass -File tool\crear_llave.ps1` (lo corre Abraham: pide la
+   contraseña oculta, usa `keytool` de `develop\jdk-21`, crea `%USERPROFILE%\keys\cuentas_claras.jks`
+   y `android/key.properties`, y se niega a reemplazar una llave existente). En otra PC: copiar el
+   `.jks` y crear `key.properties` desde `android/key.properties.example`.
+   `build.gradle.kts` **no compila el release** si falta `key.properties` (nunca firma con la llave
+   de depuración).
 2. `android/key.properties` (en `.gitignore`) con la ruta y contraseñas; `build.gradle.kts` firma
    el release con esa llave. Recuérdale a Abraham **guardar copia del .jks y su contraseña**:
    si se pierde, la siguiente actualización obliga a desinstalar.
@@ -331,8 +335,9 @@ Puerta de cada fase: `flutter analyze` sin errores ni warnings y `flutter test` 
 5. Instalar: con el teléfono por USB y depuración activada, `adb install -r <apk>` (el `-r` conserva
    datos). Si no hay cable, copiarlo al teléfono y abrirlo desde Archivos; en Huawei puede hacer
    falta permitir "instalar apps desconocidas" o desactivar el Modo Puro temporalmente.
-6. Ícono: genera uno sencillo y original (fondo `#0F766E`, símbolo blanco) con
-   `flutter_launcher_icons`, ícono adaptable incluido. Nombre visible: "Cuentas Claras".
+6. Ícono: moneda blanca con palomita sobre `#0F766E` (clásico, adaptable y monocromo). Los PNG
+   se generan con `flutter test tool/generate_icon_test.dart --update-goldens` y luego
+   `dart run flutter_launcher_icons`. Nombre visible: "Cuentas Claras".
 
 Antes de entregar un APK, prueba en el teléfono que actualizar sobre la versión anterior conserva
 los datos.
