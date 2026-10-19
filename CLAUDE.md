@@ -47,10 +47,14 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
 5. **Categorías editables** con ícono, color y presupuesto mensual opcional.
 6. **Respaldo y exportación:** respaldo completo en JSON (guardar y restaurar) y exportación CSV
    que abre en Excel. Recordatorio de respaldo, porque los datos viven solo en el teléfono.
+7. **Deudas** (pedido el 19-oct-2026, fase 3b): préstamos, meses sin intereses, tarjetas de
+   crédito y deudas con personas. Cada una con su saldo, los pagos que lo descuentan y el
+   **restante por cubrir**. Reglas en §5b.
 
 Fuera de v1 (ideas para después, no las hagas sin que las pida): bloqueo con PIN/huella,
 recordatorio diario para registrar gastos, widget de pantalla de inicio, exportar .xlsx real,
-sincronizar con la PC, varias monedas, cuentas/tarjetas separadas.
+sincronizar con la PC, varias monedas, saldos de cuentas de débito/efectivo (las tarjetas de
+crédito sí se siguen, como deudas).
 
 ## 3. Decisiones tomadas
 
@@ -167,6 +171,49 @@ Implementa la lógica como **funciones puras** en `lib/core/recurrence.dart`, co
 lo que falta del mes visible para la proyección "quedarían $X". Para meses futuros, la proyección
 es el mes completo.
 
+## 5b. Deudas (fase 3b; diseño propuesto, confírmalo con Abraham al empezar la fase)
+
+Esquema **v2** con migración en `onUpgrade` (nunca recrear tablas):
+
+```sql
+CREATE TABLE debts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,                -- "Moto", "Tarjeta BBVA", "Tío Juan"
+  type TEXT NOT NULL,                -- 'loan' | 'msi' | 'card' | 'person'
+  opening_cents INTEGER NOT NULL,    -- saldo al empezar a seguirla (con intereses si aplica)
+  opening_date TEXT NOT NULL,
+  installments INTEGER,              -- préstamo/MSI: número de pagos, opcional
+  limit_cents INTEGER,               -- tarjeta: límite de crédito, opcional
+  closed INTEGER NOT NULL DEFAULT 0, -- liquidada y archivada
+  note TEXT
+);
+CREATE TABLE debt_moves(             -- cambios de saldo que NO son gasto ni ingreso
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  debt_id INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,     -- positivo sube la deuda, negativo la baja
+  note TEXT,
+  created_at TEXT NOT NULL
+);
+ALTER TABLE txns ADD COLUMN debt_id INTEGER;
+ALTER TABLE recurring ADD COLUMN debt_id INTEGER;   -- sus movimientos generados heredan debt_id
+```
+
+- **Saldo** = `opening_cents` + Σ `debt_moves` + efecto de los gastos ligados. Restante por
+  cubrir = saldo; avance = (inicial − saldo) / inicial.
+- **Préstamo, MSI y persona:** un gasto ligado es un **abono**: baja el saldo y cuenta como gasto
+  (la compra original no se registró como gasto, así no se cuenta dos veces).
+- **Tarjeta:** un gasto ligado es una **compra con la tarjeta**: sube el saldo y cuenta como gasto en
+  su categoría. El **pago de la tarjeta** es un `debt_move` negativo: baja el saldo y **no** cuenta
+  como gasto (las compras ya se contaron). "Actualizar saldo" con el estado de cuenta crea un
+  `debt_move` de ajuste.
+- **Persona:** "me prestó más" es un `debt_move` positivo.
+- **MSI y préstamo:** al crearlos se ofrece crear su fijo mensual ligado, con fecha de fin en el
+  último pago; los pagos que genera bajan el saldo solos. Se muestra "faltan N pagos · termina en
+  mayo 2027".
+- Saldo ≤ 0 → se ofrece marcarla liquidada (`closed = 1`); no se borra su historial.
+- El respaldo JSON y el CSV incluyen deudas y `debt_moves`.
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar`, `IndexedStack`): **Inicio · Movimientos · Fijos · Análisis · Ajustes**.
@@ -197,6 +244,13 @@ borrar en BD, o `Dismissible` lanza error).
 variables). Lista de ingresos fijos y gastos fijos con frecuencia ("Quincenal · días 15 y último",
 "Anual · 5 de marzo"), próximo pago y monto; pausados atenuados. Editor con nombre, tipo, monto,
 categoría, frecuencia, primer pago, fecha de fin opcional, pausar y eliminar.
+
+**Deudas (fase 3b):** sección dentro de la pestaña Fijos (pestañas internas Fijos | Deudas; la
+barra inferior se queda en 5). Arriba el total adeudado; por deuda: nombre, tipo, restante por
+cubrir, barra de avance, y según el tipo "faltan N pagos · termina en mayo 2027" o "usado 45 % del
+límite". Detalle con su historial y acciones (abonar, pagar tarjeta, actualizar saldo, liquidar).
+En la captura, un gasto se puede ligar a una deuda ("Abono a…" / "Con tarjeta…"). En Inicio, una
+tarjeta "Deudas: te faltan $X".
 
 **Análisis (año seleccionado):** tarjetas de ingresos, gastos, ahorro, % ahorro, gasto promedio
 mensual (dividido entre meses con datos, no entre 12, porque empieza a usarla en octubre) y mes
@@ -244,6 +298,9 @@ varios años son pocos miles) y recarga después de cada cambio.
   movimientos; volver a generar no duplica; avanzar a 16-nov agrega 1; pausar y reactivar no
   cobra lo pausado; respaldo JSON → restaurar en BD nueva conserva conteos y totales.
 - `stats`: totales por mes y tipo, % de ahorro, suma por categoría, ahorro acumulado.
+- Deudas: saldo por tipo; abono de préstamo baja el saldo y cuenta como gasto; compra con tarjeta
+  lo sube y cuenta como gasto; pago de tarjeta lo baja y no cuenta; el fijo ligado de un MSI baja
+  el saldo al generarse; migración v1→v2 conserva datos; el respaldo incluye deudas.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las 5
   pestañas y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa `tester.runAsync`.
@@ -280,7 +337,8 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 1 | `core/`, modelos, BD, siembra, repositorio, `generateDue` | Pruebas de §8 (money, recurrence, repository) en verde |
 | 2 | Captura y Movimientos | Registrar, editar, borrar/deshacer, filtrar y buscar funcionan |
 | 3 | Fijos | Crear/editar/pausar/borrar; se generan solos al abrir y al volver |
-| 4 | Inicio | Resumen, presupuestos, próximos pagos, proyección del mes |
+| 3b | Deudas (§5b): esquema v2 con migración, pantalla, abonos, compras y pagos de tarjeta, fijo ligado para MSI/préstamos | Saldos correctos por tipo; la migración v1→v2 conserva los datos; el respaldo incluye deudas |
+| 4 | Inicio (incluye la tarjeta de deudas) | Resumen, presupuestos, próximos pagos, proyección del mes |
 | 5 | Análisis | 4 gráficas + tarjetas + tabla, selector de año |
 | 6 | Ajustes, categorías, respaldo/restauración, CSV, recordatorio de respaldo | Respaldo → borrar datos → restaurar deja todo igual |
 | 7 | Ícono, firma fija, APK release, instalación en el Huawei | Instalado; una actualización conserva los datos |
