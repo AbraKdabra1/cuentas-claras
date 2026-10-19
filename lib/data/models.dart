@@ -119,6 +119,7 @@ class Recurring {
     this.active = true,
     this.generatedUntil,
     this.note,
+    this.debtId,
   });
 
   final int? id;
@@ -127,6 +128,9 @@ class Recurring {
   final int categoryId;
   final int amountCents;
   final Frequency frequency;
+
+  /// Deuda a la que abonan (o con la que se pagan) sus movimientos generados.
+  final int? debtId;
 
   /// Día de cobro; sale de [startDate].
   final int day;
@@ -163,6 +167,7 @@ class Recurring {
     bool? active,
     DateTime? Function()? generatedUntil,
     String? Function()? note,
+    int? Function()? debtId,
   }) => Recurring(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -178,6 +183,7 @@ class Recurring {
         ? generatedUntil()
         : this.generatedUntil,
     note: note != null ? note() : this.note,
+    debtId: debtId != null ? debtId() : this.debtId,
   );
 
   Map<String, Object?> toMap() => {
@@ -193,6 +199,7 @@ class Recurring {
     'active': active ? 1 : 0,
     'generated_until': generatedUntil == null ? null : toYmd(generatedUntil!),
     'note': note,
+    'debt_id': debtId,
   };
 
   factory Recurring.fromMap(Map<String, Object?> m) => Recurring(
@@ -208,6 +215,7 @@ class Recurring {
     active: (_intOrNull(m['active']) ?? 1) != 0,
     generatedUntil: tryParseYmd(m['generated_until'] as String?),
     note: m['note'] as String?,
+    debtId: _intOrNull(m['debt_id']),
   );
 }
 
@@ -223,6 +231,7 @@ class Txn {
     this.note,
     this.recurringId,
     required this.createdAt,
+    this.debtId,
   });
 
   final int? id;
@@ -239,6 +248,9 @@ class Txn {
   final int? recurringId;
   final DateTime createdAt;
 
+  /// Deuda ligada (solo gastos): abono o, si es tarjeta, compra con ella.
+  final int? debtId;
+
   bool get isExpense => kind == TxnKind.expense;
 
   /// Monto con signo: negativo si es gasto.
@@ -254,6 +266,7 @@ class Txn {
     String? Function()? note,
     int? Function()? recurringId,
     DateTime? createdAt,
+    int? Function()? debtId,
   }) => Txn(
     id: id != null ? id() : this.id,
     date: date ?? this.date,
@@ -264,6 +277,7 @@ class Txn {
     note: note != null ? note() : this.note,
     recurringId: recurringId != null ? recurringId() : this.recurringId,
     createdAt: createdAt ?? this.createdAt,
+    debtId: debtId != null ? debtId() : this.debtId,
   );
 
   Map<String, Object?> toMap() => {
@@ -276,6 +290,7 @@ class Txn {
     'note': note,
     'recurring_id': recurringId,
     'created_at': createdAt.toIso8601String(),
+    'debt_id': debtId,
   };
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
@@ -287,6 +302,191 @@ class Txn {
     amountCents: _int(m['amount_cents']),
     note: m['note'] as String?,
     recurringId: _intOrNull(m['recurring_id']),
+    createdAt: DateTime.parse(m['created_at'] as String),
+    debtId: _intOrNull(m['debt_id']),
+  );
+}
+
+enum DebtType {
+  loan('loan', 'Préstamo'),
+  msi('msi', 'Meses sin intereses'),
+  card('card', 'Tarjeta de crédito'),
+  person('person', 'Deuda con persona');
+
+  const DebtType(this.code, this.label);
+  final String code;
+  final String label;
+
+  /// En tarjetas, un gasto ligado es una compra y **sube** el saldo; en las
+  /// demás es un abono y lo baja.
+  bool get expenseIncreasesBalance => this == DebtType.card;
+
+  /// Préstamos y MSI se pagan en un número de pagos con un fijo ligado.
+  bool get hasPaymentPlan => this == DebtType.loan || this == DebtType.msi;
+
+  static DebtType fromCode(String code) => DebtType.values.firstWhere(
+    (t) => t.code == code,
+    orElse: () => throw FormatException('Tipo de deuda desconocido', code),
+  );
+}
+
+/// Una deuda: préstamo, compra a meses, tarjeta de crédito o con una persona.
+class Debt {
+  const Debt({
+    this.id,
+    required this.name,
+    required this.type,
+    required this.openingCents,
+    required this.openingDate,
+    this.installments,
+    this.limitCents,
+    this.closed = false,
+    this.note,
+  });
+
+  final int? id;
+  final String name;
+  final DebtType type;
+
+  /// Saldo al empezar a seguirla (con intereses si aplica).
+  final int openingCents;
+
+  /// Desde esta fecha cuentan sus movimientos; lo anterior ya está en el
+  /// saldo inicial.
+  final DateTime openingDate;
+
+  /// Préstamo/MSI: número de pagos desde [openingDate], opcional.
+  final int? installments;
+
+  /// Tarjeta: límite de crédito, opcional.
+  final int? limitCents;
+
+  /// Liquidada (se archiva; su historial se conserva).
+  final bool closed;
+  final String? note;
+
+  Debt copyWith({
+    int? id,
+    String? name,
+    DebtType? type,
+    int? openingCents,
+    DateTime? openingDate,
+    int? Function()? installments,
+    int? Function()? limitCents,
+    bool? closed,
+    String? Function()? note,
+  }) => Debt(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    type: type ?? this.type,
+    openingCents: openingCents ?? this.openingCents,
+    openingDate: openingDate ?? this.openingDate,
+    installments: installments != null ? installments() : this.installments,
+    limitCents: limitCents != null ? limitCents() : this.limitCents,
+    closed: closed ?? this.closed,
+    note: note != null ? note() : this.note,
+  );
+
+  Map<String, Object?> toMap() => {
+    if (id != null) 'id': id,
+    'name': name,
+    'type': type.code,
+    'opening_cents': openingCents,
+    'opening_date': toYmd(openingDate),
+    'installments': installments,
+    'limit_cents': limitCents,
+    'closed': closed ? 1 : 0,
+    'note': note,
+  };
+
+  factory Debt.fromMap(Map<String, Object?> m) => Debt(
+    id: _intOrNull(m['id']),
+    name: m['name'] as String,
+    type: DebtType.fromCode(m['type'] as String),
+    openingCents: _int(m['opening_cents']),
+    openingDate: parseYmd(m['opening_date'] as String),
+    installments: _intOrNull(m['installments']),
+    limitCents: _intOrNull(m['limit_cents']),
+    closed: (_intOrNull(m['closed']) ?? 0) != 0,
+    note: m['note'] as String?,
+  );
+}
+
+enum DebtMoveKind {
+  /// Pago que baja el saldo pero no cuenta como gasto (p. ej. pagar la
+  /// tarjeta, cuyas compras ya se contaron).
+  payment('payment', 'Pago'),
+
+  /// Sube el saldo sin ser ingreso (p. ej. "me prestó más").
+  charge('charge', 'Préstamo adicional'),
+
+  /// Corrección para que el saldo coincida con el estado de cuenta.
+  adjust('adjust', 'Ajuste de saldo');
+
+  const DebtMoveKind(this.code, this.label);
+  final String code;
+  final String label;
+
+  static DebtMoveKind fromCode(String code) => DebtMoveKind.values.firstWhere(
+    (k) => k.code == code,
+    orElse: () =>
+        throw FormatException('Movimiento de deuda desconocido', code),
+  );
+}
+
+/// Cambio en el saldo de una deuda que **no** es gasto ni ingreso.
+class DebtMove {
+  const DebtMove({
+    this.id,
+    required this.debtId,
+    required this.date,
+    required this.kind,
+    required this.amountCents,
+    this.note,
+    required this.createdAt,
+  });
+
+  final int? id;
+  final int debtId;
+  final DateTime date;
+  final DebtMoveKind kind;
+
+  /// Con signo: positivo sube la deuda, negativo la baja.
+  final int amountCents;
+  final String? note;
+  final DateTime createdAt;
+
+  DebtMove copyWith({
+    DateTime? date,
+    int? amountCents,
+    String? Function()? note,
+  }) => DebtMove(
+    id: id,
+    debtId: debtId,
+    date: date ?? this.date,
+    kind: kind,
+    amountCents: amountCents ?? this.amountCents,
+    note: note != null ? note() : this.note,
+    createdAt: createdAt,
+  );
+
+  Map<String, Object?> toMap() => {
+    if (id != null) 'id': id,
+    'debt_id': debtId,
+    'date': toYmd(date),
+    'kind': kind.code,
+    'amount_cents': amountCents,
+    'note': note,
+    'created_at': createdAt.toIso8601String(),
+  };
+
+  factory DebtMove.fromMap(Map<String, Object?> m) => DebtMove(
+    id: _intOrNull(m['id']),
+    debtId: _int(m['debt_id']),
+    date: parseYmd(m['date'] as String),
+    kind: DebtMoveKind.fromCode(m['kind'] as String),
+    amountCents: _int(m['amount_cents']),
+    note: m['note'] as String?,
     createdAt: DateTime.parse(m['created_at'] as String),
   );
 }

@@ -6,6 +6,7 @@ import '../app.dart';
 import '../core/app_info.dart';
 import 'screens/movements_screen.dart';
 import 'screens/recurring_screen.dart';
+import 'sheets/debt_editor.dart';
 import 'sheets/recurring_editor.dart';
 import 'sheets/txn_editor.dart';
 import 'widgets/common.dart';
@@ -21,6 +22,9 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+
+  /// Sección visible dentro de la pestaña Fijos: 0 = Fijos, 1 = Deudas.
+  int _fijosSection = 0;
 
   /// Al volver a primer plano se registran los fijos que vencieron (la app
   /// pudo quedarse abierta en segundo plano de un día para otro).
@@ -73,9 +77,9 @@ class _HomeShellState extends State<HomeShell> {
     return Scaffold(
       body: IndexedStack(
         index: _index,
-        children: const [
-          // Las pestañas sin construir todavía se llenan en las fases 3 a 6.
-          PlaceholderScreen(
+        children: [
+          // Las pestañas sin construir todavía se llenan en las fases 4 a 6.
+          const PlaceholderScreen(
             title: kAppName,
             icon: Icons.dashboard_rounded,
             message:
@@ -83,16 +87,18 @@ class _HomeShellState extends State<HomeShell> {
                 'lo que queda. Por ahora registra con + y revisa la pestaña '
                 'Movimientos.',
           ),
-          MovementsScreen(),
-          RecurringScreen(),
-          PlaceholderScreen(
+          const MovementsScreen(),
+          RecurringScreen(
+            onSectionChanged: (i) => setState(() => _fijosSection = i),
+          ),
+          const PlaceholderScreen(
             title: 'Análisis',
             icon: Icons.insights_rounded,
             message:
                 'Gráficas del año: ingresos contra gastos, tipo de gasto, '
                 'categorías y ahorro acumulado.',
           ),
-          PlaceholderScreen(
+          const PlaceholderScreen(
             title: 'Ajustes',
             icon: Icons.settings_rounded,
             message:
@@ -104,6 +110,11 @@ class _HomeShellState extends State<HomeShell> {
         0 || 1 => FloatingActionButton(
           tooltip: 'Registrar movimiento',
           onPressed: () => showTxnEditor(context),
+          child: const Icon(Icons.add_rounded),
+        ),
+        2 when _fijosSection == 1 => FloatingActionButton(
+          tooltip: 'Nueva deuda',
+          onPressed: () => showDebtEditor(context),
           child: const Icon(Icons.add_rounded),
         ),
         2 => FloatingActionButton(

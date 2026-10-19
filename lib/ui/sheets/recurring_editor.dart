@@ -8,6 +8,7 @@ import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
 
 /// Abre el editor de un fijo (nuevo o, con `recurring`, existente) y muestra
@@ -45,6 +46,7 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
   late final AppState _state = AppScope.read(context);
   late TxnKind _kind;
   int? _categoryId;
+  int? _debtId;
   late Frequency _frequency;
   late DateTime _start;
   DateTime? _end;
@@ -68,6 +70,7 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
     final r = _old;
     _kind = r?.kind ?? TxnKind.expense;
     _categoryId = r?.categoryId;
+    _debtId = r?.debtId;
     _frequency = r?.frequency ?? Frequency.monthly;
     _start = r?.startDate ?? _state.today;
     _end = r?.endDate;
@@ -173,6 +176,7 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
       active: _active,
       generatedUntil: old?.generatedUntil,
       note: old?.note,
+      debtId: _kind == TxnKind.expense ? _debtId : null,
     );
     final nav = Navigator.of(context);
     setState(() {
@@ -303,6 +307,27 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
             _showCategoryError = false;
           }),
         ),
+        if (_kind == TxnKind.expense &&
+            state.debts.any((d) => !d.closed || d.id == _debtId)) ...[
+          const SizedBox(height: 16),
+          DebtDropdown(
+            debts: [
+              for (final d in state.debts)
+                if (!d.closed || d.id == _debtId) d,
+            ],
+            value: _debtId,
+            onChanged: (id) => setState(() => _debtId = id),
+          ),
+          if (_debtId case final id?)
+            if (state.debtById(id) case final debt?)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Cada pago generado: ${debtLinkHelp(debt).toLowerCase()}',
+                  style: mutedSmall,
+                ),
+              ),
+        ],
         const SectionLabel('Cada cuándo'),
         FrequencyField(
           value: _frequency,

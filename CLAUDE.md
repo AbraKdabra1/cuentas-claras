@@ -171,7 +171,7 @@ Implementa la lógica como **funciones puras** en `lib/core/recurrence.dart`, co
 lo que falta del mes visible para la proyección "quedarían $X". Para meses futuros, la proyección
 es el mes completo.
 
-## 5b. Deudas (fase 3b; diseño propuesto, confírmalo con Abraham al empezar la fase)
+## 5b. Deudas (fase 3b; aprobado por Abraham el 19-oct-2026)
 
 Esquema **v2** con migración en `onUpgrade` (nunca recrear tablas):
 
@@ -191,6 +191,7 @@ CREATE TABLE debt_moves(             -- cambios de saldo que NO son gasto ni ing
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   debt_id INTEGER NOT NULL,
   date TEXT NOT NULL,
+  kind TEXT NOT NULL,                -- 'payment' (pago sin gasto) | 'charge' (me prestó más) | 'adjust'
   amount_cents INTEGER NOT NULL,     -- positivo sube la deuda, negativo la baja
   note TEXT,
   created_at TEXT NOT NULL
@@ -199,19 +200,27 @@ ALTER TABLE txns ADD COLUMN debt_id INTEGER;
 ALTER TABLE recurring ADD COLUMN debt_id INTEGER;   -- sus movimientos generados heredan debt_id
 ```
 
-- **Saldo** = `opening_cents` + Σ `debt_moves` + efecto de los gastos ligados. Restante por
-  cubrir = saldo; avance = (inicial − saldo) / inicial.
+- **Saldo** = `opening_cents` + Σ `debt_moves` + efecto de los gastos ligados, contando solo lo
+  fechado **desde `opening_date`** (el saldo inicial ya incluye lo anterior; así un fijo con
+  primer pago pasado no descuenta dos veces). Restante por cubrir = saldo.
 - **Préstamo, MSI y persona:** un gasto ligado es un **abono**: baja el saldo y cuenta como gasto
   (la compra original no se registró como gasto, así no se cuenta dos veces).
+- **Registrar pago** en préstamo, MSI y persona tiene el interruptor "Contarlo como gasto"
+  (encendido por defecto): encendido crea un gasto ligado (categoría Deudas y tarjetas); apagado
+  crea un `debt_move` 'payment' que solo baja el saldo (sirve si lo que se compró con un préstamo
+  de una persona ya se registró como gasto). En tarjetas no hay interruptor: el pago siempre es un
+  `debt_move`, porque un gasto ligado a una tarjeta es una compra y subiría el saldo.
 - **Tarjeta:** un gasto ligado es una **compra con la tarjeta**: sube el saldo y cuenta como gasto en
   su categoría. El **pago de la tarjeta** es un `debt_move` negativo: baja el saldo y **no** cuenta
   como gasto (las compras ya se contaron). "Actualizar saldo" con el estado de cuenta crea un
   `debt_move` de ajuste.
 - **Persona:** "me prestó más" es un `debt_move` positivo.
-- **MSI y préstamo:** al crearlos se ofrece crear su fijo mensual ligado, con fecha de fin en el
-  último pago; los pagos que genera bajan el saldo solos. Se muestra "faltan N pagos · termina en
-  mayo 2027".
-- Saldo ≤ 0 → se ofrece marcarla liquidada (`closed = 1`); no se borra su historial.
+- **MSI y préstamo:** al crearlos se ofrece crear su fijo ligado (monto, frecuencia, próximo pago,
+  número de pagos; en MSI el pago se calcula como saldo ÷ meses redondeado hacia arriba), con
+  fecha de fin en el último pago; los pagos que genera bajan el saldo solos. Se muestra "faltan
+  N pagos · termina en mayo 2027" (N = saldo ÷ pago, redondeado hacia arriba).
+- Saldo ≤ 0 → se ofrece marcarla liquidada (`closed = 1`, pausa su fijo ligado); no se borra su
+  historial. Borrar una deuda borra sus `debt_moves` y desliga (no borra) sus gastos y fijos.
 - El respaldo JSON y el CSV incluyen deudas y `debt_moves`.
 
 ## 6. Pantallas

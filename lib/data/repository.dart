@@ -177,6 +177,7 @@ class Repository {
             'note': r.name,
             'recurring_id': r.id,
             'created_at': createdAt,
+            'debt_id': r.debtId,
           });
         }
         created += dates.length;
@@ -190,6 +191,69 @@ class Repository {
       return created;
     });
   }
+
+  // ------------------------------------------------------------------ deudas
+
+  Future<List<Debt>> getDebts() async {
+    final rows = await db.query('debts', orderBy: 'closed, name, id');
+    return rows.map(Debt.fromMap).toList();
+  }
+
+  Future<int> insertDebt(Debt d) => db.insert('debts', d.toMap());
+
+  Future<void> updateDebt(Debt d) =>
+      db.update('debts', d.toMap(), where: 'id = ?', whereArgs: [d.id]);
+
+  /// Marca la deuda como liquidada (o la reabre). Al liquidarla pausa sus
+  /// fijos ligados para que no sigan cobrando.
+  Future<void> setDebtClosed(int id, bool closed) {
+    return db.transaction((tx) async {
+      await tx.update(
+        'debts',
+        {'closed': closed ? 1 : 0},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (closed) {
+        await tx.update(
+          'recurring',
+          {'active': 0},
+          where: 'debt_id = ?',
+          whereArgs: [id],
+        );
+      }
+    });
+  }
+
+  /// Borra la deuda y sus `debt_moves`. Sus gastos y fijos se conservan, solo
+  /// se desligan.
+  Future<void> deleteDebt(int id) {
+    return db.transaction((tx) async {
+      for (final t in ['txns', 'recurring']) {
+        await tx.update(
+          t,
+          {'debt_id': null},
+          where: 'debt_id = ?',
+          whereArgs: [id],
+        );
+      }
+      await tx.delete('debt_moves', where: 'debt_id = ?', whereArgs: [id]);
+      await tx.delete('debts', where: 'id = ?', whereArgs: [id]);
+    });
+  }
+
+  Future<List<DebtMove>> getDebtMoves() async {
+    final rows = await db.query('debt_moves', orderBy: 'date DESC, id DESC');
+    return rows.map(DebtMove.fromMap).toList();
+  }
+
+  Future<int> insertDebtMove(DebtMove m) => db.insert('debt_moves', m.toMap());
+
+  Future<void> updateDebtMove(DebtMove m) =>
+      db.update('debt_moves', m.toMap(), where: 'id = ?', whereArgs: [m.id]);
+
+  Future<void> deleteDebtMove(int id) =>
+      db.delete('debt_moves', where: 'id = ?', whereArgs: [id]);
 
   // ------------------------------------------------------------------ ajustes
 
@@ -213,7 +277,14 @@ class Repository {
 
   // ----------------------------------------------------------------- respaldo
 
-  static const _tables = ['categories', 'recurring', 'txns', 'settings'];
+  static const _tables = [
+    'categories',
+    'recurring',
+    'txns',
+    'settings',
+    'debts',
+    'debt_moves',
+  ];
   static const backupFormat = 'cuentas_claras_backup';
   static const backupFormatVersion = 1;
 
@@ -254,6 +325,9 @@ class Repository {
       data['categories']!.forEach(Category.fromMap);
       data['recurring']!.forEach(Recurring.fromMap);
       data['txns']!.forEach(Txn.fromMap);
+      // Los respaldos de la v1 no traen deudas: quedan vacías.
+      data['debts']!.forEach(Debt.fromMap);
+      data['debt_moves']!.forEach(DebtMove.fromMap);
     } catch (e) {
       throw BackupException('El respaldo está dañado o incompleto.');
     }

@@ -10,11 +10,18 @@ import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
 
 /// Abre la hoja de captura: movimiento nuevo o, con `txn`, edición.
-/// Al cerrarse muestra el aviso que corresponda (con "Deshacer" si se borró).
-Future<void> showTxnEditor(BuildContext context, {Txn? txn}) async {
+/// `initialDebtId` liga el gasto nuevo a una deuda (p. ej. "Registrar compra"
+/// desde una tarjeta). Al cerrarse muestra el aviso que corresponda (con
+/// "Deshacer" si se borró).
+Future<void> showTxnEditor(
+  BuildContext context, {
+  Txn? txn,
+  int? initialDebtId,
+}) async {
   final state = AppScope.read(context);
   final messenger = ScaffoldMessenger.of(context);
   final result = await showModalBottomSheet<_EditorResult>(
@@ -22,7 +29,7 @@ Future<void> showTxnEditor(BuildContext context, {Txn? txn}) async {
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (_) => TxnEditorSheet(txn: txn),
+    builder: (_) => TxnEditorSheet(txn: txn, initialDebtId: initialDebtId),
   );
   switch (result) {
     case null:
@@ -74,9 +81,10 @@ final class _Deleted extends _EditorResult {
 
 /// Hoja inferior para registrar o editar un gasto o ingreso.
 class TxnEditorSheet extends StatefulWidget {
-  const TxnEditorSheet({super.key, this.txn});
+  const TxnEditorSheet({super.key, this.txn, this.initialDebtId});
 
   final Txn? txn;
+  final int? initialDebtId;
 
   @override
   State<TxnEditorSheet> createState() => _TxnEditorSheetState();
@@ -90,6 +98,9 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   late DateTime _date;
   late final TextEditingController _amount;
   late final TextEditingController _note;
+
+  /// Deuda ligada (solo gastos): abono o compra con tarjeta.
+  int? _debtId;
 
   /// Solo para movimientos nuevos de tipo Fijo.
   bool _repeat = true;
@@ -110,6 +121,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     _kind = t?.kind ?? TxnKind.expense;
     _nature = t?.nature ?? Nature.variable;
     _categoryId = t?.categoryId;
+    _debtId = t?.debtId ?? widget.initialDebtId;
     _date = t?.date ?? _state.today;
     _amount = TextEditingController(
       text: t == null ? '' : formatMoneyInput(t.amountCents),
@@ -149,16 +161,6 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       'Se repite con el mismo monto: sueldo, una renta que cobras.',
   };
 
-  Future<void> _pickDate() async {
-    final picked = await pickDate(
-      context,
-      initial: _date,
-      today: _state.today,
-      helpText: 'Fecha del movimiento',
-    );
-    if (picked != null && mounted) setState(() => _date = picked);
-  }
-
   Future<void> _save() async {
     if (_saving) return;
     final amount = readAmount(_amount.text);
@@ -183,6 +185,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       note: note.isEmpty ? null : note,
       recurringId: old?.recurringId,
       createdAt: old?.createdAt ?? _state.clock(),
+      debtId: _kind == TxnKind.expense ? _debtId : null,
     );
 
     final nav = Navigator.of(context);
@@ -331,8 +334,14 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
               ],
             ),
           ),
+        if (_kind == TxnKind.expense) ..._debtField(state, mutedSmall),
         const SectionLabel('Fecha'),
-        _dateChips(state.today),
+        DateChips(
+          value: _date,
+          today: state.today,
+          helpText: 'Fecha del movimiento',
+          onChanged: (d) => setState(() => _date = d),
+        ),
         const SizedBox(height: 16),
         TextField(
           key: const ValueKey('txn-note'),
@@ -374,31 +383,33 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     );
   }
 
-  Widget _dateChips(DateTime today) {
-    final yesterday = addDays(today, -1);
-    final isOther = _date != today && _date != yesterday;
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        ChoiceChip(
-          label: const Text('Hoy'),
-          selected: _date == today,
-          onSelected: (_) => setState(() => _date = today),
+  /// Deuda ligada: solo aparece si hay deudas abiertas (o ya estaba ligado).
+  List<Widget> _debtField(AppState state, TextStyle? muted) {
+    final debts = [
+      for (final d in state.debts)
+        if (!d.closed || d.id == _debtId) d,
+    ];
+    if (debts.isEmpty) return const [];
+    final id = _debtId;
+    final selected = id == null ? null : state.debtById(id);
+    return [
+      const SizedBox(height: 16),
+      DebtDropdown(
+        debts: debts,
+        value: _debtId,
+        onChanged: (id) => setState(() => _debtId = id),
+      ),
+      if (selected != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            _date.isBefore(selected.openingDate)
+                ? 'Esta fecha es anterior al saldo inicial de '
+                      '«${selected.name}»: no cambia su saldo.'
+                : debtLinkHelp(selected),
+            style: muted,
+          ),
         ),
-        ChoiceChip(
-          label: const Text('Ayer'),
-          selected: _date == yesterday,
-          onSelected: (_) => setState(() => _date = yesterday),
-        ),
-        ChoiceChip(
-          avatar: const Icon(Icons.calendar_today_rounded),
-          label: Text(isOther ? formatDateMedium(_date) : 'Otra fecha'),
-          selected: isOther,
-          showCheckmark: false,
-          onSelected: (_) => _pickDate(),
-        ),
-      ],
-    );
+    ];
   }
 }

@@ -152,6 +152,59 @@ class FrequencyField extends StatelessWidget {
   }
 }
 
+/// Chips "Hoy", "Ayer" y "Otra fecha" (abre el calendario).
+class DateChips extends StatelessWidget {
+  const DateChips({
+    super.key,
+    required this.value,
+    required this.today,
+    required this.onChanged,
+    this.helpText,
+  });
+
+  final DateTime value;
+  final DateTime today;
+  final ValueChanged<DateTime> onChanged;
+  final String? helpText;
+
+  @override
+  Widget build(BuildContext context) {
+    final yesterday = addDays(today, -1);
+    final isOther = value != today && value != yesterday;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        ChoiceChip(
+          label: const Text('Hoy'),
+          selected: value == today,
+          onSelected: (_) => onChanged(today),
+        ),
+        ChoiceChip(
+          label: const Text('Ayer'),
+          selected: value == yesterday,
+          onSelected: (_) => onChanged(yesterday),
+        ),
+        ChoiceChip(
+          avatar: const Icon(Icons.calendar_today_rounded),
+          label: Text(isOther ? formatDateMedium(value) : 'Otra fecha'),
+          selected: isOther,
+          showCheckmark: false,
+          onSelected: (_) async {
+            final d = await pickDate(
+              context,
+              initial: value,
+              today: today,
+              helpText: helpText,
+            );
+            if (d != null) onChanged(d);
+          },
+        ),
+      ],
+    );
+  }
+}
+
 /// Selector de fecha en español. Devuelve la fecha "solo día" o `null`.
 Future<DateTime?> pickDate(
   BuildContext context, {

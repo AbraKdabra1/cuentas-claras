@@ -118,6 +118,23 @@ DateTime? nextOccurrence(
   return list.isEmpty ? null : list.first;
 }
 
+/// El pago número `n` (1 = el primero) a partir de `from`, o `null` si antes
+/// se acaban los pagos.
+DateTime? nthOccurrence(
+  Frequency frequency,
+  int day,
+  DateTime start,
+  DateTime? end,
+  DateTime from,
+  int n,
+) {
+  DateTime? d = nextOccurrence(frequency, day, start, end, from);
+  for (var i = 1; i < n && d != null; i++) {
+    d = nextOccurrence(frequency, day, start, end, addDays(d, 1));
+  }
+  return d;
+}
+
 /// Monto mensual equivalente (para totales de "Fijos"), redondeado al centavo.
 int monthlyEquivalent(int amountCents, Frequency frequency) =>
     switch (frequency) {

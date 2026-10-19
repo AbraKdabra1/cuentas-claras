@@ -10,11 +10,71 @@ import '../sheets/recurring_editor.dart';
 import '../theme.dart';
 import '../widgets/category_avatar.dart';
 import '../widgets/common.dart';
+import 'debts_view.dart';
+
+/// Pestaña Fijos, con dos secciones: Fijos y Deudas. Avisa qué sección se ve
+/// para que el botón + cree lo que corresponde.
+class RecurringScreen extends StatefulWidget {
+  const RecurringScreen({super.key, this.onSectionChanged});
+
+  /// 0 = Fijos, 1 = Deudas.
+  final ValueChanged<int>? onSectionChanged;
+
+  @override
+  State<RecurringScreen> createState() => _RecurringScreenState();
+}
+
+class _RecurringScreenState extends State<RecurringScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 2, vsync: this);
+  int _last = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs.addListener(() {
+      if (_tabs.index != _last) {
+        _last = _tabs.index;
+        widget.onSectionChanged?.call(_last);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        // TabBar aparte, no en `AppBar.bottom`: fuera de un Scaffold el
+        // AppBar no recibe altura acotada y su `bottom` no se puede medir.
+        AppBar(title: const Text('Fijos')),
+        TabBar(
+          controller: _tabs,
+          tabs: const [
+            Tab(text: 'Fijos'),
+            Tab(text: 'Deudas'),
+          ],
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            children: const [_FixedList(), DebtsView()],
+          ),
+        ),
+      ],
+    );
+  }
+}
 
 /// Fijos: totales mensuales equivalentes y lista de ingresos y gastos fijos
 /// con su frecuencia, próximo pago y monto. Los pausados se ven atenuados.
-class RecurringScreen extends StatelessWidget {
-  const RecurringScreen({super.key});
+class _FixedList extends StatelessWidget {
+  const _FixedList();
 
   @override
   Widget build(BuildContext context) {
@@ -45,42 +105,35 @@ class RecurringScreen extends StatelessWidget {
     final incomes = sortedOf(TxnKind.income);
     final expenses = sortedOf(TxnKind.expense);
 
-    return Column(
-      children: [
-        AppBar(title: const Text('Fijos')),
-        Expanded(
-          child: all.isEmpty
-              ? EmptyState(
-                  icon: Icons.event_repeat_rounded,
-                  title: 'Aún no tienes fijos',
-                  message:
-                      'Agrega lo que se repite con el mismo monto: sueldo, '
-                      'renta, teléfono, suscripciones. La app los registra '
-                      'sola cada vez que toca, aunque no la abras ese día.',
-                  action: FilledButton.tonalIcon(
-                    onPressed: () => showRecurringEditor(context),
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('Agregar fijo'),
-                  ),
-                )
-              : ListView(
-                  // Espacio para que el botón + no tape el último.
-                  padding: const EdgeInsets.only(bottom: 96),
-                  children: [
-                    _FixedSummary(totals: fixedMonthlyTotals(all, today)),
-                    if (incomes.isNotEmpty) ...[
-                      const _GroupHeader('Ingresos fijos'),
-                      for (final e in incomes)
-                        _RecurringTile(recurring: e.r, next: e.next),
-                    ],
-                    if (expenses.isNotEmpty) ...[
-                      const _GroupHeader('Gastos fijos'),
-                      for (final e in expenses)
-                        _RecurringTile(recurring: e.r, next: e.next),
-                    ],
-                  ],
-                ),
+    if (all.isEmpty) {
+      return EmptyState(
+        icon: Icons.event_repeat_rounded,
+        title: 'Aún no tienes fijos',
+        message:
+            'Agrega lo que se repite con el mismo monto: sueldo, renta, '
+            'teléfono, suscripciones. La app los registra sola cada vez que '
+            'toca, aunque no la abras ese día.',
+        action: FilledButton.tonalIcon(
+          onPressed: () => showRecurringEditor(context),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Agregar fijo'),
         ),
+      );
+    }
+    return ListView(
+      // Espacio para que el botón + no tape el último.
+      padding: const EdgeInsets.only(bottom: 96),
+      children: [
+        _FixedSummary(totals: fixedMonthlyTotals(all, today)),
+        if (incomes.isNotEmpty) ...[
+          const _GroupHeader('Ingresos fijos'),
+          for (final e in incomes) _RecurringTile(recurring: e.r, next: e.next),
+        ],
+        if (expenses.isNotEmpty) ...[
+          const _GroupHeader('Gastos fijos'),
+          for (final e in expenses)
+            _RecurringTile(recurring: e.r, next: e.next),
+        ],
       ],
     );
   }

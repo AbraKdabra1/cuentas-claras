@@ -17,10 +17,13 @@ class TxnTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.appColors;
-    final cat = AppScope.of(context).categoryById(txn.categoryId);
+    final state = AppScope.of(context);
+    final cat = state.categoryById(txn.categoryId);
     final catName = cat?.name ?? 'Sin categoría';
     final note = txn.note?.trim() ?? '';
     final hasNote = note.isNotEmpty && note != catName;
+    final debtId = txn.debtId;
+    final debt = debtId == null ? null : state.debtById(debtId);
 
     return ListTile(
       onTap: onTap,
@@ -38,6 +41,7 @@ class TxnTile extends StatelessWidget {
               text: txn.nature.label,
               style: TextStyle(color: colors.nature(txn.nature)),
             ),
+            if (debt != null) TextSpan(text: ' · ${debt.name}'),
           ],
         ),
         maxLines: 1,

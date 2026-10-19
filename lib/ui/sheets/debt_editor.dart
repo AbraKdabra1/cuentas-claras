@@ -1,0 +1,518 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../app.dart';
+import '../../core/dates.dart';
+import '../../core/money.dart';
+import '../../core/recurrence.dart';
+import '../../data/models.dart';
+import '../../state/app_state.dart';
+import '../../state/debts.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import '../widgets/debt_widgets.dart';
+import '../widgets/form_fields.dart';
+
+/// Abre el editor de una deuda (nueva o existente). Devuelve `true` si se
+/// eliminó, para que quien la abrió (el detalle) se cierre.
+Future<bool> showDebtEditor(BuildContext context, {Debt? debt}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final result = await showModalBottomSheet<({String message, bool deleted})>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (_) => DebtEditorSheet(debt: debt),
+  );
+  if (result == null) return false;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(result.message)));
+  return result.deleted;
+}
+
+String _typeHelp(DebtType t) => switch (t) {
+  DebtType.loan =>
+    'Moto, auto, préstamo personal o de nómina: un total que baja con cada '
+        'pago.',
+  DebtType.msi => 'Una compra a meses: refrigerador, celular, pantalla…',
+  DebtType.card => 'El saldo sube con tus compras y baja con tus pagos.',
+  DebtType.person => 'Lo que le debes a alguien, sin intereses ni plazos.',
+};
+
+String _amountLabel(DebtType t, {required bool isNew}) {
+  if (!isNew) return 'Saldo inicial';
+  return switch (t) {
+    DebtType.loan => 'Lo que te falta pagar (con intereses)',
+    DebtType.msi => 'Lo que te falta pagar',
+    DebtType.card => 'Saldo actual de la tarjeta',
+    DebtType.person => 'Cuánto le debes',
+  };
+}
+
+String _nameHint(DebtType t) => switch (t) {
+  DebtType.loan => 'Ej. Moto, Préstamo de nómina',
+  DebtType.msi => 'Ej. Refrigerador',
+  DebtType.card => 'Ej. BBVA Azul',
+  DebtType.person => 'Ej. Tío Juan',
+};
+
+class DebtEditorSheet extends StatefulWidget {
+  const DebtEditorSheet({super.key, this.debt});
+
+  final Debt? debt;
+
+  @override
+  State<DebtEditorSheet> createState() => _DebtEditorSheetState();
+}
+
+class _DebtEditorSheetState extends State<DebtEditorSheet> {
+  late final AppState _state = AppScope.read(context);
+  late DebtType _type;
+  late DateTime _openingDate;
+  late final TextEditingController _name;
+  late final TextEditingController _amount;
+  late final TextEditingController _limit;
+
+  // Plan de pagos (solo préstamo o MSI nuevos).
+  bool _withPlan = true;
+  final _months = TextEditingController();
+  final _payment = TextEditingController();
+  final _payments = TextEditingController();
+  Frequency _frequency = Frequency.monthly;
+  late DateTime _firstPayment;
+
+  String? _nameError;
+  String? _amountError;
+  String? _limitError;
+  String? _planError;
+  String? _saveError;
+  bool _saving = false;
+
+  Debt? get _old => widget.debt;
+  bool get _isNew => _old == null;
+  bool get _showPlan => _isNew && _type.hasPaymentPlan;
+  Frequency get _planFrequency =>
+      _type == DebtType.msi ? Frequency.monthly : _frequency;
+
+  @override
+  void initState() {
+    super.initState();
+    final d = _old;
+    final today = _state.today;
+    _type = d?.type ?? DebtType.loan;
+    _openingDate = d?.openingDate ?? today;
+    _name = TextEditingController(text: d?.name ?? '');
+    _amount = TextEditingController(
+      text: d == null ? '' : formatMoneyInput(d.openingCents),
+    );
+    _limit = TextEditingController(
+      text: d?.limitCents == null ? '' : formatMoneyInput(d!.limitCents!),
+    );
+    _firstPayment = clampedDate(today.year, today.month + 1, today.day);
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_name, _amount, _limit, _months, _payment, _payments]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  /// Pago y número de pagos según lo escrito, o `null` si falta algo.
+  ({int payment, int count})? get _planPreview {
+    final balance = parseMoney(_amount.text);
+    if (balance == null || balance <= 0) return null;
+    if (_type == DebtType.msi) {
+      final n = int.tryParse(_months.text.trim());
+      if (n == null || n <= 0) return null;
+      return (payment: msiInstallment(balance, n), count: n);
+    }
+    final m = parseMoney(_payment.text);
+    if (m == null || m <= 0) return null;
+    final n = int.tryParse(_payments.text.trim());
+    return (
+      payment: m,
+      count: n != null && n > 0 ? n : paymentsNeeded(balance, m),
+    );
+  }
+
+  String _planHelp(DateTime today) {
+    final p = _planPreview;
+    if (p == null) {
+      return _type == DebtType.msi
+          ? 'Escribe lo que falta y cuántos meses faltan.'
+          : 'Escribe lo que falta y el monto de cada pago.';
+    }
+    final last = nthOccurrence(
+      _planFrequency,
+      _firstPayment.day,
+      _firstPayment,
+      null,
+      _firstPayment,
+      p.count,
+    )!;
+    final name = _name.text.trim().isEmpty ? 'esta deuda' : _name.text.trim();
+    final count = p.count == 1 ? '1 pago' : '${p.count} pagos';
+    return 'Son $count de ${formatMoney(p.payment)}; el último sería el '
+        '${formatDateLong(last, today)}. Se crea el fijo «Pago de $name» '
+        '(Deudas y tarjetas) y cada pago baja el saldo solo.';
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final name = _name.text.trim();
+    final amountText = _amount.text.trim();
+    final cents = parseMoney(amountText);
+    final amountError = amountText.isEmpty
+        ? 'Escribe el monto'
+        : cents == null || (cents == 0 && _type != DebtType.card)
+        ? 'Monto no válido'
+        : null;
+    final limitText = _limit.text.trim();
+    final limit = limitText.isEmpty ? null : parseMoney(limitText);
+    final limitError =
+        _type == DebtType.card && limitText.isNotEmpty && limit == null
+        ? 'Límite no válido'
+        : null;
+    final plan = _showPlan && _withPlan ? _planPreview : null;
+    final planError = _showPlan && _withPlan && plan == null
+        ? (_type == DebtType.msi
+              ? 'Escribe cuántos meses faltan'
+              : 'Escribe el monto de cada pago')
+        : null;
+    if (name.isEmpty ||
+        amountError != null ||
+        limitError != null ||
+        planError != null) {
+      setState(() {
+        _nameError = name.isEmpty ? 'Escribe un nombre' : null;
+        _amountError = amountError;
+        _limitError = limitError;
+        _planError = planError;
+      });
+      return;
+    }
+
+    final old = _old;
+    final debt = Debt(
+      id: old?.id,
+      name: name,
+      type: _type,
+      openingCents: cents!,
+      openingDate: _openingDate,
+      installments: old?.installments ?? plan?.count,
+      limitCents: _type == DebtType.card ? limit : null,
+      closed: old?.closed ?? false,
+      note: old?.note,
+    );
+    final nav = Navigator.of(context);
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    try {
+      await _state.saveDebt(
+        debt,
+        plan: plan == null
+            ? null
+            : (
+                amountCents: plan.payment,
+                frequency: _planFrequency,
+                firstPayment: _firstPayment,
+                payments: plan.count,
+              ),
+      );
+      nav.pop((
+        message: old != null
+            ? 'Cambios guardados'
+            : plan != null
+            ? 'Deuda registrada con su pago fijo'
+            : 'Deuda registrada',
+        deleted: false,
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveError = 'No se pudo guardar. Intenta de nuevo. ($e)';
+      });
+    }
+  }
+
+  Future<void> _delete() async {
+    final d = _old!;
+    final nav = Navigator.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        return AlertDialog(
+          title: Text('¿Eliminar «${d.name}»?'),
+          content: const Text(
+            'Se borran sus pagos sin gasto y sus ajustes. Los gastos ligados '
+            'y su pago fijo se conservan, pero ya no se ligan a esta deuda.\n\n'
+            'Si ya la terminaste de pagar, mejor márcala como liquidada.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: TextButton.styleFrom(
+                foregroundColor: theme.colorScheme.error,
+              ),
+              child: const Text('Eliminar'),
+            ),
+          ],
+        );
+      },
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _saving = true);
+    try {
+      await _state.deleteDebt(d);
+      nav.pop((message: 'Deuda eliminada', deleted: true));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveError = 'No se pudo eliminar. Intenta de nuevo. ($e)';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final theme = Theme.of(context);
+    final colors = context.appColors;
+    final today = state.today;
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    void refresh(String _) => setState(() {});
+
+    return SheetBody(
+      fields: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(
+            _isNew ? 'Nueva deuda' : 'Editar deuda',
+            style: theme.textTheme.titleLarge,
+          ),
+        ),
+        if (_isNew)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final t in DebtType.values)
+                ChoiceChip(
+                  avatar: Icon(debtIcon(t)),
+                  label: Text(t.label),
+                  selected: _type == t,
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() => _type = t),
+                ),
+            ],
+          )
+        else
+          Row(
+            children: [
+              DebtAvatar(type: _type, size: 32),
+              const SizedBox(width: 8),
+              Text(_type.label, style: theme.textTheme.titleSmall),
+            ],
+          ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 16),
+          child: Text(_typeHelp(_type), style: muted),
+        ),
+        TextField(
+          key: const ValueKey('debt-name'),
+          controller: _name,
+          autofocus: _isNew,
+          textCapitalization: TextCapitalization.sentences,
+          textInputAction: TextInputAction.next,
+          maxLength: 60,
+          decoration: InputDecoration(
+            labelText: 'Nombre',
+            hintText: _nameHint(_type),
+            border: const OutlineInputBorder(),
+            errorText: _nameError,
+            counterText: '',
+          ),
+          onChanged: (_) => setState(() => _nameError = null),
+        ),
+        SectionLabel(_amountLabel(_type, isNew: _isNew)),
+        AmountField(
+          key: const ValueKey('debt-amount'),
+          controller: _amount,
+          color: colors.expense,
+          errorText: _amountError,
+          onChanged: (_) => setState(() => _amountError = null),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.event_rounded),
+          title: const Text('Saldo al día'),
+          subtitle: Text(formatDateLong(_openingDate, today)),
+          onTap: () async {
+            final d = await pickDate(
+              context,
+              initial: _openingDate,
+              today: today,
+              helpText: 'Fecha del saldo',
+            );
+            if (d != null && mounted) setState(() => _openingDate = d);
+          },
+        ),
+        Text(
+          'Lo que pase desde esa fecha cambia el saldo; lo anterior ya está '
+          'incluido en él.',
+          style: muted,
+        ),
+        if (_type == DebtType.card) ...[
+          const SizedBox(height: 16),
+          TextField(
+            key: const ValueKey('debt-limit'),
+            controller: _limit,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp('[0-9.,]')),
+            ],
+            decoration: InputDecoration(
+              labelText: 'Límite de crédito (opcional)',
+              prefixText: r'$ ',
+              border: const OutlineInputBorder(),
+              errorText: _limitError,
+            ),
+            onChanged: (_) => setState(() => _limitError = null),
+          ),
+        ],
+        if (_showPlan) ...[
+          const SizedBox(height: 8),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Registrar los pagos solo'),
+            subtitle: const Text('Crea su pago fijo; cada pago baja el saldo.'),
+            value: _withPlan,
+            onChanged: (v) => setState(() => _withPlan = v),
+          ),
+          if (_withPlan) ...[
+            if (_type == DebtType.msi)
+              _IntField(
+                fieldKey: const ValueKey('debt-months'),
+                controller: _months,
+                label: 'Meses que faltan',
+                onChanged: refresh,
+              )
+            else ...[
+              TextField(
+                key: const ValueKey('debt-payment'),
+                controller: _payment,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp('[0-9.,]')),
+                ],
+                decoration: const InputDecoration(
+                  labelText: 'Monto de cada pago',
+                  prefixText: r'$ ',
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: refresh,
+              ),
+              const SizedBox(height: 12),
+              FrequencyField(
+                value: _frequency,
+                onChanged: (f) => setState(() => _frequency = f),
+              ),
+              const SizedBox(height: 12),
+              _IntField(
+                fieldKey: const ValueKey('debt-payments'),
+                controller: _payments,
+                label: 'Pagos que faltan (opcional)',
+                onChanged: refresh,
+              ),
+            ],
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.event_repeat_rounded),
+              title: const Text('Próximo pago'),
+              subtitle: Text(formatDateLong(_firstPayment, today)),
+              onTap: () async {
+                final d = await pickDate(
+                  context,
+                  initial: _firstPayment,
+                  today: today,
+                  helpText: 'Próximo pago',
+                );
+                if (d != null && mounted) setState(() => _firstPayment = d);
+              },
+            ),
+            if (_planError != null) ErrorText(_planError!),
+            Text(_planHelp(today), style: muted),
+          ],
+        ],
+        if (_saveError != null) ErrorText(_saveError!),
+      ],
+      actions: [
+        if (!_isNew) ...[
+          TextButton.icon(
+            onPressed: _saving ? null : _delete,
+            icon: const Icon(Icons.delete_outline_rounded),
+            label: const Text('Eliminar'),
+            style: TextButton.styleFrom(
+              foregroundColor: theme.colorScheme.error,
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+        Expanded(
+          child: FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(_isNew ? 'Guardar deuda' : 'Guardar cambios'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _IntField extends StatelessWidget {
+  const _IntField({
+    required this.fieldKey,
+    required this.controller,
+    required this.label,
+    required this.onChanged,
+  });
+
+  final Key fieldKey;
+  final TextEditingController controller;
+  final String label;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      key: fieldKey,
+      controller: controller,
+      keyboardType: TextInputType.number,
+      inputFormatters: [
+        FilteringTextInputFormatter.digitsOnly,
+        LengthLimitingTextInputFormatter(3),
+      ],
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(),
+      ),
+      onChanged: onChanged,
+    );
+  }
+}

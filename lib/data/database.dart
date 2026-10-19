@@ -7,7 +7,7 @@ const String kDbFileName = 'cuentas_claras.db';
 
 /// Versión actual del esquema. Para cambiarlo: súbela y agrega la migración
 /// correspondiente en [_migrations]; nunca borres ni recrees tablas con datos.
-const int kDbVersion = 1;
+const int kDbVersion = 2;
 
 const List<String> _schemaV1 = [
   '''
@@ -52,9 +52,37 @@ CREATE TABLE txns(
   'CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT)',
 ];
 
-/// Migraciones: la clave es la versión a la que llevan el esquema.
-/// Ejemplo futuro: `2: ['ALTER TABLE txns ADD COLUMN account_id INTEGER']`.
-const Map<int, List<String>> _migrations = {};
+/// Migraciones: la clave es la versión a la que llevan el esquema. Las BD
+/// nuevas se crean con v1 y aplican todas, así ambos caminos dan lo mismo.
+const Map<int, List<String>> _migrations = {
+  // v2: deudas (fase 3b).
+  2: [
+    '''
+CREATE TABLE debts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,
+  opening_cents INTEGER NOT NULL,
+  opening_date TEXT NOT NULL,
+  installments INTEGER,
+  limit_cents INTEGER,
+  closed INTEGER NOT NULL DEFAULT 0,
+  note TEXT
+)''',
+    '''
+CREATE TABLE debt_moves(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  debt_id INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL
+)''',
+    'ALTER TABLE txns ADD COLUMN debt_id INTEGER',
+    'ALTER TABLE recurring ADD COLUMN debt_id INTEGER',
+  ],
+};
 
 Future<void> _migrate(Database db, int from, int to) async {
   for (var v = from + 1; v <= to; v++) {
@@ -65,17 +93,19 @@ Future<void> _migrate(Database db, int from, int to) async {
 }
 
 /// Abre (o crea) la base de datos. `factory` y `path` permiten usar
-/// `databaseFactoryFfi` + `inMemoryDatabasePath` en las pruebas.
+/// `databaseFactoryFfi` + `inMemoryDatabasePath` en las pruebas; `version`
+/// solo se cambia en pruebas de migración (crear una BD vieja).
 Future<Database> openAppDatabase({
   DatabaseFactory? factory,
   String? path,
+  int version = kDbVersion,
 }) async {
   final f = factory ?? databaseFactory;
   final dbPath = path ?? p.join(await f.getDatabasesPath(), kDbFileName);
   return f.openDatabase(
     dbPath,
     options: OpenDatabaseOptions(
-      version: kDbVersion,
+      version: version,
       // Cada apertura en memoria (pruebas) debe ser una BD independiente.
       singleInstance: dbPath != inMemoryDatabasePath,
       onCreate: (db, version) async {

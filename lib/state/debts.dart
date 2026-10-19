@@ -1,0 +1,237 @@
+/// Saldos, avance e historial de las deudas. Funciones puras; las reglas
+/// están en CLAUDE.md §5b.
+library;
+
+import '../core/dates.dart';
+import '../core/money.dart';
+import '../data/models.dart';
+import 'stats.dart';
+
+/// Efecto de un gasto ligado en el saldo de su deuda: en tarjeta es una
+/// compra (lo sube); en las demás, un abono (lo baja). Los ingresos no cuentan.
+int txnEffectOnDebt(Txn t, DebtType type) {
+  if (!t.isExpense) return 0;
+  return type.expenseIncreasesBalance ? t.amountCents : -t.amountCents;
+}
+
+/// Mensualidad de una compra a meses: saldo ÷ meses, redondeado hacia arriba
+/// al centavo para que al final no quede un centavo pendiente.
+int msiInstallment(int balanceCents, int months) =>
+    (balanceCents + months - 1) ~/ months;
+
+/// Pagos de `paymentCents` que hacen falta para cubrir `balanceCents`.
+int paymentsNeeded(int balanceCents, int paymentCents) =>
+    balanceCents <= 0 ? 0 : (balanceCents + paymentCents - 1) ~/ paymentCents;
+
+/// Renglón del historial de una deuda.
+sealed class DebtEntry {
+  const DebtEntry();
+
+  DateTime get date;
+  DateTime get createdAt;
+
+  /// Cuánto cambió el saldo: positivo lo subió, negativo lo bajó.
+  int get effectCents;
+}
+
+/// Gasto ligado: abono o compra con tarjeta. Cuenta como gasto.
+final class DebtTxnEntry extends DebtEntry {
+  const DebtTxnEntry(this.txn, this.effectCents);
+
+  final Txn txn;
+  @override
+  final int effectCents;
+  @override
+  DateTime get date => txn.date;
+  @override
+  DateTime get createdAt => txn.createdAt;
+}
+
+/// Pago sin gasto, préstamo adicional o ajuste. No cuenta como gasto.
+final class DebtMoveEntry extends DebtEntry {
+  const DebtMoveEntry(this.move);
+
+  final DebtMove move;
+  @override
+  int get effectCents => move.amountCents;
+  @override
+  DateTime get date => move.date;
+  @override
+  DateTime get createdAt => move.createdAt;
+}
+
+class DebtStatus {
+  const DebtStatus({
+    required this.debt,
+    required this.balanceCents,
+    required this.paidCents,
+    required this.chargedCents,
+    required this.paymentsMade,
+    required this.paymentsLeft,
+    required this.plan,
+    required this.nextPaymentDate,
+    required this.estimatedEnd,
+    required this.history,
+  });
+
+  final Debt debt;
+
+  /// Restante por cubrir.
+  final int balanceCents;
+
+  /// Lo que ha bajado el saldo desde el inicial (abonos, pagos, ajustes a la
+  /// baja), positivo.
+  final int paidCents;
+
+  /// Lo que ha subido (compras con tarjeta, préstamos adicionales, ajustes al
+  /// alza), positivo.
+  final int chargedCents;
+
+  /// Abonos y pagos registrados desde el saldo inicial.
+  final int paymentsMade;
+
+  /// Pagos que faltan según el fijo ligado (o el número de pagos), o `null`
+  /// si no se sabe.
+  final int? paymentsLeft;
+
+  /// Fijo ligado que sigue corriendo (préstamo, MSI o persona).
+  final Recurring? plan;
+  final DateTime? nextPaymentDate;
+
+  /// Fecha del último pago según el fijo ligado, o `null`.
+  final DateTime? estimatedEnd;
+
+  /// Desde el saldo inicial, del más reciente al más antiguo.
+  final List<DebtEntry> history;
+
+  bool get isPaidOff => balanceCents <= 0;
+
+  /// Avance 0..1: lo pagado contra todo lo que se ha debido.
+  double get progress {
+    final total = debt.openingCents + chargedCents;
+    if (total <= 0) return 1;
+    return (paidCents / total).clamp(0.0, 1.0);
+  }
+
+  /// Tarjeta: parte usada del límite (puede pasar de 1), o `null` sin límite.
+  double? get limitUsage {
+    final limit = debt.limitCents;
+    if (limit == null || limit <= 0) return null;
+    return balanceCents / limit;
+  }
+}
+
+DebtStatus debtStatus(
+  Debt d, {
+  required Iterable<Txn> txns,
+  required Iterable<DebtMove> moves,
+  required Iterable<Recurring> recurring,
+  required DateTime today,
+}) {
+  final history = <DebtEntry>[
+    // Solo desde el saldo inicial: lo anterior ya está incluido en él.
+    for (final t in txns)
+      if (t.debtId == d.id && !t.date.isBefore(d.openingDate))
+        if (txnEffectOnDebt(t, d.type) case final e when e != 0)
+          DebtTxnEntry(t, e),
+    for (final m in moves)
+      if (m.debtId == d.id && !m.date.isBefore(d.openingDate)) DebtMoveEntry(m),
+  ];
+  history.sort((a, b) {
+    final c = b.date.compareTo(a.date);
+    return c != 0 ? c : b.createdAt.compareTo(a.createdAt);
+  });
+
+  var balance = d.openingCents;
+  var paid = 0;
+  var charged = 0;
+  var payments = 0;
+  for (final e in history) {
+    balance += e.effectCents;
+    if (e.effectCents < 0) {
+      paid -= e.effectCents;
+      final isPayment = switch (e) {
+        DebtTxnEntry() => true,
+        DebtMoveEntry(:final move) => move.kind == DebtMoveKind.payment,
+      };
+      if (isPayment) payments++;
+    } else {
+      charged += e.effectCents;
+    }
+  }
+
+  // En tarjetas un fijo ligado es una compra que se repite, no un plan de
+  // pagos.
+  Recurring? plan;
+  if (!d.type.expenseIncreasesBalance) {
+    for (final r in recurring) {
+      if (r.debtId == d.id && isRecurringRunning(r, today)) {
+        plan = r;
+        break;
+      }
+    }
+  }
+  final next = plan == null ? null : nextPayment(plan, today);
+
+  int? left;
+  if (balance <= 0) {
+    left = 0;
+  } else if (plan != null && plan.amountCents > 0) {
+    left = paymentsNeeded(balance, plan.amountCents);
+  } else if (d.installments != null) {
+    left = d.installments! - payments;
+    if (left < 0) left = 0;
+  }
+
+  DateTime? end;
+  if (plan != null && next != null && left != null && left > 0) {
+    end = next;
+    for (var i = 1; i < left && end != null; i++) {
+      end = plan.nextFrom(addDays(end, 1));
+    }
+  }
+
+  return DebtStatus(
+    debt: d,
+    balanceCents: balance,
+    paidCents: paid,
+    chargedCents: charged,
+    paymentsMade: payments,
+    paymentsLeft: left,
+    plan: plan,
+    nextPaymentDate: next,
+    estimatedEnd: end,
+    history: history,
+  );
+}
+
+/// Suma de lo que falta por pagar en las deudas abiertas (las que tienen
+/// saldo a favor no restan).
+int totalOwed(Iterable<DebtStatus> statuses) => statuses
+    .where((s) => !s.debt.closed && s.balanceCents > 0)
+    .fold(0, (sum, s) => sum + s.balanceCents);
+
+/// Una línea de avance: "Faltan 8 pagos · termina en mayo 2027",
+/// "Usado 45 % de tu límite", "Pagado 35 %".
+String debtProgressText(DebtStatus s) {
+  final d = s.debt;
+  if (d.closed) return 'Liquidada';
+  if (s.isPaidOff) return '¡Ya la cubriste! Puedes marcarla como liquidada';
+  switch (d.type) {
+    case DebtType.card:
+      final usage = s.limitUsage;
+      return usage == null
+          ? 'Sin límite registrado'
+          : 'Usado ${formatPercent(usage)} de tu límite';
+    case DebtType.loan || DebtType.msi || DebtType.person:
+      final left = s.paymentsLeft;
+      final end = s.estimatedEnd;
+      if (left != null && left > 0) {
+        final pagos = left == 1 ? 'Falta 1 pago' : 'Faltan $left pagos';
+        return end == null
+            ? pagos
+            : '$pagos · termina en ${formatMonthYear(end.year, end.month)}';
+      }
+      return 'Pagado ${formatPercent(s.progress)}';
+  }
+}

@@ -4,6 +4,7 @@ import '../core/dates.dart';
 import '../core/recurrence.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
+import 'debts.dart';
 import 'txn_filter.dart';
 
 /// Estado global. Tiene en memoria categorías, fijos y **todos** los
@@ -25,6 +26,8 @@ class AppState extends ChangeNotifier {
   Map<int, Category> _categoryById = const {};
   List<Recurring> _recurring = const [];
   List<Txn> _txns = const [];
+  List<Debt> _debts = const [];
+  List<DebtMove> _debtMoves = const [];
   Map<String, String> _settings = const {};
   late DateTime _month;
   TxnFilter _filter = const TxnFilter();
@@ -70,16 +73,20 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> reload() async {
-    final (cats, recs, txns, settings) = await (
+    final (cats, recs, txns, debts, moves, settings) = await (
       repo.getCategories(),
       repo.getRecurring(),
       repo.getAllTxns(),
+      repo.getDebts(),
+      repo.getDebtMoves(),
       repo.getAllSettings(),
     ).wait;
     _categories = cats;
     _categoryById = {for (final c in cats) c.id!: c};
     _recurring = recs;
     _txns = txns;
+    _debts = debts;
+    _debtMoves = moves;
     _settings = settings;
     notifyListeners();
   }
@@ -187,6 +194,191 @@ class AppState extends ChangeNotifier {
       frequency: frequency,
       day: t.date.day,
       startDate: t.date,
+      debtId: t.debtId,
     ),
   );
+
+  // ----------------------------------------------------------------- deudas
+
+  /// Abiertas primero, luego liquidadas; por nombre.
+  List<Debt> get debts => _debts;
+  List<DebtMove> get debtMoves => _debtMoves;
+
+  Debt? debtById(int id) {
+    for (final d in _debts) {
+      if (d.id == id) return d;
+    }
+    return null;
+  }
+
+  DebtStatus statusOf(Debt d) => debtStatus(
+    d,
+    txns: _txns,
+    moves: _debtMoves,
+    recurring: _recurring,
+    today: today,
+  );
+
+  /// Categoría para los pagos de deudas: "Deudas y tarjetas" o, si la
+  /// renombraron, la parecida.
+  int get debtCategoryId {
+    final expense = categoriesFor(TxnKind.expense);
+    for (final test in <bool Function(Category)>[
+      (c) => c.name == 'Deudas y tarjetas',
+      (c) => c.icon == 'credit_card',
+      (c) => c.name == 'Otros',
+    ]) {
+      for (final c in expense) {
+        if (test(c)) return c.id!;
+      }
+    }
+    return (expense.isNotEmpty
+            ? expense.first
+            : _categories.firstWhere((c) => c.kind == TxnKind.expense))
+        .id!;
+  }
+
+  /// Guarda una deuda nueva o editada. Con `plan` (préstamo o MSI nuevos)
+  /// crea su fijo ligado, que termina en el último pago. Devuelve el id.
+  Future<int> saveDebt(Debt d, {DebtPlan? plan}) async {
+    final id = d.id ?? await repo.insertDebt(d);
+    if (d.id != null) await repo.updateDebt(d);
+    if (plan != null) {
+      final first = plan.firstPayment;
+      await repo.insertRecurring(
+        Recurring(
+          name: 'Pago de ${d.name}',
+          kind: TxnKind.expense,
+          categoryId: debtCategoryId,
+          amountCents: plan.amountCents,
+          frequency: plan.frequency,
+          day: first.day,
+          startDate: first,
+          endDate: nthOccurrence(
+            plan.frequency,
+            first.day,
+            first,
+            null,
+            first,
+            plan.payments,
+          ),
+          debtId: id,
+        ),
+      );
+      await repo.generateDue(today);
+    }
+    await reload();
+    return id;
+  }
+
+  /// Liquida (o reabre) una deuda. Liquidarla pausa su fijo ligado.
+  Future<void> setDebtClosed(Debt d, bool closed) async {
+    await repo.setDebtClosed(d.id!, closed);
+    await reload();
+  }
+
+  /// Borra la deuda y sus pagos sin gasto y ajustes; sus gastos y fijos se
+  /// conservan, solo se desligan.
+  Future<void> deleteDebt(Debt d) async {
+    await repo.deleteDebt(d.id!);
+    await reload();
+  }
+
+  /// Registra un pago. Si cuenta como gasto (no aplica a tarjetas) es un
+  /// gasto ligado en la categoría de deudas; si no, solo baja el saldo.
+  Future<void> addDebtPayment(
+    Debt d, {
+    required int cents,
+    required DateTime date,
+    String? note,
+    required bool countsAsExpense,
+  }) async {
+    if (countsAsExpense && !d.type.expenseIncreasesBalance) {
+      await repo.insertTxn(
+        Txn(
+          date: date,
+          kind: TxnKind.expense,
+          nature: Nature.variable,
+          categoryId: debtCategoryId,
+          amountCents: cents,
+          note: note ?? 'Pago de ${d.name}',
+          createdAt: clock(),
+          debtId: d.id,
+        ),
+      );
+    } else {
+      await repo.insertDebtMove(
+        DebtMove(
+          debtId: d.id!,
+          date: date,
+          kind: DebtMoveKind.payment,
+          amountCents: -cents,
+          note: note,
+          createdAt: clock(),
+        ),
+      );
+    }
+    await reload();
+  }
+
+  /// "Me prestó más": sube el saldo sin ser ingreso.
+  Future<void> addDebtCharge(
+    Debt d, {
+    required int cents,
+    required DateTime date,
+    String? note,
+  }) async {
+    await repo.insertDebtMove(
+      DebtMove(
+        debtId: d.id!,
+        date: date,
+        kind: DebtMoveKind.charge,
+        amountCents: cents,
+        note: note,
+        createdAt: clock(),
+      ),
+    );
+    await reload();
+  }
+
+  /// Deja el saldo en `newBalanceCents` (p. ej. el del estado de cuenta) con
+  /// un ajuste por la diferencia. Devuelve el ajuste (0 si no hacía falta).
+  Future<int> adjustDebtBalance(
+    Debt d,
+    int newBalanceCents, {
+    required DateTime date,
+  }) async {
+    final diff = newBalanceCents - statusOf(d).balanceCents;
+    if (diff == 0) return 0;
+    await repo.insertDebtMove(
+      DebtMove(
+        debtId: d.id!,
+        // Antes del saldo inicial no contaría.
+        date: maxDate(date, d.openingDate),
+        kind: DebtMoveKind.adjust,
+        amountCents: diff,
+        createdAt: clock(),
+      ),
+    );
+    await reload();
+    return diff;
+  }
+
+  Future<void> updateDebtMove(DebtMove m) async {
+    await repo.updateDebtMove(m);
+    await reload();
+  }
+
+  Future<void> deleteDebtMove(DebtMove m) async {
+    await repo.deleteDebtMove(m.id!);
+    await reload();
+  }
 }
+
+/// Plan de pagos de un préstamo o MSI nuevo: se convierte en su fijo ligado.
+typedef DebtPlan = ({
+  int amountCents,
+  Frequency frequency,
+  DateTime firstPayment,
+  int payments,
+});
