@@ -1,21 +1,13 @@
 import 'package:flutter/material.dart';
 
-import 'core/app_info.dart';
+import 'app.dart';
+import 'data/repository.dart';
+import 'state/app_state.dart';
 
-void main() {
-  runApp(const CuentasClarasApp());
-}
-
-class CuentasClarasApp extends StatelessWidget {
-  const CuentasClarasApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: kAppName,
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: const Color(0xFF0F766E)),
-      home: const Scaffold(body: Center(child: Text(kAppName))),
-    );
-  }
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final repo = await Repository.open();
+  final state = AppState(repo);
+  await state.init();
+  runApp(CuentasClarasApp(state: state));
 }
