@@ -329,12 +329,20 @@ Puerta de cada fase: `flutter analyze` sin errores ni warnings y `flutter test` 
 2. `android/key.properties` (en `.gitignore`) con la ruta y contraseñas; `build.gradle.kts` firma
    el release con esa llave. Recuérdale a Abraham **guardar copia del .jks y su contraseña**:
    si se pierde, la siguiente actualización obliga a desinstalar.
-3. Subir `versionCode` en cada entrega (`version: 1.0.0+N` en `pubspec.yaml`).
-4. `flutter build apk --release` → `build/app/outputs/flutter-apk/app-release.apk`. Renombrarlo a
-   `CuentasClaras-<versión>.apk`.
-5. Instalar: con el teléfono por USB y depuración activada, `adb install -r <apk>` (el `-r` conserva
-   datos). Si no hay cable, copiarlo al teléfono y abrirlo desde Archivos; en Huawei puede hacer
-   falta permitir "instalar apps desconocidas" o desactivar el Modo Puro temporalmente.
+3. Subir `versionCode` en cada entrega (`version: 1.0.0+N` en `pubspec.yaml`) y `kAppVersion` en
+   `lib/core/app_info.dart`.
+4. **Compilar en GitHub (forma normal, decidido el 19-oct-2026):** repo privado `cuentas-claras` en la
+   cuenta de Abraham. `.github/workflows/apk.yml` corre al subir una etiqueta `vX.Y.Z` (debe coincidir
+   con `pubspec.yaml`): analiza, prueba, firma con la llave de los Secrets
+   (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, subidos con
+   `tool\subir_llave_github.ps1`) y publica `CuentasClaras-X.Y.Z.apk` en Releases. Entregar =
+   commit con la versión nueva, `git tag vX.Y.Z` y `git push origin main vX.Y.Z`.
+   Compilar en la PC también sirve: `flutter build apk --release` → renombrar
+   `build/app/outputs/flutter-apk/app-release.apk` a `CuentasClaras-<versión>.apk`.
+5. Instalar: descargar el APK del Release desde el navegador del teléfono (repo privado: iniciar
+   sesión en GitHub) y abrirlo; o, por USB con depuración activada, `adb install -r <apk>` (el `-r`
+   conserva datos). En Huawei puede hacer falta permitir "instalar apps desconocidas" o desactivar
+   el Modo Puro temporalmente.
 6. Ícono: moneda blanca con palomita sobre `#0F766E` (clásico, adaptable y monocromo). Los PNG
    se generan con `flutter test tool/generate_icon_test.dart --update-goldens` y luego
    `dart run flutter_launcher_icons`. Nombre visible: "Cuentas Claras".

@@ -1,0 +1,101 @@
+# Compila el APK firmado de Cuentas Claras.
+#
+# - Al subir una etiqueta vX.Y.Z (debe coincidir con `version:` de
+#   pubspec.yaml): revisa, prueba, compila y publica un Release con
+#   CuentasClaras-X.Y.Z.apk para descargarlo en el teléfono.
+# - A mano (pestaña Actions -> APK -> Run workflow): igual, pero deja el APK
+#   como artefacto en lugar de publicar un Release.
+#
+# Secrets del repo (los sube tool/subir_llave_github.ps1; ver CLAUDE.md §9):
+#   ANDROID_KEYSTORE_BASE64    la llave .jks en base64
+#   ANDROID_KEYSTORE_PASSWORD  su contraseña (la misma para la llave)
+name: APK
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: true
+
+      - name: SQLite para las pruebas de base de datos
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+
+      - name: Versión
+        id: version
+        run: |
+          version=$(sed -nE 's/^version: *([0-9.]+)\+[0-9]+.*/\1/p' pubspec.yaml)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::La etiqueta $GITHUB_REF_NAME no coincide con pubspec.yaml (v$version)."
+            exit 1
+          fi
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+      - name: Llave de firma
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" ]]; then
+            echo "::error::Faltan los secrets de la llave. Corre tool/subir_llave_github.ps1."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/cuentas_claras.jks"
+          {
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=cuentas"
+            echo "storeFile=$RUNNER_TEMP/cuentas_claras.jks"
+          } > android/key.properties
+
+      - name: Compilar APK
+        run: |
+          flutter build apk --release
+          mv build/app/outputs/flutter-apk/app-release.apk \
+            "CuentasClaras-${{ steps.version.outputs.version }}.apk"
+
+      - name: Publicar Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: CuentasClaras-${{ steps.version.outputs.version }}.apk
+          generate_release_notes: true
+
+      - name: Guardar APK (ejecución manual)
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: CuentasClaras-${{ steps.version.outputs.version }}
+          path: CuentasClaras-${{ steps.version.outputs.version }}.apk
+
+      - name: Borrar la llave del equipo de compilación
+        if: always()
+        run: rm -f "$RUNNER_TEMP/cuentas_claras.jks" android/key.properties
