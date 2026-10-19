@@ -81,6 +81,7 @@ instalado antes de fijarlas, y no agregues otras sin justificarlo.
 Evita APIs deprecadas del Flutter actual: `withOpacity` → `withValues(alpha:)`,
 `Color.value` → `toARGB32()`, `DropdownButtonFormField(value:)`, `RadioListTile(groupValue:)`,
 `WillPopScope`. No pongas `GridView` dentro de `AlertDialog` (error de intrinsics); usa `Wrap`.
+En textos de la UI no uses "→" (Roboto no la trae y sale un cuadro); escribe la frase completa.
 
 ## 4. Modelo de datos
 

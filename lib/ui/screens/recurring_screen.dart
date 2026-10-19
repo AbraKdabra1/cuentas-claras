@@ -21,13 +21,16 @@ class RecurringScreen extends StatefulWidget {
   final ValueChanged<int>? onSectionChanged;
 
   @override
-  State<RecurringScreen> createState() => _RecurringScreenState();
+  State<RecurringScreen> createState() => RecurringScreenState();
 }
 
-class _RecurringScreenState extends State<RecurringScreen>
+class RecurringScreenState extends State<RecurringScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: 2, vsync: this);
   int _last = 0;
+
+  /// Muestra la sección indicada (0 = Fijos, 1 = Deudas), p. ej. desde Inicio.
+  void showSection(int section) => _tabs.index = section;
 
   @override
   void initState() {

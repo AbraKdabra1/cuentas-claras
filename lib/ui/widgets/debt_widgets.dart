@@ -4,6 +4,7 @@ import '../../data/models.dart';
 import '../../state/debts.dart';
 import '../screens/debt_detail_screen.dart';
 import '../theme.dart';
+import 'charts.dart';
 
 IconData debtIcon(DebtType type) => switch (type) {
   DebtType.loan => Icons.account_balance_rounded,
@@ -61,7 +62,7 @@ class DebtProgressBar extends StatelessWidget {
     if (status.debt.type == DebtType.card) {
       final usage = status.limitUsage;
       if (usage == null) return const SizedBox.shrink();
-      value = usage.clamp(0.0, 1.0);
+      value = usage;
       color = usage < 0.7
           ? colors.fixed
           : usage < 0.9
@@ -71,15 +72,7 @@ class DebtProgressBar extends StatelessWidget {
       value = status.progress;
       color = colors.income;
     }
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
-      child: LinearProgressIndicator(
-        value: value,
-        minHeight: 8,
-        color: color,
-        backgroundColor: color.withValues(alpha: 0.15),
-      ),
-    );
+    return RoundedProgress(value: value, color: color);
   }
 }
 

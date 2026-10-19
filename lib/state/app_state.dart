@@ -41,6 +41,10 @@ class AppState extends ChangeNotifier {
   List<Txn> get txns => _txns;
   Map<String, String> get settings => _settings;
 
+  /// Meta de ahorro en % (20 por defecto; se edita en Ajustes).
+  int get savingsGoalPercent =>
+      int.tryParse(_settings[SettingKeys.savingsGoal] ?? '') ?? 20;
+
   /// Primer día del mes que se ve en Inicio y Movimientos.
   DateTime get month => _month;
 

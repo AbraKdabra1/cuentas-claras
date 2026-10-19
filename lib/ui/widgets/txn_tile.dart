@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
+import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../data/models.dart';
 import '../theme.dart';
@@ -8,10 +9,18 @@ import 'category_avatar.dart';
 
 /// Renglón de un movimiento: categoría, concepto, tipo y monto con signo.
 class TxnTile extends StatelessWidget {
-  const TxnTile({super.key, required this.txn, this.onTap});
+  const TxnTile({
+    super.key,
+    required this.txn,
+    this.onTap,
+    this.showDate = false,
+  });
 
   final Txn txn;
   final VoidCallback? onTap;
+
+  /// Antepone "Hoy", "Ayer" o "Sáb 17 oct" (en listas sin encabezados por día).
+  final bool showDate;
 
   @override
   Widget build(BuildContext context) {
@@ -36,6 +45,8 @@ class TxnTile extends StatelessWidget {
       subtitle: Text.rich(
         TextSpan(
           children: [
+            if (showDate)
+              TextSpan(text: '${relativeDayLabel(txn.date, state.today)} · '),
             if (hasNote) TextSpan(text: '$catName · '),
             TextSpan(
               text: txn.nature.label,
