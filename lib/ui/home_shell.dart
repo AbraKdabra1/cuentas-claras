@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import 'screens/analysis_screen.dart';
 import 'screens/movements_screen.dart';
 import 'screens/recurring_screen.dart';
 import 'screens/summary_screen.dart';
@@ -97,14 +98,8 @@ class _HomeShellState extends State<HomeShell> {
             key: _recurringKey,
             onSectionChanged: (i) => setState(() => _fijosSection = i),
           ),
-          // Las pestañas sin construir todavía se llenan en las fases 5 y 6.
-          const PlaceholderScreen(
-            title: 'Análisis',
-            icon: Icons.insights_rounded,
-            message:
-                'Gráficas del año: ingresos contra gastos, tipo de gasto, '
-                'categorías y ahorro acumulado.',
-          ),
+          const AnalysisScreen(),
+          // Ajustes se construye en la fase 6.
           const PlaceholderScreen(
             title: 'Ajustes',
             icon: Icons.settings_rounded,

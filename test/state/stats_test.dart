@@ -253,4 +253,85 @@ void main() {
       expect(budgetLevel(10001, 10000), BudgetLevel.over);
     });
   });
+
+  group('año', () {
+    Txn t(
+      int m,
+      int cents, {
+      TxnKind kind = TxnKind.expense,
+      int category = 1,
+      int year = 2026,
+    }) => Txn(
+      date: d(year, m, 10),
+      kind: kind,
+      nature: Nature.variable,
+      categoryId: category,
+      amountCents: cents,
+      createdAt: DateTime(2026),
+    );
+
+    final txns = [
+      t(9, 1500000, kind: TxnKind.income, category: 20),
+      t(9, 1150000),
+      t(10, 1500000, kind: TxnKind.income, category: 20),
+      t(10, 1000000, category: 1),
+      t(10, 231530, category: 2),
+      t(3, 999999, year: 2025), // otro año
+    ];
+
+    test('totales, promedio entre meses con datos y mes más caro', () {
+      final y = yearSummary(txns, 2026);
+      expect(y.income, 3000000);
+      expect(y.expense, 2381530);
+      expect(y.savings, 618470);
+      expect(y.savingsRate, closeTo(0.206, 0.001));
+      expect(y.monthsWithData, 2);
+      // Entre 2 meses, no entre 12.
+      expect(y.averageMonthlyExpense, 1190765);
+      expect(y.mostExpensiveMonth, 10);
+      expect(y.firstMonthWithData, 9);
+      expect(yearSummary(txns, 2024).firstMonthWithData, isNull);
+      expect(y.expenseByCategory, {1: 2150000, 2: 231530});
+      expect(y.hasData, isTrue);
+      expect(yearSummary(txns, 2024).hasData, isFalse);
+      expect(yearSummary(txns, 2024).averageMonthlyExpense, isNull);
+      expect(yearSummary(txns, 2024).mostExpensiveMonth, isNull);
+    });
+
+    test('ahorro acumulado mes a mes', () {
+      final y = yearSummary(txns, 2026);
+      expect(y.cumulativeSavings(10), [0, 0, 0, 0, 0, 0, 0, 0, 350000, 618470]);
+      expect(y.cumulativeSavings(0), isEmpty);
+    });
+
+    test('hasta qué mes se grafica', () {
+      expect(lastMonthToChart(2025, today), 12);
+      expect(lastMonthToChart(2026, today), 10);
+      expect(lastMonthToChart(2027, today), 0);
+    });
+
+    test('las 7 categorías mayores y "Otras"', () {
+      Category cat(int id) => Category(
+        id: id,
+        name: 'c$id',
+        kind: TxnKind.expense,
+        icon: 'more',
+        color: 0,
+      );
+      final byCat = {for (var i = 1; i <= 10; i++) i: i * 100, 99: 50};
+      final slices = topCategories(byCat, (id) => id == 99 ? null : cat(id));
+      expect(slices.map((s) => (s.category?.id, s.cents)), [
+        (10, 1000),
+        (9, 900),
+        (8, 800),
+        (7, 700),
+        (6, 600),
+        (5, 500),
+        (4, 400),
+        (null, 300 + 200 + 100 + 50), // las demás y la desconocida
+      ]);
+      expect(topCategories({1: 100}, cat).map((s) => s.category?.id), [1]);
+      expect(topCategories({}, cat), isEmpty);
+    });
+  });
 }

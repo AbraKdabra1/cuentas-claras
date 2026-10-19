@@ -48,6 +48,37 @@ class PeriodSwitcher extends StatelessWidget {
   }
 }
 
+/// `‹ 2026 ›` para pantallas por año (Análisis).
+class YearSwitcher extends StatelessWidget {
+  const YearSwitcher({super.key, required this.year, required this.onChanged});
+
+  final int year;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        IconButton(
+          tooltip: 'Año anterior',
+          onPressed: year > 2000 ? () => onChanged(year - 1) : null,
+          icon: const Icon(Icons.chevron_left_rounded),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Text('$year', style: Theme.of(context).textTheme.titleMedium),
+        ),
+        IconButton(
+          tooltip: 'Año siguiente',
+          onPressed: year < 2100 ? () => onChanged(year + 1) : null,
+          icon: const Icon(Icons.chevron_right_rounded),
+        ),
+      ],
+    );
+  }
+}
+
 /// Diálogo para elegir mes y año. Devuelve el día 1 del mes (UTC) o `null`.
 Future<DateTime?> showMonthYearPicker(
   BuildContext context, {

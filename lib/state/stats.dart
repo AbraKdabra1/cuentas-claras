@@ -56,10 +56,16 @@ class MonthSummary {
     required this.expense,
     required this.expenseByNature,
     required this.expenseByCategory,
+    this.txnCount = 0,
   });
 
   final int income;
   final int expense;
+
+  /// Movimientos del mes (gastos e ingresos).
+  final int txnCount;
+
+  bool get hasData => txnCount > 0;
 
   /// Gastos por tipo: Fijo / Variable / Único (todos presentes, aunque en 0).
   final Map<Nature, int> expenseByNature;
@@ -81,10 +87,12 @@ class MonthSummary {
 MonthSummary monthSummary(Iterable<Txn> txns, int year, int month) {
   var income = 0;
   var expense = 0;
+  var count = 0;
   final byNature = {for (final n in Nature.values) n: 0};
   final byCategory = <int, int>{};
   for (final t in txns) {
     if (t.date.year != year || t.date.month != month) continue;
+    count++;
     if (t.isExpense) {
       expense += t.amountCents;
       byNature[t.nature] = byNature[t.nature]! + t.amountCents;
@@ -99,7 +107,117 @@ MonthSummary monthSummary(Iterable<Txn> txns, int year, int month) {
     expense: expense,
     expenseByNature: byNature,
     expenseByCategory: byCategory,
+    txnCount: count,
   );
+}
+
+/// Totales de un año, mes por mes.
+class YearSummary {
+  const YearSummary({
+    required this.year,
+    required this.months,
+    required this.expenseByCategory,
+  });
+
+  final int year;
+
+  /// Los 12 meses; índice 0 = enero.
+  final List<MonthSummary> months;
+
+  /// Gastos del año por id de categoría.
+  final Map<int, int> expenseByCategory;
+
+  int get income => months.fold(0, (sum, m) => sum + m.income);
+  int get expense => months.fold(0, (sum, m) => sum + m.expense);
+
+  /// Ingresos menos gastos del año.
+  int get savings => income - expense;
+
+  double? get savingsRate => income <= 0 ? null : savings / income;
+
+  bool get hasData => months.any((m) => m.hasData);
+
+  /// Meses con algún movimiento.
+  int get monthsWithData => months.where((m) => m.hasData).length;
+
+  /// Primer mes (1–12) con algún movimiento, o `null`. La tabla y la línea
+  /// de ahorro empiezan ahí (el primer año se empieza a usar a medio año).
+  int? get firstMonthWithData {
+    for (var i = 0; i < 12; i++) {
+      if (months[i].hasData) return i + 1;
+    }
+    return null;
+  }
+
+  /// Gasto promedio por mes, dividido entre los meses con datos (no entre
+  /// 12: el primer año se empieza a usar a medio año). `null` sin datos.
+  int? get averageMonthlyExpense =>
+      monthsWithData == 0 ? null : (expense / monthsWithData).round();
+
+  /// Mes (1–12) con más gasto, o `null` si no hubo gastos.
+  int? get mostExpensiveMonth {
+    int? best;
+    for (var i = 0; i < 12; i++) {
+      if (months[i].expense > 0 &&
+          (best == null || months[i].expense > months[best - 1].expense)) {
+        best = i + 1;
+      }
+    }
+    return best;
+  }
+
+  /// Ahorro acumulado al cierre de cada mes, de enero a `upToMonth`.
+  List<int> cumulativeSavings(int upToMonth) {
+    var sum = 0;
+    return [for (var i = 0; i < upToMonth; i++) sum += months[i].available];
+  }
+}
+
+YearSummary yearSummary(Iterable<Txn> txns, int year) {
+  final list = txns.where((t) => t.date.year == year).toList();
+  final months = [for (var m = 1; m <= 12; m++) monthSummary(list, year, m)];
+  final byCategory = <int, int>{};
+  for (final m in months) {
+    m.expenseByCategory.forEach(
+      (id, cents) => byCategory[id] = (byCategory[id] ?? 0) + cents,
+    );
+  }
+  return YearSummary(year: year, months: months, expenseByCategory: byCategory);
+}
+
+/// Último mes a mostrar en la línea de ahorro: 12 para años pasados, el mes
+/// actual para el año en curso, 0 para años futuros.
+int lastMonthToChart(int year, DateTime today) => year < today.year
+    ? 12
+    : year == today.year
+    ? today.month
+    : 0;
+
+/// Rebanada de la dona de categorías; `category == null` es "Otras".
+typedef CategorySlice = ({Category? category, int cents});
+
+/// Las `top` categorías con más gasto y el resto juntas en "Otras".
+List<CategorySlice> topCategories(
+  Map<int, int> expenseByCategory,
+  Category? Function(int id) lookup, {
+  int top = 7,
+}) {
+  final known = <CategorySlice>[];
+  var others = 0;
+  for (final MapEntry(key: id, value: cents) in expenseByCategory.entries) {
+    if (cents <= 0) continue;
+    final c = lookup(id);
+    if (c == null) {
+      others += cents;
+    } else {
+      known.add((category: c, cents: cents));
+    }
+  }
+  known.sort((a, b) => b.cents.compareTo(a.cents));
+  for (final s in known.skip(top)) {
+    others += s.cents;
+  }
+  return [...known.take(top), if (others > 0) (category: null, cents: others)];
 }
 
 /// Un pago de fijo que todavía no se registra.
