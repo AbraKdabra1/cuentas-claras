@@ -1,5 +1,5 @@
-/// Nombre visible de la app. Es provisional: cámbialo solo aquí
-/// (y en `android:label` del AndroidManifest).
+/// Nombre visible de la app. Es provisional: cámbialo aquí y en
+/// `manifestPlaceholders["appLabel"]` de android/app/build.gradle.kts.
 const String kAppName = 'Cuentas Claras';
 
 /// Versión que se muestra en Ajustes. Súbela junto con `version:` de

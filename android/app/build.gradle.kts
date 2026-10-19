@@ -35,6 +35,8 @@ android {
         // Sale de `version: x.y.z+N` en pubspec.yaml; súbelo en cada entrega.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Nombre visible (android:label). Debe coincidir con kAppName.
+        manifestPlaceholders["appLabel"] = "Cuentas Claras"
     }
 
     signingConfigs {
@@ -51,6 +53,21 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
+        }
+        // Las compilaciones que no son release usan la llave de depuración, así
+        // que llevan su propio applicationId: se instalan junto a la app real
+        // sin chocar. Si compartieran el id, `flutter run` desinstalaría la app
+        // real (firma distinta) y se perderían sus datos.
+        debug {
+            applicationIdSuffix = ".dev"
+            manifestPlaceholders["appLabel"] = "Cuentas Claras (dev)"
+        }
+        // "profile" lo crea el plugin de Flutter (copia de debug): es la
+        // versión de prueba optimizada que se puede mandar al teléfono.
+        getByName("profile") {
+            applicationIdSuffix = ".prueba"
+            versionNameSuffix = "-prueba"
+            manifestPlaceholders["appLabel"] = "Cuentas Claras (prueba)"
         }
     }
 }
