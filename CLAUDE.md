@@ -404,7 +404,10 @@ Puerta de cada fase: `flutter analyze` sin errores ni warnings y `flutter test` 
    `build.gradle.kts` **no compila el release** si falta `key.properties` (nunca firma con la llave
    de depuración).
 2. `android/key.properties` (en `.gitignore`) con la ruta y contraseñas; `build.gradle.kts` firma
-   el release con esa llave. Recuérdale a Abraham **guardar copia del .jks y su contraseña**:
+   el release con esa llave. Llave creada el 19-oct-2026 (`CN=Cuentas Claras, O=Personal, C=MX`,
+   alias `cuentas`); huella SHA-256 del certificado:
+   `2b831b0973b976216cc5b23ef4c4f10a8834d68dc2c50c53d561ab17a057a0a6`. Todo APK release debe
+   mostrarla en `apksigner verify --print-certs`. Recuérdale a Abraham **guardar copia del .jks y su contraseña**:
    si se pierde, la siguiente actualización obliga a desinstalar.
 3. Subir `versionCode` en cada entrega (`version: 1.0.0+N` en `pubspec.yaml`) y `kAppVersion` en
    `lib/core/app_info.dart`.
