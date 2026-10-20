@@ -1,4 +1,6 @@
+import 'package:cuentas_claras/data/auto_backup_gateway.dart';
 import 'package:cuentas_claras/data/models.dart';
+import 'package:cuentas_claras/data/reminder_scheduler.dart';
 import 'package:cuentas_claras/data/repository.dart';
 import 'package:cuentas_claras/state/app_state.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -10,14 +12,23 @@ DateTime d(int y, int m, int day) => DateTime.utc(y, m, day);
 
 /// Estado con BD en memoria. Sin isolate: todas las operaciones se resuelven
 /// en microtareas, así las pruebas de widgets no dependen de E/S real.
-Future<AppState> openTestState({DateTime Function() clock = testNow}) async {
+Future<AppState> openTestState({
+  DateTime Function() clock = testNow,
+  ReminderScheduler? reminders,
+  AutoBackupGateway? autoBackup,
+}) async {
   sqfliteFfiInit();
   final repo = await Repository.open(
     factory: databaseFactoryFfiNoIsolate,
     path: inMemoryDatabasePath,
     clock: clock,
   );
-  final state = AppState(repo, clock: clock);
+  final state = AppState(
+    repo,
+    clock: clock,
+    reminders: reminders,
+    autoBackup: autoBackup,
+  );
   await state.init();
   return state;
 }

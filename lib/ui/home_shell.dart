@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import '../state/app_state.dart';
 import 'screens/analysis_screen.dart';
 import 'screens/movements_screen.dart';
 import 'screens/recurring_screen.dart';
@@ -42,14 +43,32 @@ class _HomeShellState extends State<HomeShell> {
     onResume: () => unawaited(AppScope.read(context).onResumed()),
   );
 
+  AppState? _state;
+
+  /// Al tocar un aviso (o si un aviso abrió la app): Fijos > Quincena.
+  void _onQuincenaJump() {
+    final s = _state;
+    if (s == null || !s.quincenaJump.value) return;
+    s.quincenaJump.value = false;
+    _goTo(2, fijosSection: RecurringScreen.quincenaSection);
+  }
+
   @override
   void initState() {
     super.initState();
     _lifecycle; // Lo crea ya para empezar a escuchar.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final s = _state = AppScope.read(context);
+      s.quincenaJump.addListener(_onQuincenaJump);
+      _onQuincenaJump();
+      unawaited(s.askNotificationPermissionOnce());
+    });
   }
 
   @override
   void dispose() {
+    _state?.quincenaJump.removeListener(_onQuincenaJump);
     _lifecycle.dispose();
     super.dispose();
   }

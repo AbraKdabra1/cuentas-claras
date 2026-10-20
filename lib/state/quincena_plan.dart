@@ -107,6 +107,46 @@ class QuincenaPlan {
   int get left => forVariables - spentOutsideFixed;
 }
 
+/// "Hoy puedes gastar" (CLAUDE.md §5e).
+typedef DailyAllowance = ({
+  /// Lo que toca por día, en pesos cerrados hacia abajo (centavos). Puede ser
+  /// negativo si lo de variables ya se acabó.
+  int perDay,
+
+  /// Gastado hoy fuera de los fijos.
+  int spentToday,
+
+  /// Días que faltan de la quincena, contando hoy.
+  int daysLeft,
+});
+
+/// Reparte lo que queda para variables entre los días que faltan de la
+/// quincena. `null` si `today` no está en la quincena o no entra nada en ella.
+DailyAllowance? dailyAllowance(
+  QuincenaPlan plan,
+  Iterable<Txn> txns,
+  DateTime today,
+) {
+  final q = plan.quincena;
+  if (!q.contains(today) || plan.income <= 0) return null;
+  var before = 0;
+  var spentToday = 0;
+  for (final t in txns) {
+    if (t.kind != TxnKind.expense || t.recurringId != null) continue;
+    if (!q.contains(t.date) || t.date.isAfter(today)) continue;
+    if (t.date == today) {
+      spentToday += t.amountCents;
+    } else {
+      before += t.amountCents;
+    }
+  }
+  final daysLeft = daysBetween(today, q.end) + 1;
+  final raw = (plan.forVariables - before) ~/ daysLeft;
+  // A pesos cerrados: hacia abajo también para negativos.
+  final perDay = (raw / 100).floor() * 100;
+  return (perDay: perDay, spentToday: spentToday, daysLeft: daysLeft);
+}
+
 /// Fin del ciclo que cuenta para la quincena: un fijo entra si su próximo
 /// pago cae a más tardar aquí (CLAUDE.md §5d).
 DateTime _cycleLimit(Recurring r, Quincena q) {

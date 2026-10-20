@@ -36,7 +36,10 @@ void main() {
     final files = useFakeFiles();
     final state = await pumpApp(tester, seed: seedEverything);
     await openSettings(tester);
-    expect(inSettings('Nunca has guardado un respaldo'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      inSettings('Nunca has guardado un respaldo'),
+      300,
+    );
 
     // Guardar.
     await tapAndSettle(tester, inSettings('Guardar respaldo'));
@@ -44,7 +47,7 @@ void main() {
     expect(backup.fileName, 'CuentasClaras-respaldo-2026-10-19.json');
     expect(backup.mimeType, 'application/json');
     expect(find.text('Respaldo guardado'), findsOneWidget);
-    expect(inSettings('Último respaldo: hoy'), findsOneWidget);
+    await tester.scrollUntilVisible(inSettings('Último respaldo: hoy'), -100);
 
     // Se pierde un movimiento y se restaura el respaldo.
     final n = state.txns.length;

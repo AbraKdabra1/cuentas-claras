@@ -9,6 +9,14 @@ import 'models.dart';
 abstract final class SettingKeys {
   static const savingsGoal = 'savings_goal';
   static const lastBackup = 'last_backup';
+
+  // Fase 10 (CLAUDE.md §5e). Los interruptores son '0'/'1'; si faltan,
+  // están encendidos.
+  static const remindersQuincena = 'reminders_quincena';
+  static const remindersPayments = 'reminders_payments';
+  static const autoBackup = 'auto_backup';
+  static const lastAutoBackup = 'last_auto_backup';
+  static const notifPermissionAsked = 'notif_permission_asked';
 }
 
 class BackupException implements Exception {

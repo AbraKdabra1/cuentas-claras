@@ -1,13 +1,19 @@
-import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'dart:async';
+
+import 'package:flutter/foundation.dart'
+    show ChangeNotifier, ValueNotifier, listEquals;
 
 import '../core/dates.dart';
 import '../core/quincena.dart';
 import '../core/recurrence.dart';
+import '../data/auto_backup_gateway.dart';
 import '../data/backup.dart';
 import '../data/models.dart';
+import '../data/reminder_scheduler.dart';
 import '../data/repository.dart';
 import 'debts.dart';
 import 'quincena_plan.dart';
+import 'reminders.dart';
 import 'stats.dart';
 import 'txn_filter.dart';
 
@@ -15,8 +21,12 @@ import 'txn_filter.dart';
 /// movimientos (aun con años de uso son pocos miles) y recarga de la BD
 /// después de cada cambio.
 class AppState extends ChangeNotifier {
-  AppState(this.repo, {DateTime Function()? clock})
-    : clock = clock ?? DateTime.now {
+  AppState(
+    this.repo, {
+    DateTime Function()? clock,
+    this.reminders,
+    this.autoBackup,
+  }) : clock = clock ?? DateTime.now {
     final t = today;
     _month = DateTime.utc(t.year, t.month);
   }
@@ -25,6 +35,12 @@ class AppState extends ChangeNotifier {
 
   /// Reloj inyectable para probar fechas.
   final DateTime Function() clock;
+
+  /// Avisos del teléfono; `null` = sin avisos (pruebas que no los usan).
+  final ReminderScheduler? reminders;
+
+  /// Respaldo automático; `null` = sin respaldo automático.
+  final AutoBackupGateway? autoBackup;
 
   List<Category> _categories = const [];
   Map<int, Category> _categoryById = const {};
@@ -106,6 +122,7 @@ class AppState extends ChangeNotifier {
     _setAsides = setAsides;
     _settings = settings;
     notifyListeners();
+    unawaited(_syncReminders());
   }
 
   // ------------------------------------------------------------ navegación
@@ -214,6 +231,7 @@ class AppState extends ChangeNotifier {
   Future<void> onResumed() async {
     await repo.generateDue(today);
     await reload();
+    await runAutoBackupIfDue();
   }
 
   /// Movimientos ya registrados por un fijo.
@@ -300,6 +318,10 @@ class AppState extends ChangeNotifier {
     setQuincena(q);
   }
 
+  /// "Hoy puedes gastar" de la quincena actual (ver [dailyAllowance]).
+  DailyAllowance? allowanceFor(QuincenaPlan plan) =>
+      dailyAllowance(plan, _txns, today);
+
   QuincenaPlan planFor(Quincena q) => quincenaPlan(
     q,
     recurring: _recurring,
@@ -331,6 +353,131 @@ class AppState extends ChangeNotifier {
       await repo.unmarkSetAside(id, q.key);
     }
     await reload();
+  }
+
+  // ------------------------------------------- avisos y respaldo automático
+
+  bool _flag(String key) => _settings[key] != '0';
+
+  Future<void> _setFlag(String key, bool on) async {
+    await repo.setSetting(key, on ? '1' : '0');
+    await reload();
+  }
+
+  /// Aviso el día de quincena (CLAUDE.md §5e).
+  bool get remindQuincena => _flag(SettingKeys.remindersQuincena);
+
+  /// Aviso un día antes de cada cobro.
+  bool get remindPayments => _flag(SettingKeys.remindersPayments);
+
+  Future<void> setRemindQuincena(bool on) =>
+      _setFlag(SettingKeys.remindersQuincena, on);
+
+  Future<void> setRemindPayments(bool on) =>
+      _setFlag(SettingKeys.remindersPayments, on);
+
+  /// Se pide al tocar un aviso: Inicio la atiende y abre Fijos > Quincena.
+  final ValueNotifier<bool> quincenaJump = ValueNotifier(false);
+
+  void requestShowQuincena() {
+    _quincenaKey = null; // la actual
+    quincenaJump.value = true;
+  }
+
+  /// Los avisos que tocan ahora (ver [buildReminders]).
+  List<Reminder> get pendingReminders => buildReminders(
+    now: clock(),
+    recurring: _recurring,
+    planFor: planFor,
+    payDay: payDayInfo.payDay,
+    quincena: remindQuincena,
+    payments: remindPayments,
+  );
+
+  List<Reminder>? _scheduled;
+
+  /// Reprograma los avisos solo si cambió algo.
+  Future<void> _syncReminders() async {
+    final scheduler = reminders;
+    if (scheduler == null) return;
+    final list = pendingReminders;
+    if (_scheduled != null && listEquals(_scheduled, list)) return;
+    _scheduled = list;
+    try {
+      await scheduler.replaceAll(list);
+    } catch (_) {
+      _scheduled = null; // Se intenta de nuevo en la siguiente recarga.
+    }
+  }
+
+  /// Pide el permiso de notificaciones una sola vez (al abrir la app).
+  Future<void> askNotificationPermissionOnce() async {
+    final scheduler = reminders;
+    if (scheduler == null ||
+        _settings[SettingKeys.notifPermissionAsked] == '1' ||
+        !(remindQuincena || remindPayments)) {
+      return;
+    }
+    await repo.setSetting(SettingKeys.notifPermissionAsked, '1');
+    await reload();
+    try {
+      await scheduler.requestPermission();
+    } catch (_) {}
+  }
+
+  /// Pide el permiso (al encender un aviso). `true` si se tiene.
+  Future<bool> requestNotificationPermission() async {
+    try {
+      return await reminders?.requestPermission() ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  bool get autoBackupEnabled => _flag(SettingKeys.autoBackup);
+
+  Future<void> setAutoBackup(bool on) async {
+    await _setFlag(SettingKeys.autoBackup, on);
+    if (on) await runAutoBackupIfDue();
+  }
+
+  /// Día del último respaldo automático.
+  DateTime? get lastAutoBackup =>
+      tryParseYmd(_settings[SettingKeys.lastAutoBackup]);
+
+  /// Por qué falló el último intento de respaldo automático (solo en esta
+  /// sesión), o `null`.
+  String? get autoBackupError => _autoBackupError;
+  String? _autoBackupError;
+  bool _autoBackupRunning = false;
+
+  /// Guarda el respaldo automático si toca: encendido, con movimientos y 7
+  /// días o más desde el último. Devuelve dónde quedó, o `null` si no tocaba
+  /// o falló (ver [autoBackupError]).
+  Future<String?> runAutoBackupIfDue() async {
+    final gateway = autoBackup;
+    if (gateway == null || !autoBackupEnabled || _autoBackupRunning) {
+      return null;
+    }
+    if (!isAutoBackupDue(_txns.length, lastAutoBackup, today)) return null;
+    _autoBackupRunning = true;
+    try {
+      final bytes = await Backup.toJsonBytes(repo);
+      final where = await gateway.save(
+        'cuentas-claras-auto-${toYmd(today)}.json',
+        bytes,
+      );
+      _autoBackupError = null;
+      await repo.setSetting(SettingKeys.lastAutoBackup, toYmd(today));
+      await reload();
+      return where;
+    } catch (e) {
+      _autoBackupError = '$e';
+      notifyListeners();
+      return null;
+    } finally {
+      _autoBackupRunning = false;
+    }
   }
 
   // ----------------------------------------------------------------- deudas
@@ -510,6 +657,11 @@ class AppState extends ChangeNotifier {
   }
 }
 
+/// Respaldo automático: con algún movimiento, si nunca se hizo o hace 7 días
+/// o más.
+bool isAutoBackupDue(int txnCount, DateTime? last, DateTime today) =>
+    txnCount > 0 && (last == null || daysBetween(last, today) >= 7);
+
 /// Recordar respaldo con ≥ 15 movimientos si nunca se respaldó o hace 30
 /// días o más.
 bool isBackupReminderDue(int txnCount, DateTime? lastBackup, DateTime today) =>
@@ -525,6 +677,16 @@ String lastBackupText(DateTime? lastBackup, DateTime today) {
     <= 0 => 'Último respaldo: hoy',
     1 => 'Último respaldo: ayer',
     _ => 'Último respaldo: hace $days días',
+  };
+}
+
+/// "Último: hoy", "Último: hace 3 días" o "Aún no se guarda ninguno".
+String lastAutoBackupText(DateTime? last, DateTime today) {
+  if (last == null) return 'Aún no se guarda ninguno';
+  return switch (daysBetween(last, today)) {
+    <= 0 => 'Último: hoy',
+    1 => 'Último: ayer',
+    final days => 'Último: hace $days días',
   };
 }
 

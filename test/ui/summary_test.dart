@@ -187,12 +187,12 @@ void main() {
     final state = await pumpApp(tester, seed: seedMonth);
 
     // Deudas → pestaña Fijos, sección Deudas.
-    expect(
+    await tester.scrollUntilVisible(
       find.descendant(
         of: find.byType(SummaryScreen),
         matching: find.textContaining('Deudas: te faltan'),
       ),
-      findsOneWidget,
+      300,
     );
     await tapAndSettle(
       tester,

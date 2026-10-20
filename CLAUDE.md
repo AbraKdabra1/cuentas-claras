@@ -57,6 +57,9 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
    de los pagos fijos (Canva $150 al mes, $75 cada quincena) para no sentir el pago de golpe. La
    app dice cuánto necesita apartar cada quincena, deja palomear lo que ya apartó y muestra cuánto
    lleva para cada pago. Reglas en §5d.
+10. **Gasto diario, avisos y respaldo automático** (pedido el 20-oct-2026, fase 10): "Hoy puedes
+    gastar $X" según la quincena; avisos el día de quincena y un día antes de cada cobro; respaldo
+    automático semanal en Descargas. Reglas en §5e.
 
 Fuera de v1 (ideas para después, no las hagas sin que las pida): bloqueo con PIN/huella,
 recordatorio diario para registrar gastos, widget de pantalla de inicio, exportar .xlsx real,
@@ -80,7 +83,9 @@ crédito sí se siguen, como deudas).
 | Firma | Keystore propio y fijo (ver §9) | Si cambia la firma, actualizar exige desinstalar = **se pierden los datos** |
 | Tema | Material 3, semilla `#0F766E` (verde azulado), claro/oscuro según el sistema | — |
 
-Dependencias: `sqflite`, `path`, `fl_chart`, `file_picker`, `flutter_localizations`.
+Dependencias: `sqflite`, `path`, `fl_chart`, `file_picker`, `flutter_localizations`,
+`flutter_local_notifications` (avisos locales con alarmas de Android, sin GMS; pide
+desugaring en Gradle) y `timezone` (lo exige su API para programar).
 Dev: `flutter_test`, `flutter_lints`, `sqflite_common_ffi` (pruebas de BD en la PC),
 `flutter_launcher_icons`. Verifica en pub.dev las versiones actuales compatibles con el Flutter
 instalado antes de fijarlas, y no agregues otras sin justificarlo.
@@ -290,6 +295,35 @@ ALTER TABLE recurring ADD COLUMN debt_id INTEGER;   -- sus movimientos generados
 - En Inicio (mes actual, si hay partes): tarjeta "Quincena: apartaste $X de $Y" que abre la vista.
 - El respaldo JSON incluye `set_asides`.
 
+## 5e. Gasto diario, avisos y respaldo automático (fase 10)
+
+- **Hoy puedes gastar** (solo en la quincena actual y si entra algo en ella): por día =
+  (para variables − gastado fuera de los fijos *antes de hoy*) ÷ días que faltan de la quincena
+  contando hoy, redondeado hacia abajo a pesos. Hoy te quedan = por día − gastado hoy fuera de los
+  fijos. Si lo de variables ya se acabó: "Ya no queda para variables en esta quincena". Se ve en la
+  tarjeta de la quincena de Inicio y en Fijos > Quincena. Función pura `dailyAllowance`.
+- **Avisos** (notificaciones locales; alarmas *inexactas*, sin permiso de alarmas exactas):
+  - Día de quincena a las 9:00: "Llegó tu quincena" con cuánto apartar para fijos (y cuánto
+    queda para variables). Solo si la quincena tiene partes.
+  - Un día antes de cada cobro de gasto fijo (no semanales) a las 19:00: "Mañana se cobra Canva:
+    $150" con lo que llevas o lo que falta. Los del mismo día van en un solo aviso.
+  - Se programan los de los próximos 35 días (función pura `buildReminders`) al abrir la app y
+    después de cada cambio, solo si cambió algo; el texto se calcula al programar. Tocar un aviso
+    abre Fijos > Quincena en la quincena actual.
+  - Dos interruptores en Ajustes, encendidos por defecto. El permiso de notificaciones (Android
+    13+) se pide una sola vez al abrir. En Huawei hay que permitir el inicio automático de la app
+    para que lleguen (se explica en Ajustes).
+- **Respaldo automático:** al abrir o volver a la app, si hay movimientos y pasaron 7 días o más
+  desde el último automático, guarda `cuentas-claras-auto-yyyy-MM-dd.json` (mismo formato que el
+  manual) en **Descargas/Cuentas Claras** con MediaStore (canal propio en `MainActivity.kt`,
+  Android 10+, sin permisos) y conserva los 8 más recientes que creó la app. Sobrevive a
+  desinstalar la app. No apaga el aviso de respaldo de 30 días, porque sigue en el teléfono: ese
+  aviso pide copiarlo fuera. Interruptor en Ajustes (encendido) con "Último automático: hace N días".
+- Ajustes en `settings`: `reminders_quincena`, `reminders_payments`, `auto_backup` (`'0'`/`'1'`,
+  encendidos si faltan), `last_auto_backup`, `notif_permission_asked`. Las partes de Android
+  (avisos y archivos) van detrás de `ReminderScheduler` y `AutoBackupGateway` para probarlas con
+  dobles.
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar`, `IndexedStack`): **Inicio · Movimientos · Fijos · Análisis · Ajustes**.
@@ -388,6 +422,9 @@ varios años son pocos miles) y recarga después de cada cambio.
   19; parte por frecuencia; qué fijos entran; "llevas" de un mensual y de un anual con "para
   llegar"; palomear y despalomear; borrar el fijo borra sus marcas; migración v3→v4; el respaldo
   incluye las marcas.
+- Fase 10: monto diario (con y sin gasto hoy, pasado, sin ingresos); avisos de quincena y de
+  pagos (texto, hora, agrupados, sin semanales, interruptores, solo reprograma si cambió);
+  respaldo automático (cada 7 días, apagado, sin movimientos, fallo del canal).
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las 5
   pestañas y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa `tester.runAsync`.
@@ -447,6 +484,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 7 | Ícono, firma fija, APK release, instalación en el Huawei | Instalado; una actualización conserva los datos |
 | 8 | Apartados de ahorro (§5c): tipo de movimiento, fijos de apartado, Inicio, Fijos, Movimientos, categorías, CSV | Disponible para gastar y % de ahorro correctos con apartados y retiros; migración v2→v3 |
 | 9 | Vista por quincena (§5d): quincenas, parte de cada fijo, palomitas, avance por pago, tarjeta en Inicio | Partes y avance correctos; palomear sobrevive a respaldo y restauración; migración v3→v4 |
+| 10 | Gasto diario, avisos y respaldo automático (§5e) | Monto diario correcto; avisos con el texto y la hora correctos; respaldo semanal en Descargas; probado en el teléfono |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.

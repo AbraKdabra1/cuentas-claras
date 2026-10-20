@@ -33,6 +33,11 @@ String formatMoney(int cents, {bool withCents = true, bool signed = false}) {
   return text;
 }
 
+/// Sin `.00` cuando son pesos cerrados (`$75`, `$4,250`, `$109.50`): para
+/// textos secundarios que deben caber en una línea.
+String formatMoneyShort(int cents) =>
+    formatMoney(cents, withCents: cents % 100 != 0);
+
 /// Formato corto para ejes de gráficas: `$950`, `$12.5k`, `$1.2M`.
 String formatMoneyCompact(int cents) {
   final pesos = cents / 100;

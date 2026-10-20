@@ -2,7 +2,7 @@ name: cuentas_claras
 description: "Cuentas Claras: finanzas personales (ingresos, gastos fijos, variables y únicos)."
 publish_to: 'none'
 
-version: 1.0.2+3
+version: 1.0.3+4
 
 environment:
   sdk: ^3.13.5
@@ -16,6 +16,8 @@ dependencies:
   path: ^1.9.1
   fl_chart: ^1.2.0
   file_picker: ^13.1.0
+  flutter_local_notifications: ^22.3.2
+  timezone: ^0.11.2
 
 dev_dependencies:
   flutter_test:

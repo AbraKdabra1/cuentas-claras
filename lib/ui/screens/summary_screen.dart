@@ -13,6 +13,7 @@ import '../../state/txn_filter.dart';
 import '../backup_actions.dart';
 import '../sheets/txn_editor.dart';
 import '../theme.dart';
+import '../widgets/allowance.dart';
 import '../widgets/category_avatar.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
@@ -88,6 +89,9 @@ class SummaryScreen extends StatelessWidget {
     final isCurrentMonth = m.year == today.year && m.month == today.month;
     final quincena = state.currentQuincena;
     final quincenaPlan = isCurrentMonth ? state.planFor(quincena) : null;
+    final allowance = quincenaPlan == null
+        ? null
+        : state.allowanceFor(quincenaPlan);
 
     void showCategory(int id) {
       state.setFilter(TxnFilter(categoryId: id));
@@ -115,9 +119,11 @@ class SummaryScreen extends StatelessWidget {
                   futureMonth: isFuture,
                 ),
               ),
-              if (quincenaPlan != null && quincenaPlan.needed > 0)
+              if (quincenaPlan != null &&
+                  (quincenaPlan.needed > 0 || allowance != null))
                 _QuincenaCard(
                   plan: quincenaPlan,
+                  allowance: allowance,
                   title: quincena.title(today),
                   onTap: onShowQuincena,
                 ),
@@ -509,15 +515,18 @@ class _MainCard extends StatelessWidget {
   }
 }
 
-/// "Quincena: apartaste $X de $Y" para los fijos de la quincena actual.
+/// La quincena actual: "Hoy puedes gastar $X" y "Quincena: apartaste $X de
+/// $Y" para sus fijos.
 class _QuincenaCard extends StatelessWidget {
   const _QuincenaCard({
     required this.plan,
+    required this.allowance,
     required this.title,
     required this.onTap,
   });
 
   final QuincenaPlan plan;
+  final DailyAllowance? allowance;
 
   /// "Quincena del 15 oct".
   final String title;
@@ -525,45 +534,63 @@ class _QuincenaCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final scheme = Theme.of(context).colorScheme;
-    final pending = plan.pendingCount;
+    final allowance = this.allowance;
     return Card.outlined(
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        onTap: onTap,
-        leading: CircleAvatar(
-          backgroundColor: colors.fixed.withValues(alpha: 0.15),
-          foregroundColor: colors.fixed,
-          child: Icon(
-            pending == 0 ? Icons.task_alt_rounded : Icons.checklist_rounded,
-          ),
-        ),
-        title: Text.rich(
-          TextSpan(
-            text: 'Quincena: apartaste ',
-            children: [
-              TextSpan(
-                text: formatMoney(plan.setAside),
-                style: TextStyle(
-                  color: colors.saving,
-                  fontWeight: FontWeight.w600,
-                ),
+      child: Column(
+        children: [
+          if (allowance != null)
+            InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: AllowanceBlock(allowance: allowance),
               ),
-              TextSpan(text: ' de ${formatMoney(plan.needed)}'),
-            ],
-          ),
+            ),
+          if (allowance != null && plan.needed > 0) const Divider(height: 1),
+          if (plan.needed > 0) _setAsideTile(context),
+        ],
+      ),
+    );
+  }
+
+  Widget _setAsideTile(BuildContext context) {
+    final colors = context.appColors;
+    final scheme = Theme.of(context).colorScheme;
+    final pending = plan.pendingCount;
+    return ListTile(
+      onTap: onTap,
+      leading: CircleAvatar(
+        backgroundColor: colors.fixed.withValues(alpha: 0.15),
+        foregroundColor: colors.fixed,
+        child: Icon(
+          pending == 0 ? Icons.task_alt_rounded : Icons.checklist_rounded,
         ),
-        subtitle: Text(
-          pending == 0
-              ? '$title · ya está todo para tus fijos'
-              : '$title · ${pending == 1 ? 'falta 1 fijo' : 'faltan $pending fijos'}',
+      ),
+      title: Text.rich(
+        TextSpan(
+          text: 'Quincena: apartaste ',
+          children: [
+            TextSpan(
+              text: formatMoney(plan.setAside),
+              style: TextStyle(
+                color: colors.saving,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            TextSpan(text: ' de ${formatMoney(plan.needed)}'),
+          ],
         ),
-        trailing: Icon(
-          Icons.chevron_right_rounded,
-          color: scheme.onSurfaceVariant,
-        ),
+      ),
+      subtitle: Text(
+        pending == 0
+            ? '$title · ya está todo para tus fijos'
+            : '$title · ${pending == 1 ? 'falta 1 fijo' : 'faltan $pending fijos'}',
+      ),
+      trailing: Icon(
+        Icons.chevron_right_rounded,
+        color: scheme.onSurfaceVariant,
       ),
     );
   }

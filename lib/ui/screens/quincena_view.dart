@@ -9,13 +9,10 @@ import '../../data/models.dart';
 import '../../state/quincena_plan.dart';
 import '../sheets/recurring_editor.dart';
 import '../theme.dart';
+import '../widgets/allowance.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
 import '../widgets/form_fields.dart';
-
-/// Pesos sin centavos cuando son exactos (`$75`, `$4,250`, `$109.50`), para
-/// que las líneas de avance quepan.
-String _money(int cents) => formatMoney(cents, withCents: cents % 100 != 0);
 
 /// Fijos > Quincena: cuánto apartar de la quincena para los fijos, palomitas
 /// de lo ya apartado y lo que llevas para cada pago (CLAUDE.md §5d).
@@ -59,7 +56,11 @@ class QuincenaView extends StatelessWidget {
                   // Espacio para que el botón + no tape el último.
                   padding: const EdgeInsets.only(bottom: 96),
                   children: [
-                    _PlanSummary(plan: plan, isCurrent: isCurrent),
+                    _PlanSummary(
+                      plan: plan,
+                      isCurrent: isCurrent,
+                      allowance: isCurrent ? state.allowanceFor(plan) : null,
+                    ),
                     if (expenses.isNotEmpty) ...[
                       const _Header('Gastos fijos'),
                       for (final i in expenses) _ItemTile(item: i, quincena: q),
@@ -134,10 +135,15 @@ class _QuincenaSwitcher extends StatelessWidget {
 }
 
 class _PlanSummary extends StatelessWidget {
-  const _PlanSummary({required this.plan, required this.isCurrent});
+  const _PlanSummary({
+    required this.plan,
+    required this.isCurrent,
+    required this.allowance,
+  });
 
   final QuincenaPlan plan;
   final bool isCurrent;
+  final DailyAllowance? allowance;
 
   @override
   Widget build(BuildContext context) {
@@ -228,6 +234,10 @@ class _PlanSummary extends StatelessWidget {
                     : scheme.onSurfaceVariant,
               ),
             ),
+            if (allowance case final a?) ...[
+              const Divider(height: 24),
+              AllowanceBlock(allowance: a),
+            ],
           ],
         ),
       ),
@@ -389,7 +399,7 @@ class _ItemTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
-                        '${_money(r.amountCents)} · '
+                        '${formatMoneyShort(r.amountCents)} · '
                         '${describeFrequency(r.frequency, r.day, r.startDate, short: true)}',
                         style: muted,
                         maxLines: 1,
@@ -430,15 +440,15 @@ class _ItemTile extends StatelessWidget {
     return [
       Text(
         complete
-            ? 'Ya juntaste ${_money(p.saved)} para el $when'
-            : 'Llevas ${_money(p.saved)} de ${_money(p.target)} para el $when',
+            ? 'Ya juntaste ${formatMoneyShort(p.saved)} para el $when'
+            : 'Llevas ${formatMoneyShort(p.saved)} de ${formatMoneyShort(p.target)} para el $when',
         style: complete ? muted?.copyWith(color: colors.saving) : muted,
       ),
       if (catchUp != null)
         Text(
           p.quincenasLeft == 1
-              ? 'Para llegar: ${_money(catchUp)} en esta quincena'
-              : 'Para llegar: ${_money(catchUp)} por quincena',
+              ? 'Para llegar: ${formatMoneyShort(catchUp)} en esta quincena'
+              : 'Para llegar: ${formatMoneyShort(catchUp)} por quincena',
           style: muted?.copyWith(color: colors.variable),
         ),
     ];

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../app.dart';
 import '../../core/app_info.dart';
+import '../../data/auto_backup_gateway.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../backup_actions.dart';
@@ -21,6 +22,25 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   /// Valor del deslizador mientras se arrastra; se guarda al soltar.
   double? _goal;
+
+  /// Enciende o apaga un aviso; al encenderlo pide el permiso si falta.
+  Future<void> _setReminder(
+    Future<void> Function(bool on) save,
+    bool on,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final state = AppScope.read(context);
+    await save(on);
+    if (!on || await state.requestNotificationPermission()) return;
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Activa las notificaciones de Cuentas Claras en los ajustes del '
+          'teléfono.',
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -94,6 +114,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   },
                 ),
               ),
+              header('Avisos'),
+              SwitchListTile(
+                secondary: const Icon(Icons.notifications_active_outlined),
+                title: const Text('Día de quincena'),
+                subtitle: const Text(
+                  'A las 9:00: cuánto apartar para tus fijos.',
+                ),
+                value: state.remindQuincena,
+                onChanged: (v) => _setReminder(state.setRemindQuincena, v),
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.event_note_outlined),
+                title: const Text('Un día antes de cada pago'),
+                subtitle: const Text(
+                  'A las 19:00: qué se cobra mañana y cuánto llevas.',
+                ),
+                value: state.remindPayments,
+                onChanged: (v) => _setReminder(state.setRemindPayments, v),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  'Si no te llegan en un Huawei: Ajustes del teléfono, '
+                  'Batería, Inicio de aplicaciones, Cuentas Claras. Apaga '
+                  '"Gestionar automáticamente" y deja encendidas las tres '
+                  'opciones.',
+                  style: muted,
+                ),
+              ),
               header('Respaldo'),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -127,6 +176,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 title: const Text('Restaurar respaldo'),
                 subtitle: const Text('Reemplaza todo con un respaldo .json.'),
                 onTap: () => unawaited(restoreBackup(context)),
+              ),
+              SwitchListTile(
+                secondary: const Icon(Icons.update_rounded),
+                title: const Text('Respaldo automático semanal'),
+                subtitle: Text(
+                  state.autoBackupError != null
+                      ? 'No se pudo guardar: ${state.autoBackupError}'
+                      : state.autoBackupEnabled
+                      ? 'En $kAutoBackupFolder (se queda en el teléfono). '
+                            '${lastAutoBackupText(state.lastAutoBackup, state.today)}.'
+                      : 'Apagado.',
+                  style: state.autoBackupError != null
+                      ? TextStyle(color: theme.colorScheme.error)
+                      : null,
+                ),
+                isThreeLine: true,
+                value: state.autoBackupEnabled,
+                onChanged: (v) => unawaited(state.setAutoBackup(v)),
               ),
               header('Exportar a Excel'),
               ListTile(

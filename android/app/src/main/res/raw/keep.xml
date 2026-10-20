@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- El release reduce recursos sin usar; el ícono de los avisos solo se usa
+     por nombre desde Dart, así que hay que conservarlo explícitamente. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_notification" />

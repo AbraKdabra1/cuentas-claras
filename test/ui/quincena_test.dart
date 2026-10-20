@@ -11,6 +11,16 @@ import '../support/test_state.dart';
 
 Finder inQuincena(String text) => textIn(QuincenaView, text);
 
+/// La lista vertical de la vista (las pestañas también se desplazan).
+Finder get quincenaList => find
+    .descendant(
+      of: find.byType(QuincenaView),
+      matching: find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axis == Axis.vertical,
+      ),
+    )
+    .first;
+
 /// Sin `ensureVisible`: el encabezado está dentro de las pestañas
 /// deslizables y `ensureVisible` las movería de lado.
 Future<void> tapDirect(WidgetTester tester, Finder finder) async {
@@ -78,14 +88,20 @@ void main() {
     expect(inQuincena(r'$4,325.00'), findsOneWidget);
     expect(inQuincena(r'$4,250.00'), findsOneWidget); // la mitad de la renta
     expect(inQuincena(r'Llevas $0 de $150 para el 3 nov'), findsOneWidget);
-    expect(
+    await tester.scrollUntilVisible(
       inQuincena(
         r'Tus quincenas empiezan los días 15 y último, como tu fijo '
         '«Sueldo». Palomear solo lleva la cuenta de lo que separaste: no '
         'registra movimientos ni cambia tu disponible. Mantén presionado un '
         'fijo para anotar otro monto.',
       ),
-      findsOneWidget,
+      300,
+      scrollable: quincenaList,
+    );
+    await tester.scrollUntilVisible(
+      inQuincena('Para tus fijos esta quincena'),
+      -300,
+      scrollable: quincenaList,
     );
     expect(find.byTooltip('Nuevo fijo'), findsOneWidget);
 
