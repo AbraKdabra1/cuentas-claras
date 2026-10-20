@@ -1,11 +1,13 @@
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
 import '../core/dates.dart';
+import '../core/quincena.dart';
 import '../core/recurrence.dart';
 import '../data/backup.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import 'debts.dart';
+import 'quincena_plan.dart';
 import 'stats.dart';
 import 'txn_filter.dart';
 
@@ -30,9 +32,13 @@ class AppState extends ChangeNotifier {
   List<Txn> _txns = const [];
   List<Debt> _debts = const [];
   List<DebtMove> _debtMoves = const [];
+  List<SetAside> _setAsides = const [];
   Map<String, String> _settings = const {};
   late DateTime _month;
   TxnFilter _filter = const TxnFilter();
+
+  /// Quincena que se ve en Fijos > Quincena (su clave); `null` = la actual.
+  String? _quincenaKey;
 
   DateTime get today => dateOnly(clock());
 
@@ -82,12 +88,13 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> reload() async {
-    final (cats, recs, txns, debts, moves, settings) = await (
+    final (cats, recs, txns, debts, moves, setAsides, settings) = await (
       repo.getCategories(),
       repo.getRecurring(),
       repo.getAllTxns(),
       repo.getDebts(),
       repo.getDebtMoves(),
+      repo.getSetAsides(),
       repo.getAllSettings(),
     ).wait;
     _categories = cats;
@@ -96,6 +103,7 @@ class AppState extends ChangeNotifier {
     _txns = txns;
     _debts = debts;
     _debtMoves = moves;
+    _setAsides = setAsides;
     _settings = settings;
     notifyListeners();
   }
@@ -257,6 +265,73 @@ class AppState extends ChangeNotifier {
       debtId: t.debtId,
     ),
   );
+
+  // --------------------------------------------------------- quincena (§5d)
+
+  List<SetAside> get setAsides => _setAsides;
+
+  /// Día de pago de las quincenas y el fijo de donde sale (si hay).
+  ({int payDay, Recurring? source}) get payDayInfo =>
+      quincenaPayDay(_recurring);
+
+  Quincena get currentQuincena => Quincena.of(today, payDay: payDayInfo.payDay);
+
+  /// La quincena que se ve en Fijos > Quincena.
+  Quincena get quincena {
+    final key = _quincenaKey;
+    final q = key == null
+        ? null
+        : Quincena.fromKey(key, payDay: payDayInfo.payDay);
+    return q ?? currentQuincena;
+  }
+
+  void setQuincena(Quincena q) {
+    final key = q == currentQuincena ? null : q.key;
+    if (key == _quincenaKey) return;
+    _quincenaKey = key;
+    notifyListeners();
+  }
+
+  void shiftQuincena(int delta) {
+    var q = quincena;
+    for (var i = 0; i < delta.abs(); i++) {
+      q = delta > 0 ? q.next : q.previous;
+    }
+    setQuincena(q);
+  }
+
+  QuincenaPlan planFor(Quincena q) => quincenaPlan(
+    q,
+    recurring: _recurring,
+    txns: _txns,
+    setAsides: _setAsides,
+    today: today,
+  );
+
+  /// Palomea (o despalomea) la parte de un fijo en una quincena; `cents`
+  /// anota otro monto en lugar de la parte normal (p. ej. para ponerse al
+  /// corriente). Solo es un registro: no crea movimientos.
+  Future<void> setSetAside(
+    QuincenaItem item,
+    Quincena q,
+    bool done, {
+    int? cents,
+  }) async {
+    final id = item.recurring.id!;
+    if (done) {
+      await repo.markSetAside(
+        SetAside(
+          recurringId: id,
+          quincena: q.key,
+          amountCents: cents ?? item.share,
+          createdAt: clock(),
+        ),
+      );
+    } else {
+      await repo.unmarkSetAside(id, q.key);
+    }
+    await reload();
+  }
 
   // ----------------------------------------------------------------- deudas
 

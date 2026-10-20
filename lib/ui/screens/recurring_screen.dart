@@ -11,13 +11,18 @@ import '../theme.dart';
 import '../widgets/category_avatar.dart';
 import '../widgets/common.dart';
 import 'debts_view.dart';
+import 'quincena_view.dart';
 
-/// Pestaña Fijos, con dos secciones: Fijos y Deudas. Avisa qué sección se ve
-/// para que el botón + cree lo que corresponde.
+/// Pestaña Fijos, con tres secciones: Fijos, Quincena y Deudas. Avisa qué
+/// sección se ve para que el botón + cree lo que corresponde.
 class RecurringScreen extends StatefulWidget {
   const RecurringScreen({super.key, this.onSectionChanged});
 
-  /// 0 = Fijos, 1 = Deudas.
+  static const fixedSection = 0;
+  static const quincenaSection = 1;
+  static const debtsSection = 2;
+
+  /// Una de [fixedSection], [quincenaSection] o [debtsSection].
   final ValueChanged<int>? onSectionChanged;
 
   @override
@@ -26,10 +31,10 @@ class RecurringScreen extends StatefulWidget {
 
 class RecurringScreenState extends State<RecurringScreen>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 2, vsync: this);
+  late final TabController _tabs = TabController(length: 3, vsync: this);
   int _last = 0;
 
-  /// Muestra la sección indicada (0 = Fijos, 1 = Deudas), p. ej. desde Inicio.
+  /// Muestra la sección indicada (p. ej. desde Inicio).
   void showSection(int section) => _tabs.index = section;
 
   @override
@@ -60,13 +65,14 @@ class RecurringScreenState extends State<RecurringScreen>
           controller: _tabs,
           tabs: const [
             Tab(text: 'Fijos'),
+            Tab(text: 'Quincena'),
             Tab(text: 'Deudas'),
           ],
         ),
         Expanded(
           child: TabBarView(
             controller: _tabs,
-            children: const [_FixedList(), DebtsView()],
+            children: const [_FixedList(), QuincenaView(), DebtsView()],
           ),
         ),
       ],

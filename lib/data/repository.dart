@@ -128,9 +128,10 @@ class Repository {
   }
 
   /// Borra un fijo. Sus movimientos se conservan (con `recurring_id = NULL`)
-  /// salvo que `deleteTxns` sea `true`.
+  /// salvo que `deleteTxns` sea `true`. Sus palomitas de quincena se borran.
   Future<void> deleteRecurring(int id, {bool deleteTxns = false}) {
     return db.transaction((tx) async {
+      await tx.delete('set_asides', where: 'recurring_id = ?', whereArgs: [id]);
       if (deleteTxns) {
         await tx.delete('txns', where: 'recurring_id = ?', whereArgs: [id]);
       } else {
@@ -255,6 +256,26 @@ class Repository {
   Future<void> deleteDebtMove(int id) =>
       db.delete('debt_moves', where: 'id = ?', whereArgs: [id]);
 
+  // ------------------------------------------------------- quincena (§5d)
+
+  Future<List<SetAside>> getSetAsides() async {
+    final rows = await db.query('set_asides', orderBy: 'quincena, id');
+    return rows.map(SetAside.fromMap).toList();
+  }
+
+  /// Palomea un fijo en una quincena (si ya estaba, reemplaza el monto).
+  Future<void> markSetAside(SetAside s) => db.insert(
+    'set_asides',
+    s.toMap()..remove('id'),
+    conflictAlgorithm: ConflictAlgorithm.replace,
+  );
+
+  Future<void> unmarkSetAside(int recurringId, String quincena) => db.delete(
+    'set_asides',
+    where: 'recurring_id = ? AND quincena = ?',
+    whereArgs: [recurringId, quincena],
+  );
+
   // ------------------------------------------------------------------ ajustes
 
   Future<String?> getSetting(String key) async {
@@ -284,6 +305,7 @@ class Repository {
     'settings',
     'debts',
     'debt_moves',
+    'set_asides',
   ];
   static const backupFormat = 'cuentas_claras_backup';
   static const backupFormatVersion = 1;
@@ -328,6 +350,8 @@ class Repository {
       // Los respaldos de la v1 no traen deudas: quedan vacías.
       data['debts']!.forEach(Debt.fromMap);
       data['debt_moves']!.forEach(DebtMove.fromMap);
+      // Los de antes de la v4 no traen palomitas de quincena: quedan vacías.
+      data['set_asides']!.forEach(SetAside.fromMap);
     } catch (e) {
       throw BackupException('El respaldo está dañado o incompleto.');
     }

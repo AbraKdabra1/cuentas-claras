@@ -24,8 +24,8 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
 
-  /// Sección visible dentro de la pestaña Fijos: 0 = Fijos, 1 = Deudas.
-  int _fijosSection = 0;
+  /// Sección visible dentro de la pestaña Fijos (ver [RecurringScreen]).
+  int _fijosSection = RecurringScreen.fixedSection;
   final _recurringKey = GlobalKey<RecurringScreenState>();
 
   /// Cambia de pestaña (desde los atajos de Inicio).
@@ -90,8 +90,15 @@ class _HomeShellState extends State<HomeShell> {
         children: [
           SummaryScreen(
             onShowMovements: () => _goTo(1),
-            onShowFixed: () => _goTo(2, fijosSection: 0),
-            onShowDebts: () => _goTo(2, fijosSection: 1),
+            onShowFixed: () =>
+                _goTo(2, fijosSection: RecurringScreen.fixedSection),
+            onShowQuincena: () {
+              final state = AppScope.read(context);
+              state.setQuincena(state.currentQuincena);
+              _goTo(2, fijosSection: RecurringScreen.quincenaSection);
+            },
+            onShowDebts: () =>
+                _goTo(2, fijosSection: RecurringScreen.debtsSection),
           ),
           const MovementsScreen(),
           RecurringScreen(
@@ -108,11 +115,12 @@ class _HomeShellState extends State<HomeShell> {
           onPressed: () => showTxnEditor(context),
           child: const Icon(Icons.add_rounded),
         ),
-        2 when _fijosSection == 1 => FloatingActionButton(
-          tooltip: 'Nueva deuda',
-          onPressed: () => showDebtEditor(context),
-          child: const Icon(Icons.add_rounded),
-        ),
+        2 when _fijosSection == RecurringScreen.debtsSection =>
+          FloatingActionButton(
+            tooltip: 'Nueva deuda',
+            onPressed: () => showDebtEditor(context),
+            child: const Icon(Icons.add_rounded),
+          ),
         2 => FloatingActionButton(
           tooltip: 'Nuevo fijo',
           onPressed: () => showRecurringEditor(context),

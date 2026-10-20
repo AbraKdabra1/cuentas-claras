@@ -153,8 +153,15 @@ void main() {
       findsOneWidget,
     );
 
+    // Quincena del 15 oct: la mitad de la renta y de Netflix.
+    expect(
+      inSummary(r'Quincena: apartaste $0.00 de $4,359.50'),
+      findsOneWidget,
+    );
+    expect(inSummary('Quincena del 15 oct · faltan 2 fijos'), findsOneWidget);
+
     // Gasto por tipo: la barra apilada se dibuja (cada parte con alto).
-    expect(inSummary('76 %'), findsOneWidget); // fijo
+    await tester.scrollUntilVisible(inSummary('76 %'), 300); // fijo
     final parts = find.descendant(
       of: find.byType(StackedBar),
       matching: find.byType(ColoredBox),

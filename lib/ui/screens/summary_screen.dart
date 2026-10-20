@@ -7,6 +7,7 @@ import '../../core/money.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../../state/debts.dart';
+import '../../state/quincena_plan.dart';
 import '../../state/stats.dart';
 import '../../state/txn_filter.dart';
 import '../backup_actions.dart';
@@ -49,11 +50,15 @@ class SummaryScreen extends StatelessWidget {
     super.key,
     required this.onShowMovements,
     required this.onShowFixed,
+    required this.onShowQuincena,
     required this.onShowDebts,
   });
 
   final VoidCallback onShowMovements;
   final VoidCallback onShowFixed;
+
+  /// Abre Fijos > Quincena en la quincena actual.
+  final VoidCallback onShowQuincena;
   final VoidCallback onShowDebts;
 
   @override
@@ -80,6 +85,9 @@ class SummaryScreen extends StatelessWidget {
     );
     final recent = txnsInMonth(state.txns, m.year, m.month).take(5).toList();
     final isNewUser = state.txns.isEmpty && state.recurring.isEmpty;
+    final isCurrentMonth = m.year == today.year && m.month == today.month;
+    final quincena = state.currentQuincena;
+    final quincenaPlan = isCurrentMonth ? state.planFor(quincena) : null;
 
     void showCategory(int id) {
       state.setFilter(TxnFilter(categoryId: id));
@@ -107,6 +115,12 @@ class SummaryScreen extends StatelessWidget {
                   futureMonth: isFuture,
                 ),
               ),
+              if (quincenaPlan != null && quincenaPlan.needed > 0)
+                _QuincenaCard(
+                  plan: quincenaPlan,
+                  title: quincena.title(today),
+                  onTap: onShowQuincena,
+                ),
               if (state.txns.any((t) => t.kind.isSavings))
                 _SavingsCard(
                   balance: state.savedBalance,
@@ -489,6 +503,66 @@ class _MainCard extends StatelessWidget {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "Quincena: apartaste $X de $Y" para los fijos de la quincena actual.
+class _QuincenaCard extends StatelessWidget {
+  const _QuincenaCard({
+    required this.plan,
+    required this.title,
+    required this.onTap,
+  });
+
+  final QuincenaPlan plan;
+
+  /// "Quincena del 15 oct".
+  final String title;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.appColors;
+    final scheme = Theme.of(context).colorScheme;
+    final pending = plan.pendingCount;
+    return Card.outlined(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        onTap: onTap,
+        leading: CircleAvatar(
+          backgroundColor: colors.fixed.withValues(alpha: 0.15),
+          foregroundColor: colors.fixed,
+          child: Icon(
+            pending == 0 ? Icons.task_alt_rounded : Icons.checklist_rounded,
+          ),
+        ),
+        title: Text.rich(
+          TextSpan(
+            text: 'Quincena: apartaste ',
+            children: [
+              TextSpan(
+                text: formatMoney(plan.setAside),
+                style: TextStyle(
+                  color: colors.saving,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              TextSpan(text: ' de ${formatMoney(plan.needed)}'),
+            ],
+          ),
+        ),
+        subtitle: Text(
+          pending == 0
+              ? '$title · ya está todo para tus fijos'
+              : '$title · ${pending == 1 ? 'falta 1 fijo' : 'faltan $pending fijos'}',
+        ),
+        trailing: Icon(
+          Icons.chevron_right_rounded,
+          color: scheme.onSurfaceVariant,
         ),
       ),
     );

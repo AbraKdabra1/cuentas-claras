@@ -53,6 +53,10 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
 8. **Apartados de ahorro** (pedido el 19-oct-2026 al probar la app, fase 8): el ahorro voluntario
    que aparta cada quincena se registra como un fijo y baja lo disponible para gastar **sin contar
    como gasto**; también se puede retirar de lo apartado. Reglas en §5c.
+9. **Vista por quincena** (pedido el 19-oct-2026, fase 9): Abraham aparta de cada quincena su parte
+   de los pagos fijos (Canva $150 al mes, $75 cada quincena) para no sentir el pago de golpe. La
+   app dice cuánto necesita apartar cada quincena, deja palomear lo que ya apartó y muestra cuánto
+   lleva para cada pago. Reglas en §5d.
 
 Fuera de v1 (ideas para después, no las hagas sin que las pida): bloqueo con PIN/huella,
 recordatorio diario para registrar gastos, widget de pantalla de inicio, exportar .xlsx real,
@@ -245,6 +249,47 @@ ALTER TABLE recurring ADD COLUMN debt_id INTEGER;   -- sus movimientos generados
   Inicio también resta los apartados fijos pendientes.
 - CSV: tipo "Apartado"/"Retiro de ahorro", sin "Monto con signo" (no alteran ingresos − gastos).
 
+## 5d. Vista por quincena (fase 9; Abraham eligió "Quincena con palomitas")
+
+- **Quincenas:** empiezan el día de pago y terminan el día antes del siguiente. Los días de pago
+  son los del ingreso fijo quincenal activo de mayor monto (sus dos días, como en
+  `biweeklyDaysInMonth`); si no hay, 15 y último. Con 15 y último: 15–30 oct y 31 oct–14 nov
+  (en febrero, 15–27 y 28 feb–14 mar). Funciones puras en `lib/core/quincena.dart`.
+- Cada quincena se identifica como `yyyy-MM-1` o `yyyy-MM-2` (1.ª o 2.ª del mes en que empieza),
+  para que cambiar el día de pago no pierda lo palomeado.
+- **Parte por quincena** de cada gasto fijo y apartado fijo activo, redondeada hacia arriba al
+  centavo: semanal ×13/6, quincenal ×1, mensual ÷2, bimestral ÷4, trimestral ÷6, semestral ÷12,
+  anual ÷24. Los ingresos fijos no tienen parte. Un fijo entra en la quincena si su próximo pago
+  (desde el inicio de la quincena) cae dentro de un ciclo: 7 días después del fin de la quincena
+  (semanal), 16 (quincenal) o *n* meses después del inicio (mensual o mayor). Así uno que empieza
+  en diciembre aparece en las dos quincenas antes de su primer pago, no antes.
+- **Palomear** guarda la parte de ese momento en `set_asides` (esquema **v4**). Es solo un
+  registro: **no** crea movimientos ni cambia Disponible, gastos ni % de ahorro. Despalomear lo
+  borra. **Mantener presionado** un fijo pide el monto que de verdad apartó (sugiere el de "para
+  llegar" si lo hay), para poder ponerse al corriente. Borrar un fijo borra sus marcas; pausado no
+  se muestra pero se conservan.
+  ```sql
+  CREATE TABLE set_asides(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recurring_id INTEGER NOT NULL,
+    quincena TEXT NOT NULL,          -- 'yyyy-MM-1' | 'yyyy-MM-2'
+    amount_cents INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(recurring_id, quincena)
+  );
+  ```
+- **Lo que llevas para el pago** (solo mensual o mayor): el pago es el primero desde el inicio de
+  la quincena vista; "llevas" suma las marcas del fijo en quincenas que empiezan después del pago
+  anterior y a más tardar el día del pago. Si con la parte normal no alcanza, sugiere "para llegar:
+  $X por quincena" (lo que falta ÷ quincenas que quedan hasta el pago; la vista cuenta si no está
+  palomeada).
+- **Resumen:** para fijos = Σ partes; apartado = Σ marcas; entra = ingresos registrados en la
+  quincena + ingresos fijos por registrar en ella; para variables = entra − para fijos; gastado
+  fuera de los fijos = gastos de la quincena que no generó un fijo; te quedan = para variables −
+  gastado fuera de los fijos.
+- En Inicio (mes actual, si hay partes): tarjeta "Quincena: apartaste $X de $Y" que abre la vista.
+- El respaldo JSON incluye `set_asides`.
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar`, `IndexedStack`): **Inicio · Movimientos · Fijos · Análisis · Ajustes**.
@@ -276,8 +321,12 @@ variables). Lista de ingresos fijos y gastos fijos con frecuencia ("Quincenal ·
 "Anual · 5 de marzo"), próximo pago y monto; pausados atenuados. Editor con nombre, tipo, monto,
 categoría, frecuencia, primer pago, fecha de fin opcional, pausar y eliminar.
 
-**Deudas (fase 3b):** sección dentro de la pestaña Fijos (pestañas internas Fijos | Deudas; la
-barra inferior se queda en 5). Arriba el total adeudado; por deuda: nombre, tipo, restante por
+**Quincena (fase 9):** pestaña interna de Fijos (Fijos | Quincena | Deudas). ‹ Quincena del 15 oct ›,
+resumen (para fijos, apartado, entra, para variables, gastado fuera de los fijos) y lista de gastos
+y apartados fijos con su parte, palomita y lo que lleva para su pago. Reglas en §5d.
+
+**Deudas (fase 3b):** sección dentro de la pestaña Fijos (pestañas internas Fijos | Quincena |
+Deudas; la barra inferior se queda en 5). Arriba el total adeudado; por deuda: nombre, tipo, restante por
 cubrir, barra de avance, y según el tipo "faltan N pagos · termina en mayo 2027" o "usado 45 % del
 límite". Detalle con su historial y acciones (abonar, pagar tarjeta, actualizar saldo, liquidar).
 En la captura, un gasto se puede ligar a una deuda ("Abono a…" / "Con tarjeta…"). En Inicio, una
@@ -335,6 +384,10 @@ varios años son pocos miles) y recarga después de cada cambio.
 - Apartados: no cambian ingresos, gastos ni % de ahorro; bajan lo disponible; el retiro lo sube;
   saldo apartado; fijo quincenal de apartado se genera solo; filtro "Ahorro" incluye retiros;
   migración v2→v3 y respaldo viejo dejan una categoría de ahorro.
+- Quincena: límites con 15 y último (también febrero y diciembre→enero) y con sueldo en días 4 y
+  19; parte por frecuencia; qué fijos entran; "llevas" de un mensual y de un anual con "para
+  llegar"; palomear y despalomear; borrar el fijo borra sus marcas; migración v3→v4; el respaldo
+  incluye las marcas.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las 5
   pestañas y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa `tester.runAsync`.
@@ -390,6 +443,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 6 | Ajustes, categorías, respaldo/restauración, CSV, recordatorio de respaldo | Respaldo → borrar datos → restaurar deja todo igual |
 | 7 | Ícono, firma fija, APK release, instalación en el Huawei | Instalado; una actualización conserva los datos |
 | 8 | Apartados de ahorro (§5c): tipo de movimiento, fijos de apartado, Inicio, Fijos, Movimientos, categorías, CSV | Disponible para gastar y % de ahorro correctos con apartados y retiros; migración v2→v3 |
+| 9 | Vista por quincena (§5d): quincenas, parte de cada fijo, palomitas, avance por pago, tarjeta en Inicio | Partes y avance correctos; palomear sobrevive a respaldo y restauración; migración v3→v4 |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.

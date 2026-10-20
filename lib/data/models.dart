@@ -509,3 +509,41 @@ class DebtMove {
     createdAt: DateTime.parse(m['created_at'] as String),
   );
 }
+
+/// Palomita de la vista Quincena: "ya aparté mi parte de este fijo en esta
+/// quincena" (CLAUDE.md §5d). Solo es un registro: no es un movimiento.
+class SetAside {
+  const SetAside({
+    this.id,
+    required this.recurringId,
+    required this.quincena,
+    required this.amountCents,
+    required this.createdAt,
+  });
+
+  final int? id;
+  final int recurringId;
+
+  /// Clave de la quincena: `yyyy-MM-1` o `yyyy-MM-2`.
+  final String quincena;
+
+  /// La parte que tocaba al palomear.
+  final int amountCents;
+  final DateTime createdAt;
+
+  Map<String, Object?> toMap() => {
+    if (id != null) 'id': id,
+    'recurring_id': recurringId,
+    'quincena': quincena,
+    'amount_cents': amountCents,
+    'created_at': createdAt.toIso8601String(),
+  };
+
+  factory SetAside.fromMap(Map<String, Object?> m) => SetAside(
+    id: _intOrNull(m['id']),
+    recurringId: _int(m['recurring_id']),
+    quincena: m['quincena'] as String,
+    amountCents: _int(m['amount_cents']),
+    createdAt: DateTime.parse(m['created_at'] as String),
+  );
+}

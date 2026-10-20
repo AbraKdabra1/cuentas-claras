@@ -34,7 +34,7 @@ void main() {
   });
   tearDown(() => dir.delete(recursive: true));
 
-  test('migrar v1 → v3 conserva los datos', () async {
+  test('migrar v1 → v4 conserva los datos', () async {
     // BD como la dejaría la versión 1 de la app.
     final v1 = await openAppDatabase(
       factory: databaseFactoryFfi,
@@ -92,6 +92,30 @@ void main() {
       ),
     );
     expect((await repo.getDebts()).single.id, id);
+    expect(await repo.getSetAsides(), isEmpty);
+    await repo.markSetAside(
+      SetAside(
+        recurringId: r.id!,
+        quincena: '2026-10-1',
+        amountCents: 425000,
+        createdAt: DateTime(2026, 10, 19),
+      ),
+    );
+    expect((await repo.getSetAsides()).single.amountCents, 425000);
+    await repo.close();
+  });
+
+  test('migrar v3 → v4 solo agrega las palomitas', () async {
+    final v3 = await openAppDatabase(
+      factory: databaseFactoryFfi,
+      path: path,
+      version: 3,
+    );
+    final catCount = (await v3.query('categories')).length;
+    await v3.close();
+    final repo = await Repository.open(factory: databaseFactoryFfi, path: path);
+    expect(await repo.getCategories(), hasLength(catCount));
+    expect(await repo.getSetAsides(), isEmpty);
     await repo.close();
   });
 
