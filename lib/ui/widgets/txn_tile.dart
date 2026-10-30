@@ -13,11 +13,13 @@ class TxnTile extends StatelessWidget {
     super.key,
     required this.txn,
     this.onTap,
+    this.onLongPress,
     this.showDate = false,
   });
 
   final Txn txn;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 
   /// Antepone "Hoy", "Ayer" o "Sáb 17 oct" (en listas sin encabezados por día).
   final bool showDate;
@@ -36,6 +38,7 @@ class TxnTile extends StatelessWidget {
 
     return ListTile(
       onTap: onTap,
+      onLongPress: onLongPress,
       leading: CategoryAvatar(category: cat),
       title: Text(
         hasNote ? note : catName,

@@ -1,5 +1,6 @@
 import 'package:cuentas_claras/core/recurrence.dart';
 import 'package:cuentas_claras/data/models.dart';
+import 'package:cuentas_claras/state/app_state.dart';
 import 'package:cuentas_claras/ui/screens/recurring_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,7 +18,7 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester);
-    await openMore(tester, 'Fijos');
+    await openTab(tester, 'Fijos');
     expect(inFijos('Aún no tienes fijos'), findsOneWidget);
 
     await tapAndSettle(tester, find.byType(FloatingActionButton));
@@ -33,7 +34,7 @@ void main() {
     tester,
   ) async {
     final state = await pumpApp(tester);
-    await openMore(tester, 'Fijos');
+    await openTab(tester, 'Fijos');
     await tapAndSettle(tester, find.byType(FloatingActionButton));
 
     // Validación.
@@ -74,8 +75,13 @@ void main() {
     expect(state.txns.single.amountCents, 1250000);
     expect(state.txns.single.recurringId, r.id);
 
-    // Lista: totales mensuales y próximo pago.
-    expect(inFijos('Ingresos fijos'), findsNWidgets(2)); // total y grupo
+    // Lista en su banda y, en la banda plegada del mes, los totales.
+    expect(inFijos('Ingresos fijos'), findsOneWidget); // la banda
+    expect(inFijos('Para variables'), findsNothing, reason: 'plegada');
+    await scrollDown(tester, inFijos('Cada mes (equivalente)'), 300);
+    await expandSection(tester, 'Cada mes (equivalente)');
+    expect(state.isCollapsed(Sections.fixedMonthly), isFalse);
+    expect(inFijos('Ingresos fijos'), findsNWidgets(2)); // total y banda
     expect(inFijos(r'$25,000.00'), findsNWidgets(2)); // ingresos y restante
     expect(
       find.descendant(
@@ -120,6 +126,47 @@ void main() {
     expect(inFijos('Aún no tienes fijos'), findsOneWidget);
   });
 
+  testWidgets('la quincena muestra la parte de cada fijo y se palomea', (
+    tester,
+  ) async {
+    final state = await pumpApp(
+      tester,
+      seed: (s) async {
+        for (final (name, cat, cents, day) in [
+          ('Renta', 'Vivienda', 850000, 1),
+          ('Canva', 'Suscripciones', 15000, 3),
+        ]) {
+          await s.saveRecurring(
+            Recurring(
+              name: name,
+              kind: TxnKind.expense,
+              categoryId: categoryId(s, cat),
+              amountCents: cents,
+              frequency: Frequency.monthly,
+              day: day,
+              startDate: d(2026, 10, day),
+            ),
+          );
+        }
+      },
+    );
+    await openTab(tester, 'Fijos');
+    // La mitad de la renta y de Canva.
+    expect(inFijos('Quincena del 15 oct'), findsOneWidget);
+    expect(inFijos(r'Apartaste $0 de $4,325'), findsOneWidget);
+
+    // Por próximo pago: la renta (1 nov) y luego Canva (3 nov).
+    await tapAndSettle(tester, find.byType(Checkbox).last);
+    expect(inFijos(r'Apartaste $75 de $4,325'), findsOneWidget);
+    expect(state.setAsides.single.amountCents, 7500);
+
+    // La banda se pliega y se vuelve a desplegar.
+    await tapAndSettle(tester, inFijos('Quincena del 15 oct'));
+    expect(find.byType(Checkbox), findsNothing);
+    await tapAndSettle(tester, inFijos('Quincena del 15 oct'));
+    expect(find.byType(Checkbox), findsNWidgets(2));
+  });
+
   testWidgets('borrar un fijo y sus movimientos', (tester) async {
     final state = await pumpApp(
       tester,
@@ -136,10 +183,12 @@ void main() {
       ),
     );
     expect(state.txns, hasLength(3));
-    await openMore(tester, 'Fijos');
+    await openTab(tester, 'Fijos');
     expect(inFijos(r'$8,500.00'), findsWidgets);
 
-    await tapAndSettle(tester, inFijos('Renta'));
+    // La renta sale en la quincena (palomita) y en Gastos fijos (editor).
+    expect(inFijos('Renta'), findsNWidgets(2));
+    await tapAndSettle(tester, inFijos('Renta').last);
     await tapAndSettle(tester, find.text('Eliminar'));
     await tapAndSettle(
       tester,

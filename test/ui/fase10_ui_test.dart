@@ -8,7 +8,7 @@ Finder inSettings(String text) => textIn(SettingsScreen, text);
 void main() {
   testWidgets('Ajustes: avisos y respaldo automático', (tester) async {
     final state = await pumpApp(tester);
-    await openMore(tester, 'Ajustes');
+    await openTab(tester, 'Ajustes');
     expect(inSettings('¿Ya te pagaron?'), findsOneWidget);
     expect(inSettings('Un día antes de cada pago'), findsOneWidget);
 
@@ -25,10 +25,7 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.scrollUntilVisible(
-      inSettings('Respaldo automático semanal'),
-      300,
-    );
+    await scrollDown(tester, inSettings('Respaldo automático semanal'), 300);
     expect(
       inSettings(
         'En Descargas/Cuentas Claras (se queda en el teléfono). Aún no se '

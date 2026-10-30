@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import '../../app.dart';
 import '../../core/money.dart';
 import '../../data/models.dart';
+import '../../state/app_state.dart';
 import '../../state/stats.dart';
 import '../theme.dart';
 import '../widgets/category_avatar.dart';
 import '../widgets/charts.dart';
+import '../widgets/collapsible_section.dart';
 import '../widgets/common.dart';
 import '../widgets/period_switcher.dart';
 
@@ -36,8 +38,8 @@ String? projectionText(
 }
 
 /// Análisis > Mes (mes seleccionado): la tarjeta del mes con el % de ahorro
-/// contra la meta, el gasto por tipo y los presupuestos por categoría. Antes
-/// estaban en Inicio (fase 11, CLAUDE.md §5f).
+/// contra la meta y, en bandas plegables, el gasto por tipo y los
+/// presupuestos por categoría (CLAUDE.md §5f y §5g).
 class MonthView extends StatelessWidget {
   const MonthView({super.key, required this.onShowCategory});
 
@@ -73,11 +75,13 @@ class MonthView extends StatelessWidget {
                   futureMonth: m.isAfter(today),
                 ),
               ),
-              _Section(
+              CollapsibleSection(
+                id: Sections.monthByNature,
                 title: 'Gasto por tipo',
                 child: _NatureBreakdown(summary: summary),
               ),
-              _Section(
+              CollapsibleSection(
+                id: Sections.monthByCategory,
                 title: 'Por categoría',
                 child: _CategoryList(
                   rows: categorySpending(summary, state.categories),
@@ -104,30 +108,6 @@ class _Muted extends StatelessWidget {
       text,
       style: theme.textTheme.bodyMedium?.copyWith(
         color: theme.colorScheme.onSurfaceVariant,
-      ),
-    );
-  }
-}
-
-class _Section extends StatelessWidget {
-  const _Section({required this.title, required this.child});
-
-  final String title;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(title, style: Theme.of(context).textTheme.titleMedium),
-          ),
-          child,
-        ],
       ),
     );
   }

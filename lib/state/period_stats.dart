@@ -49,6 +49,13 @@ class PeriodSummary {
 
   /// Parte de lo disponible que ya se gastó; `null` si no hay nada.
   double? get spentRatio => available <= 0 ? null : expense / available;
+
+  /// Parte de lo que tienes que sigue libre para gastar (negativa si te
+  /// pasaste); `null` si no hay nada (§5g).
+  double? get freeRatio => available <= 0 ? null : free / available;
+
+  /// Meta de ahorro del periodo: `percent` % de lo que entró en él (§5g).
+  int savingsGoal(int percent) => (income * percent / 100).round();
 }
 
 PeriodSummary periodSummary({

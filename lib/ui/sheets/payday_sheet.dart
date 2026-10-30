@@ -290,15 +290,6 @@ class _LeftoverDialogState extends State<_LeftoverDialog> {
   }
 }
 
-/// "Faltaron $X" o "Pasaron $X" para la tarjeta de Libre; `null` si no
-/// pasó nada.
-String? carryText(int carry) => carry > 0
-    ? 'Incluye ${formatMoney(carry)} que pasaron del periodo anterior.'
-    : carry < 0
-    ? 'Faltaron ${formatMoney(-carry)} del periodo anterior: ya se '
-          'descontaron.'
-    : null;
-
 /// "Sueles cobrar el 31 oct" / "… hoy".
 String expectedPaydayText(DateTime expected, DateTime today) =>
     isSameDay(expected, today)

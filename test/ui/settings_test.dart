@@ -15,7 +15,7 @@ import '../support/test_state.dart';
 
 Finder inSettings(String text) => textIn(SettingsScreen, text);
 
-Future<void> openSettings(WidgetTester tester) => openMore(tester, 'Ajustes');
+Future<void> openSettings(WidgetTester tester) => openTab(tester, 'Ajustes');
 
 /// La lista vertical de la pestaña visible (las pestañas son un PageView
 /// horizontal, que también se desplaza).
@@ -35,10 +35,7 @@ void main() {
     final files = useFakeFiles();
     final state = await pumpApp(tester, seed: seedEverything);
     await openSettings(tester);
-    await tester.scrollUntilVisible(
-      inSettings('Nunca has guardado un respaldo'),
-      300,
-    );
+    await scrollDown(tester, inSettings('Nunca has guardado un respaldo'), 300);
 
     // Guardar.
     await tapAndSettle(tester, inSettings('Guardar respaldo'));
@@ -46,7 +43,7 @@ void main() {
     expect(backup.fileName, 'CuentasClaras-respaldo-2026-10-19.json');
     expect(backup.mimeType, 'application/json');
     expect(find.text('Respaldo guardado'), findsOneWidget);
-    await tester.scrollUntilVisible(inSettings('Último respaldo: hoy'), -100);
+    await scrollDown(tester, inSettings('Último respaldo: hoy'), -100);
 
     // Se pierde un movimiento y se restaura el respaldo.
     final n = state.txns.length;
@@ -89,7 +86,7 @@ void main() {
     expect(
       inSettings(
         'Ahorrar el ${state.savingsGoalPercent} % de lo que entra cada mes. '
-        'Análisis te muestra si la alcanzas.',
+        'Inicio y Análisis te muestran cómo vas.',
       ),
       findsOneWidget,
     );
@@ -128,7 +125,8 @@ void main() {
     expect(gym.icon, 'fitness');
     expect(gym.budgetCents, 50000);
     expect(gym.kind, TxnKind.expense);
-    await tester.scrollUntilVisible(
+    await scrollDown(
+      tester,
       find.text('Gimnasio'),
       300,
       scrollable: categoryList,
@@ -147,7 +145,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // Con movimientos se archiva; luego se reactiva.
-    await tester.scrollUntilVisible(
+    await scrollDown(
+      tester,
       find.text('Comida fuera'),
       -300,
       scrollable: categoryList,
@@ -158,7 +157,8 @@ void main() {
     expect(find.text('Categoría archivada'), findsOneWidget);
     final comida = state.categories.firstWhere((c) => c.name == 'Comida fuera');
     expect(comida.archived, isTrue);
-    await tester.scrollUntilVisible(
+    await scrollDown(
+      tester,
       find.text('Archivadas'),
       300,
       scrollable: categoryList,
@@ -173,7 +173,8 @@ void main() {
     );
 
     // Sin movimientos se borra.
-    await tester.scrollUntilVisible(
+    await scrollDown(
+      tester,
       find.text('Regalos'),
       -300,
       scrollable: categoryList,

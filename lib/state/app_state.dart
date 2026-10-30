@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart'
     show ChangeNotifier, ValueNotifier, listEquals;
 
 import '../core/dates.dart';
+import '../core/quincena.dart';
 import '../core/recurrence.dart';
 import '../data/auto_backup_gateway.dart';
 import '../data/backup.dart';
@@ -12,6 +13,7 @@ import '../data/reminder_scheduler.dart';
 import '../data/repository.dart';
 import 'debts.dart';
 import 'period_stats.dart';
+import 'quincena_plan.dart';
 import 'reminders.dart';
 import 'stats.dart';
 import 'txn_filter.dart';
@@ -48,9 +50,13 @@ class AppState extends ChangeNotifier {
   List<Debt> _debts = const [];
   List<DebtMove> _debtMoves = const [];
   List<Period> _periods = const [];
+  List<SetAside> _setAsides = const [];
   Map<String, String> _settings = const {};
   late DateTime _month;
   TxnFilter _filter = const TxnFilter();
+
+  /// Quincena que se ve en Fijos (su clave); `null` = la actual.
+  String? _quincenaKey;
 
   DateTime get today => dateOnly(clock());
 
@@ -103,13 +109,23 @@ class AppState extends ChangeNotifier {
   /// un cobro o en un movimiento de un periodo cerrado los mueve (§5f).
   Future<void> reload() async {
     await repo.recalcPeriods();
-    final (cats, recs, txns, debts, moves, periods, settings) = await (
+    final (
+      cats,
+      recs,
+      txns,
+      debts,
+      moves,
+      periods,
+      setAsides,
+      settings,
+    ) = await (
       repo.getCategories(),
       repo.getRecurring(),
       repo.getAllTxns(),
       repo.getDebts(),
       repo.getDebtMoves(),
       repo.getPeriods(),
+      repo.getSetAsides(),
       repo.getAllSettings(),
     ).wait;
     _categories = cats;
@@ -119,6 +135,7 @@ class AppState extends ChangeNotifier {
     _debts = debts;
     _debtMoves = moves;
     _periods = periods;
+    _setAsides = setAsides;
     _settings = settings;
     notifyListeners();
     unawaited(_syncReminders());
@@ -294,6 +311,98 @@ class AppState extends ChangeNotifier {
       debtId: t.debtId,
     ),
   );
+
+  // ------------------------------------------- palomitas de quincena (§5d)
+
+  List<SetAside> get setAsides => _setAsides;
+
+  /// Día de pago de las quincenas y el fijo de donde sale (si hay).
+  ({int payDay, Recurring? source}) get payDayInfo =>
+      quincenaPayDay(_recurring);
+
+  Quincena get currentQuincena => Quincena.of(today, payDay: payDayInfo.payDay);
+
+  /// La quincena que se ve en Fijos.
+  Quincena get quincena {
+    final key = _quincenaKey;
+    final q = key == null
+        ? null
+        : Quincena.fromKey(key, payDay: payDayInfo.payDay);
+    return q ?? currentQuincena;
+  }
+
+  void setQuincena(Quincena q) {
+    final key = q == currentQuincena ? null : q.key;
+    if (key == _quincenaKey) return;
+    _quincenaKey = key;
+    notifyListeners();
+  }
+
+  void shiftQuincena(int delta) {
+    var q = quincena;
+    for (var i = 0; i < delta.abs(); i++) {
+      q = delta > 0 ? q.next : q.previous;
+    }
+    setQuincena(q);
+  }
+
+  QuincenaPlan planFor(Quincena q) => quincenaPlan(
+    q,
+    recurring: _recurring,
+    txns: _txns,
+    setAsides: _setAsides,
+    today: today,
+  );
+
+  /// Palomea (o despalomea) la parte de un fijo en una quincena; `cents`
+  /// anota otro monto en lugar de la parte normal (p. ej. para ponerse al
+  /// corriente). Solo es un registro: no crea movimientos.
+  Future<void> setSetAside(
+    QuincenaItem item,
+    Quincena q,
+    bool done, {
+    int? cents,
+  }) async {
+    final id = item.recurring.id!;
+    if (done) {
+      await repo.markSetAside(
+        SetAside(
+          recurringId: id,
+          quincena: q.key,
+          amountCents: cents ?? item.share,
+          createdAt: clock(),
+        ),
+      );
+    } else {
+      await repo.unmarkSetAside(id, q.key);
+    }
+    await reload();
+  }
+
+  // ------------------------------------------------ bandas plegables (§5g)
+
+  /// Bandas plegadas (claves de [SettingKeys.collapsed]).
+  Set<String> get collapsedSections {
+    final raw = _settings[SettingKeys.collapsed];
+    if (raw == null) return kCollapsedByDefault;
+    return {
+      for (final k in raw.split(','))
+        if (k.isNotEmpty) k,
+    };
+  }
+
+  bool isCollapsed(String section) => collapsedSections.contains(section);
+
+  /// Pliega o despliega una banda y lo recuerda.
+  Future<void> setCollapsed(String section, bool collapsed) async {
+    final set = {...collapsedSections};
+    if (collapsed ? !set.add(section) : !set.remove(section)) return;
+    await repo.setSetting(
+      SettingKeys.collapsed,
+      (set.toList()..sort()).join(','),
+    );
+    await reload();
+  }
 
   // ------------------------------------------------- periodos y cobros (§5f)
 
@@ -748,6 +857,23 @@ class AppState extends ChangeNotifier {
     await reload();
   }
 }
+
+/// Claves de las bandas plegables (CLAUDE.md §5g).
+abstract final class Sections {
+  static const upcoming = 'inicio_pagos';
+  static const quincena = 'fijos_quincena';
+  static const fixedExpenses = 'fijos_gastos';
+  static const fixedIncome = 'fijos_ingresos';
+  static const fixedSavings = 'fijos_apartados';
+  static const fixedMonthly = 'fijos_mes';
+  static const debts = 'fijos_deudas';
+  static const monthByNature = 'mes_tipo';
+  static const monthByCategory = 'mes_categorias';
+}
+
+/// Plegadas mientras no se toquen: los totales del mes de Fijos (son puros
+/// números).
+const Set<String> kCollapsedByDefault = {Sections.fixedMonthly};
 
 /// Respaldo automático: con algún movimiento, si nunca se hizo o hace 7 días
 /// o más.

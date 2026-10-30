@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/harness.dart';
 import '../support/test_state.dart';
 
-Future<void> openDebtsTab(WidgetTester tester) => openMore(tester, 'Deudas');
+Future<void> openDebtsTab(WidgetTester tester) => openTab(tester, 'Fijos');
 
 Future<int> seedDebt(
   AppState s,
@@ -75,7 +75,8 @@ void main() {
     expect(plan.startDate, d(2026, 11, 19));
 
     expect(find.text('Pantalla'), findsOneWidget);
-    expect(find.text(r'$12,000.00'), findsNWidgets(2)); // total y tarjeta
+    expect(find.text(r'$12,000.00'), findsOneWidget); // la tarjeta
+    expect(find.text(r'Debes en total $12,000.00'), findsOneWidget);
     expect(
       find.text('Faltan 12 pagos · termina en octubre 2027'),
       findsOneWidget,

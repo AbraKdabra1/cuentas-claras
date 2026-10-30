@@ -1,5 +1,6 @@
 import 'package:cuentas_claras/core/recurrence.dart';
 import 'package:cuentas_claras/data/models.dart';
+import 'package:cuentas_claras/data/repository.dart';
 import 'package:cuentas_claras/state/app_state.dart';
 import 'package:cuentas_claras/ui/screens/month_view.dart';
 import 'package:cuentas_claras/ui/screens/movements_screen.dart';
@@ -131,7 +132,10 @@ void main() {
     await pumpApp(tester);
     expect(inSummary('Para empezar'), findsOneWidget);
     expect(inSummary('Registra tu último cobro para empezar'), findsOneWidget);
-    expect(inSummary('Aún no hay movimientos.'), findsOneWidget);
+    expect(
+      inSummary('Nada por pagar en los próximos 30 días.'),
+      findsOneWidget,
+    );
     // Sin "Hoy puedes gastar" ni selector de mes en Inicio.
     expect(
       find.descendant(
@@ -164,7 +168,7 @@ void main() {
     );
 
     // Gasto por tipo: la barra apilada se dibuja (cada parte con alto).
-    await tester.scrollUntilVisible(inMonth('76 %'), 300); // fijo
+    await scrollDown(tester, inMonth('76 %'), 300); // fijo
     final parts = find.descendant(
       of: find.byType(StackedBar),
       matching: find.byType(ColoredBox),
@@ -173,28 +177,36 @@ void main() {
     for (final e in parts.evaluate()) {
       expect(tester.getSize(find.byWidget(e.widget)).height, 14);
     }
-    await tester.scrollUntilVisible(inMonth('Te pasaste por \$70.00'), 300);
+    await scrollDown(tester, inMonth('Te pasaste por \$70.00'), 300);
     // Transporte: con presupuesto y sin gasto.
     expect(inMonth(r'$0.00 de $1,000'), findsOneWidget);
   });
 
-  testWidgets('los atajos llevan a Movimientos', (tester) async {
+  testWidgets('una categoría de Análisis > Mes abre Movimientos filtrado', (
+    tester,
+  ) async {
     final state = await pumpApp(tester, seed: seedMonth);
-
-    // Categoría en Análisis > Mes → Movimientos filtrado por ella.
     await tapAndSettle(tester, navItem('Análisis'));
-    await tester.scrollUntilVisible(inMonth('Comida fuera'), 300);
+    await scrollDown(tester, inMonth('Comida fuera'), 300);
     await tapAndSettle(tester, inMonth('Comida fuera'));
     expect(state.filter.categoryId, categoryId(state, 'Comida fuera'));
     expect(textIn(MovementsScreen, 'Tacos'), findsOneWidget);
     expect(textIn(MovementsScreen, 'Cumpleaños de mamá'), findsNothing);
+  });
 
-    // "Ver todos" de Inicio quita el filtro.
-    await tapAndSettle(tester, navItem('Inicio'));
-    await tester.scrollUntilVisible(inSummary('Ver todos'), 300);
-    await tapAndSettle(tester, inSummary('Ver todos'));
-    expect(state.filter.isEmpty, isTrue);
-    expect(textIn(MovementsScreen, 'Cumpleaños de mamá'), findsOneWidget);
+  testWidgets('las bandas se pliegan y lo recuerdan', (tester) async {
+    final state = await pumpApp(tester, seed: seedMonth);
+    await tapAndSettle(tester, navItem('Análisis'));
+    expect(inMonth('Fijo'), findsOneWidget);
+
+    await tapAndSettle(tester, inMonth('Gasto por tipo'));
+    expect(inMonth('Fijo'), findsNothing);
+    expect(state.isCollapsed(Sections.monthByNature), isTrue);
+    expect(state.settings[SettingKeys.collapsed], contains('mes_tipo'));
+
+    await tapAndSettle(tester, inMonth('Gasto por tipo'));
+    expect(inMonth('Fijo'), findsOneWidget);
+    expect(state.isCollapsed(Sections.monthByNature), isFalse);
   });
 
   testWidgets('un mes futuro proyecta los fijos completos', (tester) async {

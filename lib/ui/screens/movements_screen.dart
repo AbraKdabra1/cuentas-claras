@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app.dart';
 import '../../core/dates.dart';
@@ -16,7 +19,8 @@ import '../widgets/period_switcher.dart';
 import '../widgets/txn_tile.dart';
 
 /// Movimientos del mes seleccionado, agrupados por día, con filtros por tipo
-/// y categoría y búsqueda sin acentos. Tocar edita; deslizar borra.
+/// y categoría y búsqueda sin acentos. Tocar edita; mantener presionado
+/// borra (con "Deshacer").
 class MovementsScreen extends StatefulWidget {
   const MovementsScreen({super.key});
 
@@ -223,22 +227,22 @@ class _TxnList extends StatelessWidget {
     final rows = <Object>[
       for (final g in groupByDay(txns)) ...[g, ...g.txns],
     ];
+    // Deslizar a los lados cambia de pestaña (§5g): para borrar se mantiene
+    // presionado, con "Deshacer".
     return ListView.builder(
       // Espacio para que el botón + no tape el último movimiento.
       padding: const EdgeInsets.only(bottom: 96),
       itemCount: rows.length,
       itemBuilder: (context, i) => switch (rows[i]) {
         final DayGroup g => _DayHeader(group: g, today: state.today),
-        final Txn t => Dismissible(
+        final Txn t => TxnTile(
           key: ValueKey('txn-${t.id}'),
-          background: const _SwipeBackground(Alignment.centerLeft),
-          secondaryBackground: const _SwipeBackground(Alignment.centerRight),
-          onDismissed: (_) =>
-              deleteTxnWithUndo(ScaffoldMessenger.of(context), state, t),
-          child: TxnTile(
-            txn: t,
-            onTap: () => showTxnEditor(context, txn: t),
-          ),
+          txn: t,
+          onTap: () => showTxnEditor(context, txn: t),
+          onLongPress: () {
+            unawaited(HapticFeedback.mediumImpact());
+            deleteTxnWithUndo(ScaffoldMessenger.of(context), state, t);
+          },
         ),
         _ => throw StateError('Fila desconocida'),
       },
@@ -284,23 +288,6 @@ class _DayHeader extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _SwipeBackground extends StatelessWidget {
-  const _SwipeBackground(this.alignment);
-
-  final Alignment alignment;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      color: scheme.errorContainer,
-      alignment: alignment,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Icon(Icons.delete_outline_rounded, color: scheme.onErrorContainer),
     );
   }
 }

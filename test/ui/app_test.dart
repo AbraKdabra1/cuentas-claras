@@ -7,18 +7,19 @@ import '../support/harness.dart';
 import '../support/test_state.dart';
 
 void main() {
-  testWidgets('arranca en teléfono, recorre las 4 pestañas y Más, y abre la '
+  testWidgets('arranca en teléfono, recorre las 5 pestañas y abre la '
       'captura sin desbordes', (tester) async {
     await pumpApp(tester);
-    expect(find.byType(NavigationDestination), findsNWidgets(4));
-    for (final tab in ['Movimientos', 'Análisis', 'Inicio']) {
-      await tapAndSettle(tester, navItem(tab));
+    expect(find.byType(NavigationDestination), findsNWidgets(5));
+    for (final tab in [
+      'Movimientos',
+      'Fijos',
+      'Análisis',
+      'Ajustes',
+      'Inicio',
+    ]) {
+      await openTab(tester, tab);
     }
-    for (final item in ['Fijos', 'Deudas', 'Ahorros', 'Ajustes']) {
-      await openMore(tester, item);
-      await goBack(tester);
-    }
-    await tapAndSettle(tester, navItem('Inicio'));
 
     // A la vista: monto, categorías y Guardar; lo demás, plegado.
     await openCapture(tester);
@@ -53,7 +54,27 @@ void main() {
     expect(state.txns, isEmpty);
   });
 
-  testWidgets('registrar, editar, borrar deslizando y deshacer', (
+  testWidgets('deslizar a los lados cambia de pestaña', (tester) async {
+    await pumpApp(tester);
+    final bar = find.byType(NavigationBar);
+    int selected() => tester.widget<NavigationBar>(bar).selectedIndex;
+
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 1500);
+    await tester.pumpAndSettle();
+    expect(selected(), 1);
+    expect(find.text('Sin movimientos en octubre 2026'), findsOneWidget);
+
+    await tester.fling(find.byType(PageView), const Offset(-300, 0), 1500);
+    await tester.pumpAndSettle();
+    expect(selected(), 2);
+    expect(find.byTooltip('Nuevo fijo'), findsOneWidget);
+
+    await tester.fling(find.byType(PageView), const Offset(300, 0), 1500);
+    await tester.pumpAndSettle();
+    expect(selected(), 1);
+  });
+
+  testWidgets('registrar, editar, borrar manteniendo presionado y deshacer', (
     tester,
   ) async {
     final state = await pumpApp(tester);
@@ -86,9 +107,9 @@ void main() {
     expect(state.txns.single.date, d(2026, 10, 18));
     expect(find.text(r'-$200.00'), findsWidgets);
 
-    // Borrar deslizando y deshacer.
+    // Borrar manteniendo presionado y deshacer.
     final id = state.txns.single.id;
-    await tester.drag(find.text('Tacos'), const Offset(-600, 0));
+    await tester.longPress(find.text('Tacos'));
     await tester.pumpAndSettle();
     expect(find.text('Tacos'), findsNothing);
     expect(state.txns, isEmpty);

@@ -594,8 +594,9 @@ class Period {
   );
 }
 
-/// Palomita de la vista Quincena (fase 9, retirada en la fase 11). La tabla
-/// se conserva y viaja en el respaldo, pero la app ya no la usa.
+/// Palomita de la quincena: "ya aparté mi parte de este fijo en esta
+/// quincena" (CLAUDE.md §5d; retirada en la fase 11 y de vuelta en la 12).
+/// Solo es un registro: no es un movimiento.
 class SetAside {
   const SetAside({
     this.id,

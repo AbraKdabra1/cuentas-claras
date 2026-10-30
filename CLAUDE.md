@@ -78,6 +78,9 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
     queda **libre para gastar hasta el siguiente cobro**; el sueldo se registra con "Me pagaron" y
     abre un periodo nuevo. **Reemplaza** la vista por quincena (punto 9) y "Hoy puedes gastar"
     (punto 10). Reglas en §5f.
+12. **Rediseño** (pedido el 30-oct-2026, fase 12): menos números, Inicio con barras y efecto de
+    cristal, barra de 5 pestañas con deslizamiento, bandas plegables y, en Fijos, las palomitas de
+    quincena de vuelta. Reglas en §5g.
 
 Fuera de v1 (ideas para después, no las hagas sin que las pida): bloqueo con PIN/huella,
 recordatorio diario para registrar gastos, widget de pantalla de inicio, exportar .xlsx real,
@@ -274,8 +277,9 @@ ALTER TABLE recurring ADD COLUMN debt_id INTEGER;   -- sus movimientos generados
 
 ## 5d. Vista por quincena (fase 9; Abraham eligió "Quincena con palomitas")
 
-> **Retirada en la fase 11 (§5f).** Se conserva como historia: la tabla `set_asides` sigue en la
-> BD y en el respaldo, pero la app ya no la usa.
+> **Retirada en la fase 11 (§5f) y de vuelta en la fase 12 (§5g)**, más sencilla: como banda de la
+> pestaña Fijos, sin "Hoy puedes gastar", sin "llevas / para llegar" y sin el resumen de entra /
+> para variables. Siguen igual las quincenas, la parte por frecuencia, qué fijos entran y palomear.
 
 - **Quincenas:** empiezan el día de pago y terminan el día antes del siguiente. Los días de pago
   son los del ingreso fijo quincenal activo de mayor monto (sus dos días, como en
@@ -424,6 +428,9 @@ ALTER TABLE recurring ADD COLUMN manual INTEGER NOT NULL DEFAULT 0;  -- 1 = cobr
   cada fijo tiene el botón. Al reactivar un fijo pausado, `generated_until` = el mayor entre ayer y
   el que tenía (para no repetir un pago adelantado).
 
+> **Fase 12 (§5g):** cambió Inicio, volvió la barra de 5 pestañas (sin Más) y volvieron las
+> palomitas de quincena. Lo de abajo sobre Inicio, "Se quita" y Navegación es historia; manda §5g.
+
 **Inicio** muestra solo, en este orden: aviso "¿Ya te pagaron?" (si toca); tarjeta **Libre para
 gastar** (periodo "desde el 15 oct · próximo cobro ≈ 31 oct", barra de lo gastado, lo que pasó o
 faltó, botón "Me pagaron"); **Por pagar antes del próximo cobro**; **últimos 5 movimientos** con
@@ -451,10 +458,61 @@ Movimientos y Ahorros abren la misma hoja con el tipo que toque. Al elegir Ingre
 sugiere usar "Me pagaron" para el sueldo. Un cobro se edita como "Editar cobro": avisa que abrió un
 periodo, no deja cambiar su tipo y valida la fecha (ni futura ni el día de otro cobro).
 
+## 5g. Rediseño: pocas cifras, cristal y bandas plegables (fase 12; pedido el 30-oct-2026)
+
+A Abraham no le gustó cómo se veía la 1.1.0: demasiados números en cada pantalla. Pidió volver a la
+barra anterior, poder deslizar entre pestañas, ver sus gastos fijos y si ya los cubrió, bandas que
+se plieguen y un Inicio con barras y efecto de cristal como en iOS. Eligió: "cubierto" = **ya
+apartaste su parte de la quincena** (vuelven las palomitas de §5d) y que deslizar **cambie de
+pestaña** (borrar pasa a mantener presionado). Los periodos, "Me pagaron", el cobro manual y la
+captura plegada de §5f siguen igual.
+
+**Navegación:** barra inferior de nuevo **Inicio · Movimientos · Fijos · Análisis · Ajustes**, con
+`PageView`: se cambia tocando la barra o **deslizando a los lados** en cualquier parte de la
+pantalla. Cada pestaña conserva su estado (`AutomaticKeepAliveClientMixin`). La pestaña Más
+desaparece: Deudas va como banda en Fijos y Ahorros se abre desde la barra de ahorro de Inicio.
+Tocar otra pestaña o un aviso cierra las pantallas abiertas encima. Botón flotante: "+ Gasto" en
+Inicio, + en Movimientos y "Nuevo fijo" en Fijos.
+
+**Inicio** (de cristal, pocas cifras), en este orden:
+- Avisos de respaldo y "¿Ya te pagaron?" como tarjetas de cristal con un toque de color.
+- **Barra general:** "Te queda el 62 % de tus ingresos" (Libre ÷ (ingresos del periodo + lo que
+  pasó), §5f) con una barra verde / ámbar bajo 20 % / roja sin nada, y una línea chica "Libre: $9,300
+  · próximo cobro ≈ 30 oct". Si te pasaste: "Te pasaste por $X". Botón de cristal "Me pagaron".
+  Sin periodos: "Registra tu último cobro para empezar".
+- **Barra de ahorro:** lo apartado neto en el periodo contra la meta = % de Ajustes × lo que entró
+  en el periodo ("Ahorro: llevas el 67 % de tu meta", "Apartaste $2,000 de $3,000 (20 % de lo que
+  entró)"). Tocarla abre Ahorros.
+- **Próximos pagos**, en pequeño y en banda plegable: hasta 4 pagos de gastos y apartados fijos de
+  los próximos 30 días ("Netflix · Dom 25 oct · $219"). Tocar el más próximo de cada fijo pregunta
+  "¿Ya lo pagaste?" ("Ya lo pagué" de §5f).
+- Ya no están el desglose de Libre, "Por pagar antes del próximo cobro" ni los últimos movimientos.
+
+**Cristal** (`lib/ui/widgets/glass.dart`): `GlassBackground` (manchas suaves de los colores del tema
+detrás de Inicio) y `GlassCard` / `GlassButton` (`BackdropFilter` con desenfoque 20, relleno blanco
+translúcido, borde blanco fino, esquinas de 24). Solo en Inicio.
+
+**Bandas plegables** (`CollapsibleSection`): el encabezado pliega o despliega con animación y se
+recuerda en `settings` (`collapsed_sections`, claves separadas por comas; ver `Sections` en
+`app_state.dart`). Plegada por defecto solo "Cada mes (equivalente)" de Fijos.
+
+**Fijos** (pestaña), en bandas: **Quincena del 15 oct** (‹ › para moverse; "Apartaste $X de $Y" con
+barra; cada gasto fijo y apartado fijo con su palomita, cuándo se cobra y su parte; tocar palomea,
+mantener presionado anota otro monto; reglas de §5d, sin "llevas / para llegar" ni el resumen de
+entra / para variables), **Gastos fijos**, **Ingresos fijos**, **Apartados fijos**, **Deudas** (con
++ para agregar; total adeudado y tarjetas) y **Cada mes (equivalente)**. Los fijos ya no muestran
+"≈ $/mes". Sin fijos: aviso "Aún no tienes fijos" y, debajo, la banda de Deudas.
+
+**Movimientos:** mantener presionado un movimiento lo borra con "Deshacer" (también "Eliminar" en su
+hoja); deslizar a los lados cambia de pestaña.
+
+**Análisis > Mes:** "Gasto por tipo" y "Por categoría" son bandas plegables. **Ajustes** vuelve a
+ser pestaña.
+
 ## 6. Pantallas
 
-Barra inferior (`NavigationBar`, `IndexedStack`), desde la fase 11 (§5f): **Inicio · Movimientos ·
-Análisis · Más**. Fijos, Deudas, Ahorros y Ajustes son pantallas aparte que se abren desde Más.
+Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 12 (§5g):
+**Inicio · Movimientos · Fijos · Análisis · Ajustes**.
 
 **Captura (hoja inferior, desde "+ Gasto" de Inicio, el + de Movimientos y Ahorros)**
 - A la vista: título, monto grande con teclado numérico y foco automático, categorías como chips
@@ -466,32 +524,28 @@ Análisis · Más**. Fijos, Deudas, Ahorros y Ajustes son pantallas aparte que s
   frecuencia. Al guardar crea el fijo (empieza en la fecha elegida) y su primer movimiento.
 - Al editar: botón Eliminar. Aceptar "1234.5", "1,234.50" o "12,5" como montos válidos.
 
-**Inicio (periodo abierto, §5f)**
-- Aviso de respaldo si hay ≥15 movimientos y no se respalda hace 30 días o nunca.
-- Aviso "¿Ya te pagaron?" desde la fecha habitual de cobro, con "Registrar cobro".
-- Tarjeta **Libre para gastar**: monto grande, "Desde el 15 oct · próximo cobro ≈ 30 oct", barra de
-  lo gastado, desglose (Entró, Pasó/Faltó del periodo anterior, Gastado, Apartado, Por pagar) y el
-  botón "Me pagaron". Sin periodos: "Registra tu último cobro para empezar".
-- **Por pagar antes del próximo cobro**, con "Ya lo pagué" en el pago más próximo de cada fijo.
-- Últimos 5 movimientos con "Ver todos". Botón flotante "+ Gasto".
+**Inicio (periodo abierto):** ver §5g. Avisos de respaldo (≥15 movimientos y sin respaldo hace 30
+días o nunca) y "¿Ya te pagaron?", barra general de lo que te queda, barra de ahorro, próximos pagos
+en pequeño; todo de cristal. Botón flotante "+ Gasto".
 
 **Movimientos:** mes seleccionado, filtro Todo/Gastos/Ingresos, filtro por categoría y búsqueda
 (sin distinguir acentos). Lista agrupada por día con total del día ("Hoy", "Ayer", "Sáb 17 oct").
-Tocar edita; deslizar borra con "Deshacer" (quita el elemento de la lista en memoria *antes* de
-borrar en BD, o `Dismissible` lanza error).
+Tocar edita; mantener presionado borra con "Deshacer" (quita el elemento de la lista en memoria
+*antes* de borrar en BD).
 
-**Fijos (Más > Fijos):** totales mensuales equivalentes (ingresos fijos, gastos fijos, lo que queda
-para variables). Lista de ingresos fijos y gastos fijos con frecuencia ("Quincenal · días 15 y
-último", "Anual · 5 de marzo"), próximo pago ("Cobro manual · próximo: …" en los de cobro manual) y
-monto; pausados atenuados. Editor con nombre, tipo, monto, categoría, frecuencia, primer pago,
-fecha de fin opcional, "Cobro manual" (ingresos), pausar y eliminar.
+**Fijos (pestaña, bandas plegables, §5g):** la quincena con sus palomitas; listas de gastos, ingresos
+y apartados fijos con frecuencia ("Quincenal · días 15 y último", "Anual · 5 de marzo"), próximo
+pago ("Cobro manual · próximo: …" en los de cobro manual) y monto, pausados atenuados; Deudas; y los
+totales mensuales equivalentes (ingresos fijos, gastos fijos, lo que queda para variables). Editor
+con nombre, tipo, monto, categoría, frecuencia, primer pago, fecha de fin opcional, "Cobro manual"
+(ingresos), pausar y eliminar.
 
-**Deudas (Más > Deudas, fase 3b):** arriba el total adeudado; por deuda: nombre, tipo, restante por
-cubrir, barra de avance, y según el tipo "faltan N pagos · termina en mayo 2027" o "usado 45 % del
-límite". Detalle con su historial y acciones (abonar, pagar tarjeta, actualizar saldo, liquidar).
-En la captura, un gasto se puede ligar a una deuda ("Abono a…" / "Con tarjeta…").
+**Deudas (banda en Fijos, fase 3b):** arriba el total adeudado; por deuda: nombre, tipo, restante
+por cubrir, barra de avance, y según el tipo "faltan N pagos · termina en mayo 2027" o "usado 45 %
+del límite". Detalle con su historial y acciones (abonar, pagar tarjeta, actualizar saldo,
+liquidar). En la captura, un gasto se puede ligar a una deuda ("Abono a…" / "Con tarjeta…").
 
-**Ahorros (Más > Ahorros, fase 11):** ver §5f.
+**Ahorros (se abre desde la barra de ahorro de Inicio):** ver §5f.
 
 **Análisis > Mes (mes seleccionado, ‹ octubre 2026 ›, tocar el mes abre un selector de mes/año;
 lo que antes estaba en Inicio):**
@@ -507,7 +561,7 @@ más caro. Gráficas: barras agrupadas ingresos vs gastos por mes; barras apilad
 categoría (7 mayores + "Otras") con lista y %; línea de ahorro acumulado (hasta el mes actual si es
 el año en curso). Tabla compacta mes por mes. Tooltips táctiles con montos completos.
 
-**Ajustes (Más > Ajustes):** Categorías (pestañas Gastos/Ingresos/Ahorro; crear, editar, borrar; si
+**Ajustes (pestaña):** Categorías (pestañas Gastos/Ingresos/Ahorro; crear, editar, borrar; si
 tiene movimientos se **archiva** en lugar de borrar), meta de ahorro (deslizador 0–50 %), avisos
 ("¿Ya te pagaron?" y "Un día antes de cada pago"), Guardar respaldo (.json),
 Restaurar respaldo (confirmar: reemplaza todo), Exportar a Excel (.csv del año o de todo, UTF-8
@@ -524,16 +578,17 @@ teléfono de ~390 dp de ancho: nada debe desbordar.
 lib/
   main.dart                 abre BD, AppState.init(), runApp
   app.dart                  MaterialApp, tema, localización, AppScope (InheritedNotifier)
-  core/      dates.dart  money.dart  recurrence.dart  periods.dart  (puro, sin Flutter)
+  core/      dates.dart  money.dart  recurrence.dart  periods.dart  quincena.dart  (puro)
   data/      models.dart database.dart seed.dart repository.dart backup.dart (CSV)
              reminder_scheduler.dart  auto_backup_gateway.dart  file_gateway.dart
-  state/     app_state.dart  stats.dart  period_stats.dart  debts.dart  reminders.dart  (puros
-             salvo app_state)
-  ui/        home_shell.dart  theme.dart
-             screens/ summary (Inicio), movements, analysis + month_view, more, recurring,
-                      debts_view, savings, settings, categories, debt_detail
+  state/     app_state.dart  stats.dart  period_stats.dart  quincena_plan.dart  debts.dart
+             reminders.dart  (puros salvo app_state)
+  ui/        home_shell.dart (PageView de 5 pestañas)  theme.dart
+             screens/ summary (Inicio), movements, recurring (Fijos), analysis + month_view,
+                      settings, debts_view (banda), savings, categories, debt_detail
              sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor
-             widgets/ period_switcher, category_avatar, txn_tile, charts, common
+             widgets/ glass, collapsible_section, period_switcher, category_avatar, txn_tile,
+                      charts, common
 test/
 ```
 
@@ -574,11 +629,18 @@ varios años son pocos miles) y recarga después de cada cambio.
   último sueldo, quincenales a cobro manual); restaurar un respaldo v4 hace lo mismo; el respaldo
   incluye periodos. Widget: 4 pestañas, Más y sus 4 pantallas, "Me pagaron" y la captura plegada
   sin desbordes.
+- Fase 12: Inicio (cuánto queda en %, "Te pasaste por", barra de ahorro contra la meta, próximos
+  pagos y "Ya lo pagué" desde ellos, cristal, sin desglose ni últimos movimientos); deslizar cambia
+  de pestaña; borrar manteniendo presionado y deshacer; la quincena en Fijos (parte, palomear,
+  plegar); las bandas se pliegan y se recuerdan; quincena y palomitas de §5d (pruebas de la fase 9
+  de vuelta).
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
-  (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las 4
-  pestañas y las 4 pantallas de Más y abre la hoja de captura **sin errores de desbordamiento**. Con
-  BD usa `tester.runAsync`. La app está en español: para regresar usa `goBack` (tooltip "Atrás"),
-  no `tester.pageBack()` (busca "Back").
+  (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las 5
+  pestañas y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
+  `tester.runAsync`. Ayudas de `test/support/harness.dart`: `openTab`, `scrollDown` (las pestañas
+  son un PageView horizontal y `tester.scrollUntilVisible` no sabría qué lista mover), `tapAndSettle`
+  (no usa `tester.ensureVisible`, que movería el PageView) y `goBack` (tooltip "Atrás";
+  `tester.pageBack()` busca "Back").
 
 Puerta de cada fase: `flutter analyze` sin errores ni warnings y `flutter test` en verde.
 
@@ -637,6 +699,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 9 | Vista por quincena (§5d): quincenas, parte de cada fijo, palomitas, avance por pago, tarjeta en Inicio | Partes y avance correctos; palomear sobrevive a respaldo y restauración; migración v3→v4 |
 | 10 | Gasto diario, avisos y respaldo automático (§5e) | Monto diario correcto; avisos con el texto y la hora correctos; respaldo semanal en Descargas; probado en el teléfono |
 | 11 | Periodos de cobro a cobro (§5f): esquema v5, "Me pagaron", sobrante/faltante, cobro manual, Libre para gastar, por pagar, Inicio simple, pestaña Más, Ahorros, Análisis Mes/Año, captura plegada; quitar quincena y gasto diario | Pruebas de §8 en verde; migración v4→v5 sin pérdida de datos; APK de prueba (`flutter build apk --profile`) compilado |
+| 12 | Rediseño (§5g): 5 pestañas con deslizamiento, Inicio con barras y cristal, bandas plegables, palomitas de quincena en Fijos, Deudas como banda, borrar manteniendo presionado | Pruebas de §8 en verde; APK de prueba compilado; Abraham lo aprueba en el teléfono |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.

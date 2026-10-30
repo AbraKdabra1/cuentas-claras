@@ -6,48 +6,49 @@ import '../../data/models.dart';
 import '../../state/debts.dart';
 import '../sheets/debt_editor.dart';
 import '../theme.dart';
-import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
 
-/// Más > Deudas, con su botón + para registrar una.
-class DebtsScreen extends StatelessWidget {
-  const DebtsScreen({super.key});
+/// Botón + de la banda Deudas.
+class AddDebtButton extends StatelessWidget {
+  const AddDebtButton({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Deudas')),
-      body: const DebtsView(),
-      floatingActionButton: FloatingActionButton(
-        tooltip: 'Nueva deuda',
-        onPressed: () => showDebtEditor(context),
-        child: const Icon(Icons.add_rounded),
-      ),
+    return IconButton(
+      tooltip: 'Nueva deuda',
+      onPressed: () => showDebtEditor(context),
+      icon: const Icon(Icons.add_rounded),
     );
   }
 }
 
-/// Deudas: total adeudado y una tarjeta por deuda con lo que falta por
-/// pagar y su avance. Las liquidadas van al final, plegadas.
-class DebtsView extends StatelessWidget {
-  const DebtsView({super.key});
+/// Banda Deudas de la pestaña Fijos (CLAUDE.md §5g): total adeudado y una
+/// tarjeta por deuda con lo que falta por pagar y su avance. Las liquidadas
+/// van al final, plegadas.
+class DebtsBand extends StatelessWidget {
+  const DebtsBand({super.key});
 
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
+    final theme = Theme.of(context);
+    final colors = context.appColors;
+    final muted = theme.colorScheme.onSurfaceVariant;
     final statuses = [for (final d in state.debts) state.statusOf(d)];
     if (statuses.isEmpty) {
-      return EmptyState(
-        icon: Icons.account_balance_wallet_rounded,
-        title: 'Sin deudas registradas',
-        message:
-            'Registra préstamos, compras a meses sin intereses, tarjetas de '
-            'crédito o lo que le debes a alguien, y ve cuánto te falta por '
-            'pagar.',
-        action: FilledButton.tonalIcon(
-          onPressed: () => showDebtEditor(context),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Agregar deuda'),
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Sin deudas registradas'),
+            const SizedBox(height: 4),
+            Text(
+              'Préstamos, meses sin intereses, tarjetas o lo que le debes a '
+              'alguien. Toca + para agregar una.',
+              style: theme.textTheme.bodySmall?.copyWith(color: muted),
+            ),
+          ],
         ),
       );
     }
@@ -59,78 +60,53 @@ class DebtsView extends StatelessWidget {
       for (final s in statuses)
         if (s.debt.closed) s,
     ];
+    const cardMargin = EdgeInsets.fromLTRB(12, 4, 12, 4);
 
-    return ListView(
-      // Espacio para que el botón + no tape la última.
-      padding: const EdgeInsets.only(bottom: 96),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _DebtsSummary(open: open),
-        for (final s in open) DebtCard(status: s),
+        if (open.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text.rich(
+              TextSpan(
+                text: 'Debes en total ',
+                style: TextStyle(color: muted),
+                children: [
+                  TextSpan(
+                    text: formatMoney(totalOwed(open)),
+                    style: TextStyle(
+                      color: colors.expense,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        for (final s in open) DebtCard(status: s, margin: cardMargin),
         if (closed.isNotEmpty)
           ExpansionTile(
             title: Text('Liquidadas (${closed.length})'),
-            children: [for (final s in closed) DebtCard(status: s)],
+            children: [
+              for (final s in closed) DebtCard(status: s, margin: cardMargin),
+            ],
           ),
       ],
     );
   }
 }
 
-class _DebtsSummary extends StatelessWidget {
-  const _DebtsSummary({required this.open});
-
-  final List<DebtStatus> open;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = context.appColors;
-    final muted = theme.colorScheme.onSurfaceVariant;
-    final monthly = open.fold(0, (sum, s) => sum + (s.plan?.monthlyCents ?? 0));
-    final count = open.length == 1 ? '1 deuda' : '${open.length} deudas';
-    return Card.filled(
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Debes en total',
-              style: theme.textTheme.labelLarge?.copyWith(color: muted),
-            ),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                formatMoney(totalOwed(open)),
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  color: colors.expense,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: kTabularFigures,
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              monthly == 0
-                  ? '$count por pagar'
-                  : '$count · pagos fijos ≈ '
-                        '${formatMoney(monthly, withCents: false)} al mes',
-              style: theme.textTheme.bodySmall?.copyWith(color: muted),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Tarjeta de una deuda; tocarla abre su detalle.
 class DebtCard extends StatelessWidget {
-  const DebtCard({super.key, required this.status});
+  const DebtCard({
+    super.key,
+    required this.status,
+    this.margin = const EdgeInsets.fromLTRB(16, 4, 16, 4),
+  });
 
   final DebtStatus status;
+  final EdgeInsetsGeometry margin;
 
   @override
   Widget build(BuildContext context) {
@@ -140,7 +116,7 @@ class DebtCard extends StatelessWidget {
     final balance = status.balanceCents;
     final muted = theme.colorScheme.onSurfaceVariant;
     final card = Card.outlined(
-      margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      margin: margin,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => openDebtDetail(context, d),

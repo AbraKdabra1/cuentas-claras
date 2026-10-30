@@ -5,14 +5,17 @@ import 'package:flutter/material.dart';
 import '../app.dart';
 import '../state/app_state.dart';
 import 'screens/analysis_screen.dart';
-import 'screens/more_screen.dart';
 import 'screens/movements_screen.dart';
+import 'screens/recurring_screen.dart';
+import 'screens/settings_screen.dart';
 import 'screens/summary_screen.dart';
+import 'sheets/recurring_editor.dart';
 import 'sheets/txn_editor.dart';
 
-/// Barra inferior con 4 pestañas (CLAUDE.md §5f): Inicio, Movimientos,
-/// Análisis y Más. Un solo `Scaffold` para que los avisos (SnackBar) suban el
-/// botón + en lugar de taparlo.
+/// Barra inferior con las 5 pestañas (CLAUDE.md §5g): Inicio, Movimientos,
+/// Fijos, Análisis y Ajustes. Se pasa de una a otra tocando la barra o
+/// deslizando a los lados. Un solo `Scaffold` para que los avisos (SnackBar)
+/// suban el botón + en lugar de taparlo.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -22,11 +25,20 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  final _pages = PageController();
 
-  /// Cambia de pestaña. Cierra antes las pantallas abiertas desde Más.
+  /// Cambia de pestaña. Cierra antes las pantallas abiertas encima (Ahorros,
+  /// el detalle de una deuda…).
   void _goTo(int index) {
     Navigator.of(context).popUntil((route) => route.isFirst);
     setState(() => _index = index);
+    unawaited(
+      _pages.animateToPage(
+        index,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      ),
+    );
   }
 
   /// Al volver a primer plano se registran los fijos que vencieron (la app
@@ -62,6 +74,7 @@ class _HomeShellState extends State<HomeShell> {
   void dispose() {
     _state?.homeJump.removeListener(_onHomeJump);
     _lifecycle.dispose();
+    _pages.dispose();
     super.dispose();
   }
 
@@ -77,27 +90,34 @@ class _HomeShellState extends State<HomeShell> {
       label: 'Movimientos',
     ),
     NavigationDestination(
+      icon: Icon(Icons.event_repeat_outlined),
+      selectedIcon: Icon(Icons.event_repeat_rounded),
+      label: 'Fijos',
+    ),
+    NavigationDestination(
       icon: Icon(Icons.insights_outlined),
       selectedIcon: Icon(Icons.insights_rounded),
       label: 'Análisis',
     ),
     NavigationDestination(
-      icon: Icon(Icons.grid_view_outlined),
-      selectedIcon: Icon(Icons.grid_view_rounded),
-      label: 'Más',
+      icon: Icon(Icons.settings_outlined),
+      selectedIcon: Icon(Icons.settings_rounded),
+      label: 'Ajustes',
     ),
   ];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(
-        index: _index,
+      body: PageView(
+        controller: _pages,
+        onPageChanged: (i) => setState(() => _index = i),
         children: [
-          SummaryScreen(onShowMovements: () => _goTo(1)),
-          const MovementsScreen(),
-          AnalysisScreen(onShowMovements: () => _goTo(1)),
-          const MoreScreen(),
+          const _KeepAlive(child: SummaryScreen()),
+          const _KeepAlive(child: MovementsScreen()),
+          const _KeepAlive(child: RecurringScreen()),
+          _KeepAlive(child: AnalysisScreen(onShowMovements: () => _goTo(1))),
+          const _KeepAlive(child: SettingsScreen()),
         ],
       ),
       floatingActionButton: switch (_index) {
@@ -112,13 +132,40 @@ class _HomeShellState extends State<HomeShell> {
           onPressed: () => showTxnEditor(context),
           child: const Icon(Icons.add_rounded),
         ),
+        2 => FloatingActionButton(
+          tooltip: 'Nuevo fijo',
+          onPressed: () => showRecurringEditor(context),
+          child: const Icon(Icons.add_rounded),
+        ),
         _ => null,
       },
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
+        onDestinationSelected: _goTo,
         destinations: _destinations,
       ),
     );
+  }
+}
+
+/// Conserva el estado de cada pestaña (búsqueda, año elegido…) al deslizar.
+class _KeepAlive extends StatefulWidget {
+  const _KeepAlive({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeepAlive> createState() => _KeepAliveState();
+}
+
+class _KeepAliveState extends State<_KeepAlive>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }

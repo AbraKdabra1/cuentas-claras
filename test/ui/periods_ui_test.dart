@@ -35,17 +35,15 @@ void main() {
 
     expect(find.text('Cobro registrado: empieza tu periodo.'), findsOneWidget);
     expect(state.openPeriod!.startDate, d(2026, 10, 19));
-    expect(inSummary('Libre para gastar'), findsOneWidget);
-    expect(inSummary(r'$15,000.00'), findsOneWidget);
+    expect(inSummary('Te queda el 100 % de tus ingresos'), findsOneWidget);
     expect(
-      inSummary('Desde el 19 oct · próximo cobro ≈ 3 nov'),
+      inSummary(r'Libre: $15,000 · próximo cobro ≈ 3 nov'),
       findsOneWidget,
     );
   });
 
-  testWidgets('Libre para gastar con su desglose y "Ya lo pagué"', (
-    tester,
-  ) async {
+  testWidgets('Inicio: pocas cifras, de cristal, y "Ya lo pagué" desde los '
+      'próximos pagos', (tester) async {
     final state = await pumpApp(
       tester,
       seed: (s) async {
@@ -72,30 +70,58 @@ void main() {
         );
       },
     );
-    // $15,000 − $450 − $219 de Netflix antes del cobro del 30.
-    expect(inSummary(r'$14,331.00'), findsOneWidget);
+    // $15,000 − $450 − $219 de Netflix antes del cobro del 30: $14,331,
+    // el 96 % de lo que entró.
+    expect(inSummary('Te queda el 96 % de tus ingresos'), findsOneWidget);
     expect(
-      inSummary('Desde el 15 oct · próximo cobro ≈ 30 oct'),
+      inSummary(r'Libre: $14,331 · próximo cobro ≈ 30 oct'),
       findsOneWidget,
     );
-    expect(inSummary('Llevas gastado el 3 % de lo que tienes'), findsOneWidget);
-    for (final label in ['Entró', 'Gastado', 'Por pagar']) {
-      expect(inSummary(label), findsOneWidget);
+    // Sin desglose ni últimos movimientos.
+    for (final gone in ['Entró', 'Gastado', 'Últimos movimientos', 'Tacos']) {
+      expect(inSummary(gone), findsNothing);
     }
-    expect(inSummary('Pasó del periodo anterior'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(SummaryScreen),
+        matching: find.byType(BackdropFilter),
+      ),
+      findsWidgets,
+    );
 
-    await tester.scrollUntilVisible(inSummary('Ya lo pagué'), 300);
-    expect(inSummary('Netflix'), findsOneWidget);
-    await tapAndSettle(tester, inSummary('Ya lo pagué'));
+    // Próximos pagos, en pequeño; tocar uno pregunta si ya se pagó.
+    await scrollDown(tester, inSummary('Netflix'), 300);
+    expect(inSummary(r'Dom 25 oct · $219'), findsOneWidget);
+    await tapAndSettle(tester, inSummary('Netflix'));
     expect(find.text('¿Ya pagaste «Netflix»?'), findsOneWidget);
     await tapAndSettle(tester, find.text('Sí, ya lo pagué'));
 
     final paid = state.txns.firstWhere((t) => t.recurringId != null);
     expect((paid.date, paid.amountCents), (d(2026, 10, 19), 21900));
     expect(find.text('Registrado: Netflix'), findsOneWidget);
-    expect(inSummary('Nada por pagar antes del 30 oct.'), findsOneWidget);
-    await tester.scrollUntilVisible(inSummary(r'$14,331.00'), -300);
-    expect(inSummary('Por pagar'), findsNothing);
+    expect(
+      inSummary('Nada por pagar en los próximos 30 días.'),
+      findsOneWidget,
+    );
+    expect(
+      inSummary(r'Libre: $14,331 · próximo cobro ≈ 30 oct'),
+      findsOneWidget,
+      reason: 'pasa de pendiente a gasto',
+    );
+  });
+
+  testWidgets('si gastas de más, lo dice', (tester) async {
+    await pumpApp(
+      tester,
+      seed: (s) async {
+        await s.registerPayday(cents: 100000, date: d(2026, 10, 15));
+        await s.saveTxn(
+          txn(s, date: d(2026, 10, 16), cents: 150000, category: 'Otros'),
+        );
+      },
+    );
+    expect(inSummary(r'Te pasaste por $500'), findsOneWidget);
+    expect(inSummary('Próximo cobro ≈ 30 oct'), findsOneWidget);
   });
 
   testWidgets('"¿Ya te pagaron?" y el sobrante a ahorro', (tester) async {
@@ -130,10 +156,11 @@ void main() {
     expect(state.openPeriod!.carryCents, 0);
     expect(state.savedBalance, 700000);
     expect(summaryContaining('¿Ya te pagaron?'), findsNothing);
-    expect(inSummary(r'$10,000.00'), findsOneWidget);
+    expect(inSummary('Te queda el 100 % de tus ingresos'), findsOneWidget);
+    expect(summaryContaining(r'Libre: $10,000 ·'), findsOneWidget);
   });
 
-  testWidgets('el sobrante que pasa y el faltante se ven en la tarjeta', (
+  testWidgets('el sobrante que pasa y el faltante cambian lo libre', (
     tester,
   ) async {
     var now = DateTime(2026, 10, 31, 10);
@@ -150,12 +177,7 @@ void main() {
       findsOneWidget,
     );
     expect(state.periods.first.leftover, Leftover.carry);
-    expect(inSummary(r'$20,000.00'), findsOneWidget);
-    expect(inSummary('Pasó del periodo anterior'), findsOneWidget);
-    expect(
-      inSummary(r'Incluye $10,000.00 que pasaron del periodo anterior.'),
-      findsOneWidget,
-    );
+    expect(summaryContaining(r'Libre: $20,000 ·'), findsOneWidget);
 
     // Gasta de más y al día siguiente cobra: el faltante se descuenta.
     await tester.runAsync(
@@ -169,11 +191,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(state.openPeriod!.carryCents, -500000);
-    expect(inSummary('Faltó del periodo anterior'), findsOneWidget);
-    expect(
-      inSummary(r'Faltaron $5,000.00 del periodo anterior: ya se descontaron.'),
-      findsOneWidget,
-    );
+    expect(summaryContaining(r'Libre: $5,000 ·'), findsOneWidget);
   });
 
   testWidgets('no deja dos cobros el mismo día; editar un cobro lo dice', (

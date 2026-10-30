@@ -70,11 +70,11 @@ void main() {
 
     // Gráficas (recorrerlas comprueba que nada se desborda).
     expect(find.byType(BarChart), findsWidgets);
-    await tester.scrollUntilVisible(inAnalysis('Gasto por tipo'), 300);
+    await scrollDown(tester, inAnalysis('Gasto por tipo'), 300);
     expect(find.byType(BarChart), findsNWidgets(2));
-    await tester.scrollUntilVisible(find.byType(PieChart), 300);
+    await scrollDown(tester, find.byType(PieChart), 300);
     expect(find.byType(PieChart), findsOneWidget);
-    await tester.scrollUntilVisible(inAnalysis('Otras'), 300);
+    await scrollDown(tester, inAnalysis('Otras'), 300);
     final othersRow = find
         .ancestor(of: inAnalysis('Otras'), matching: find.byType(Row))
         .first;
@@ -83,7 +83,7 @@ void main() {
       find.descendant(of: othersRow, matching: find.text(r'$300.00')),
       findsOneWidget,
     );
-    await tester.scrollUntilVisible(find.byType(LineChart), 300);
+    await scrollDown(tester, find.byType(LineChart), 300);
     expect(inAnalysis('Ahorro acumulado · hasta octubre'), findsOneWidget);
 
     // Tabla mes por mes: del primer mes con datos (septiembre) al actual,
@@ -92,7 +92,7 @@ void main() {
     // la tabla.
     Finder inTable(String text) =>
         find.descendant(of: find.byType(Table), matching: find.text(text));
-    await tester.scrollUntilVisible(inTable('Total'), 300);
+    await scrollDown(tester, inTable('Total'), 300);
     expect(inTable('Ene'), findsNothing);
     expect(inTable('Ago'), findsNothing);
     expect(inTable('Sep'), findsOneWidget);

@@ -11,24 +11,24 @@ import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../../state/period_stats.dart';
 import '../../state/stats.dart';
-import '../../state/txn_filter.dart';
 import '../backup_actions.dart';
 import '../sheets/payday_sheet.dart';
-import '../sheets/txn_editor.dart';
 import '../theme.dart';
-import '../widgets/category_avatar.dart';
 import '../widgets/charts.dart';
-import '../widgets/txn_tile.dart';
+import '../widgets/collapsible_section.dart';
+import '../widgets/glass.dart';
+import 'savings_screen.dart';
 
 /// Botón "Me pagaron" de la tarjeta principal (para las pruebas).
 const paydayButtonKey = ValueKey('payday-button');
 
-/// Inicio (CLAUDE.md §5f): cuánto queda libre para gastar hasta el próximo
-/// cobro, lo que hay que pagar antes y los últimos movimientos.
-class SummaryScreen extends StatelessWidget {
-  const SummaryScreen({super.key, required this.onShowMovements});
+/// Cuántos pagos próximos se ven en Inicio.
+const int kUpcomingOnHome = 4;
 
-  final VoidCallback onShowMovements;
+/// Inicio (CLAUDE.md §5g): pocas cifras y de cristal. Cuánto te queda de lo
+/// que entró, cómo vas con tu ahorro y, en pequeño, los próximos pagos.
+class SummaryScreen extends StatelessWidget {
+  const SummaryScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -36,64 +36,74 @@ class SummaryScreen extends StatelessWidget {
     final today = state.today;
     final summary = state.periodNow;
     final expected = state.nextExpectedPayday;
-    final recent = state.txns.take(5).toList();
     final isNewUser = state.txns.isEmpty && state.recurring.isEmpty;
 
-    return Column(
+    return Stack(
       children: [
-        AppBar(title: const Text(kAppName)),
-        Expanded(
-          child: ListView(
-            // Espacio para que el botón "+ Gasto" no tape lo último.
-            padding: const EdgeInsets.only(bottom: 96),
-            children: [
-              if (isNewUser) const _FirstSteps(),
-              if (state.backupReminderDue)
-                _BackupReminder(text: lastBackupText(state.lastBackup, today)),
-              if (state.paydayDue && expected != null)
-                _PaydayBanner(text: expectedPaydayText(expected, today)),
-              if (summary == null)
-                const _NoPeriodCard()
-              else ...[
-                _FreeCard(summary: summary, today: today),
-                _Section(
-                  title: 'Por pagar antes del próximo cobro',
-                  child: _PendingList(summary: summary, today: today),
-                ),
-              ],
-              _Section(
-                title: 'Últimos movimientos',
-                action: TextButton(
-                  onPressed: () {
-                    state.setFilter(const TxnFilter());
-                    onShowMovements();
-                  },
-                  child: const Text('Ver todos'),
-                ),
-                padChild: false,
-                child: recent.isEmpty
-                    ? const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 16),
-                        child: _Muted('Aún no hay movimientos.'),
-                      )
-                    : Column(
-                        children: [
-                          for (final t in recent)
-                            TxnTile(
-                              txn: t,
-                              showDate: true,
-                              onTap: () => showTxnEditor(context, txn: t),
-                            ),
-                        ],
-                      ),
+        const Positioned.fill(child: GlassBackground()),
+        Column(
+          children: [
+            AppBar(
+              title: const Text(kAppName),
+              backgroundColor: Colors.transparent,
+            ),
+            Expanded(
+              child: ListView(
+                // Espacio para que el botón "+ Gasto" no tape lo último.
+                padding: const EdgeInsets.only(bottom: 96),
+                children: [
+                  if (isNewUser) const _FirstSteps(),
+                  if (state.backupReminderDue)
+                    _Notice(
+                      icon: Icons.warning_amber_rounded,
+                      tint: Theme.of(context).colorScheme.error,
+                      text:
+                          'Respalda tus datos: viven solo en este teléfono. '
+                          '${lastBackupText(state.lastBackup, today)}.',
+                      action: 'Guardar respaldo',
+                      onAction: () => saveBackup(context),
+                    ),
+                  if (state.paydayDue && expected != null)
+                    _Notice(
+                      icon: Icons.payments_rounded,
+                      tint: Theme.of(context).colorScheme.tertiary,
+                      title: '¿Ya te pagaron?',
+                      text: expectedPaydayText(expected, today),
+                      action: 'Registrar cobro',
+                      onAction: () => unawaited(showPaydaySheet(context)),
+                    ),
+                  if (summary == null)
+                    const _NoPeriodCard()
+                  else ...[
+                    _RemainingCard(summary: summary, today: today),
+                    _SavingsCard(
+                      summary: summary,
+                      goalPercent: state.savingsGoalPercent,
+                    ),
+                  ],
+                  CollapsibleSection(
+                    id: Sections.upcoming,
+                    title: 'Próximos pagos',
+                    glass: true,
+                    child: _UpcomingList(state: state, today: today),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ],
     );
   }
 }
+
+/// Barra con el color de cuánto queda: verde, ámbar con poco, rojo si ya
+/// no hay.
+Color _remainingColor(AppColors colors, double ratio) => ratio <= 0
+    ? colors.expense
+    : ratio < 0.2
+    ? colors.variable
+    : colors.income;
 
 class _Muted extends StatelessWidget {
   const _Muted(this.text);
@@ -112,95 +122,60 @@ class _Muted extends StatelessWidget {
   }
 }
 
-class _Section extends StatelessWidget {
-  const _Section({
-    required this.title,
-    required this.child,
-    this.action,
-    this.padChild = true,
+/// Aviso de cristal con un toque de color y un botón.
+class _Notice extends StatelessWidget {
+  const _Notice({
+    required this.icon,
+    required this.tint,
+    required this.text,
+    required this.action,
+    required this.onAction,
+    this.title,
   });
 
-  final String title;
-  final Widget? action;
-  final Widget child;
-
-  /// Los ListTile ya traen su margen; el resto se alinea a 16.
-  final bool padChild;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, action == null ? 16 : 4, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(title, style: theme.textTheme.titleMedium),
-                ),
-                ?action,
-              ],
-            ),
-          ),
-          if (padChild)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: child,
-            )
-          else
-            child,
-        ],
-      ),
-    );
-  }
-}
-
-class _BackupReminder extends StatelessWidget {
-  const _BackupReminder({required this.text});
-
-  /// "Nunca has guardado un respaldo" o "Último respaldo: hace 40 días".
+  final IconData icon;
+  final Color tint;
+  final String? title;
   final String text;
+  final String action;
+  final VoidCallback onAction;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Card.filled(
-      color: scheme.errorContainer,
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.warning_amber_rounded,
-                  color: scheme.onErrorContainer,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Respalda tus datos: viven solo en este teléfono. $text.',
-                    style: TextStyle(color: scheme.onErrorContainer),
+    return GlassCard(
+      tint: tint,
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: tint),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      if (title != null)
+                        TextSpan(
+                          text: '$title ',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      TextSpan(text: text),
+                    ],
                   ),
+                  style: TextStyle(color: scheme.onSurface),
                 ),
-              ],
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: () => saveBackup(context),
-                child: const Text('Guardar respaldo'),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(onPressed: onAction, child: Text(action)),
+          ),
+        ],
       ),
     );
   }
@@ -211,87 +186,20 @@ class _FirstSteps extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Card.filled(
-      color: scheme.secondaryContainer,
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: DefaultTextStyle.merge(
-          style: TextStyle(color: scheme.onSecondaryContainer),
-          child: const Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Para empezar',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-              SizedBox(height: 6),
-              Text(
-                '1. Cuando te paguen, toca "Me pagaron": empieza tu periodo.\n'
-                '2. En Más, Fijos, agrega renta, teléfono y demás pagos que '
-                'se repiten: se registran solos.\n'
-                '3. Cada gasto, regístralo con "Gasto". Aquí verás cuánto te '
-                'queda libre hasta tu siguiente cobro.',
-              ),
-            ],
+    return const GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Para empezar', style: TextStyle(fontWeight: FontWeight.w600)),
+          SizedBox(height: 6),
+          Text(
+            '1. Cuando te paguen, toca "Me pagaron": empieza tu periodo.\n'
+            '2. En Fijos, agrega renta, teléfono y demás pagos que se '
+            'repiten: se registran solos.\n'
+            '3. Cada gasto, regístralo con "Gasto". Aquí verás cuánto te '
+            'queda hasta tu siguiente cobro.',
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// "¿Ya te pagaron?" desde la fecha habitual hasta que se registra el cobro.
-class _PaydayBanner extends StatelessWidget {
-  const _PaydayBanner({required this.text});
-
-  /// "Sueles cobrar el 31 oct."
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Card.filled(
-      color: scheme.tertiaryContainer,
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.payments_rounded, color: scheme.onTertiaryContainer),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text.rich(
-                    TextSpan(
-                      text: '¿Ya te pagaron? ',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                      children: [
-                        TextSpan(
-                          text: text,
-                          style: const TextStyle(fontWeight: FontWeight.normal),
-                        ),
-                      ],
-                    ),
-                    style: TextStyle(color: scheme.onTertiaryContainer),
-                  ),
-                ),
-              ],
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: () => unawaited(showPaydaySheet(context)),
-                child: const Text('Registrar cobro'),
-              ),
-            ),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -304,43 +212,35 @@ class _NoPeriodCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card.filled(
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Registra tu último cobro para empezar',
-              style: theme.textTheme.titleMedium,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Desde ese día y hasta tu siguiente cobro verás cuánto tienes '
-              'libre para gastar.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              key: paydayButtonKey,
-              onPressed: () => unawaited(showPaydaySheet(context)),
-              icon: const Icon(Icons.payments_rounded),
-              label: const Text('Me pagaron'),
-            ),
-          ],
-        ),
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Registra tu último cobro para empezar',
+            style: theme.textTheme.titleMedium,
+          ),
+          const SizedBox(height: 6),
+          const _Muted(
+            'Desde ese día y hasta tu siguiente cobro verás cuánto te queda.',
+          ),
+          const SizedBox(height: 12),
+          GlassButton(
+            key: paydayButtonKey,
+            icon: Icons.payments_rounded,
+            label: 'Me pagaron',
+            onPressed: () => unawaited(showPaydaySheet(context)),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// Libre para gastar en el periodo abierto, con el desglose y la barra de lo
-/// gastado.
-class _FreeCard extends StatelessWidget {
-  const _FreeCard({required this.summary, required this.today});
+/// Barra general: qué parte de lo que entró en el periodo te queda libre,
+/// ya contando los fijos que se cobran antes del próximo cobro.
+class _RemainingCard extends StatelessWidget {
+  const _RemainingCard({required this.summary, required this.today});
 
   final PeriodSummary summary;
   final DateTime today;
@@ -349,129 +249,137 @@ class _FreeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.appColors;
-    final scheme = theme.colorScheme;
-    final muted = theme.textTheme.bodyMedium?.copyWith(
-      color: scheme.onSurfaceVariant,
-    );
     final s = summary;
-    final free = s.free;
-    final spent = s.spentRatio;
-    final carry = s.carry;
-    final rows = [
-      ('Entró', s.income, colors.income),
-      if (carry > 0) ('Pasó del periodo anterior', carry, colors.income),
-      if (carry < 0) ('Faltó del periodo anterior', carry, colors.expense),
-      ('Gastado', -s.expense, colors.expense),
-      if (s.netSaved > 0) ('Apartado', -s.netSaved, colors.saving),
-      if (s.netSaved < 0) ('Retirado de tu ahorro', -s.netSaved, colors.saving),
-      if (s.pendingCents > 0) ('Por pagar', -s.pendingCents, colors.fixed),
-    ];
+    final ratio = s.freeRatio;
+    final until = formatDayMonthShort(s.nextPayday, today);
 
-    return Card.filled(
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Libre para gastar',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+    final String headline;
+    final Color color;
+    if (ratio == null) {
+      headline = 'Aún no entra nada en este periodo';
+      color = theme.colorScheme.onSurfaceVariant;
+    } else if (ratio < 0) {
+      headline = 'Te pasaste por ${formatMoneyShort(-s.free)}';
+      color = colors.expense;
+    } else {
+      headline = 'Te queda el ${formatPercent(ratio)} de tus ingresos';
+      color = _remainingColor(colors, ratio);
+    }
+
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            headline,
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: ratio != null && ratio < 0 ? color : null,
             ),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                formatMoney(free),
-                style: theme.textTheme.displaySmall?.copyWith(
-                  color: free < 0 ? colors.expense : scheme.onSurface,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: kTabularFigures,
-                ),
-              ),
-            ),
-            Text(
-              'Desde el ${formatDayMonthShort(s.period.startDate, today)} · '
-              'próximo cobro ≈ ${formatDayMonthShort(s.nextPayday, today)}',
-              style: muted,
-            ),
-            const SizedBox(height: 16),
-            if (spent == null)
-              Text(
-                'Aún no hay nada con qué contar en este periodo.',
-                style: muted,
-              )
-            else ...[
-              RoundedProgress(
-                value: spent,
-                color: spent > 1
-                    ? colors.expense
-                    : spent >= 0.8
-                    ? colors.variable
-                    : colors.income,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                spent > 1
-                    ? 'Llevas gastado más de lo que tienes '
-                          '(${formatPercent(spent)})'
-                    : 'Llevas gastado el ${formatPercent(spent)} de lo que '
-                          'tienes',
-                style: muted,
-              ),
-            ],
-            const SizedBox(height: 12),
-            for (final (label, cents, color) in rows)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(label)),
-                    Text(
-                      formatMoney(cents, signed: true),
-                      style: TextStyle(
-                        color: color,
-                        fontFeatures: kTabularFigures,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            if (carryText(carry) case final text?) ...[
-              const SizedBox(height: 8),
-              Text(
-                text,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            FilledButton.tonalIcon(
+          ),
+          const SizedBox(height: 12),
+          RoundedProgress(
+            value: ratio == null ? 0 : ratio.clamp(0, 1).toDouble(),
+            color: color,
+            height: 12,
+          ),
+          const SizedBox(height: 8),
+          _Muted(
+            ratio != null && ratio >= 0
+                ? 'Libre: ${formatMoneyShort(s.free)} · próximo cobro ≈ $until'
+                : 'Próximo cobro ≈ $until',
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: GlassButton(
               key: paydayButtonKey,
+              icon: Icons.payments_rounded,
+              label: 'Me pagaron',
               onPressed: () => unawaited(showPaydaySheet(context)),
-              icon: const Icon(Icons.payments_rounded),
-              label: const Text('Me pagaron'),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// Pagos de fijos de mañana al día antes del próximo cobro estimado. El más
-/// próximo de cada fijo tiene "Ya lo pagué".
-class _PendingList extends StatelessWidget {
-  const _PendingList({required this.summary, required this.today});
+/// Barra de ahorro: lo apartado en el periodo contra la meta (el % de lo que
+/// entró que se eligió en Ajustes). Tocarla abre Ahorros.
+class _SavingsCard extends StatelessWidget {
+  const _SavingsCard({required this.summary, required this.goalPercent});
 
   final PeriodSummary summary;
+  final int goalPercent;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = context.appColors;
+    final goal = summary.savingsGoal(goalPercent);
+    final saved = summary.netSaved;
+    final ratio = goal <= 0 ? null : saved / goal;
+
+    return GlassCard(
+      onTap: () => Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => const SavingsScreen())),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.savings_rounded, color: colors.saving),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  ratio == null
+                      ? 'Ahorro'
+                      : ratio >= 1
+                      ? 'Ahorro: ¡llegaste a tu meta!'
+                      : 'Ahorro: llevas el '
+                            '${formatPercent(ratio.clamp(0, 1).toDouble())} '
+                            'de tu meta',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          RoundedProgress(
+            value: ratio == null ? 0 : ratio.clamp(0, 1).toDouble(),
+            color: colors.saving,
+            height: 12,
+          ),
+          const SizedBox(height: 8),
+          _Muted(
+            ratio == null
+                ? goalPercent == 0
+                      ? 'Sin meta de ahorro (se elige en Ajustes).'
+                      : 'Tu meta sale de lo que entra en el periodo.'
+                : 'Apartaste ${formatMoneyShort(saved < 0 ? 0 : saved)} de '
+                      '${formatMoneyShort(goal)} ($goalPercent % de lo que '
+                      'entró)',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Los próximos pagos de gastos y apartados fijos, en pequeño. Tocar uno
+/// pregunta si ya se pagó ("Ya lo pagué").
+class _UpcomingList extends StatelessWidget {
+  const _UpcomingList({required this.state, required this.today});
+
+  final AppState state;
   final DateTime today;
 
   Future<void> _payEarly(BuildContext context, UpcomingPayment p) async {
-    final state = AppScope.read(context);
     final messenger = ScaffoldMessenger.of(context);
     final r = p.recurring;
     final saving = r.kind == TxnKind.saving;
@@ -506,91 +414,66 @@ class _PendingList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final pending = summary.pending;
-    if (pending.isEmpty) {
-      return _Muted(
-        summary.nextPayday.isAfter(addDays(today, 1))
-            ? 'Nada por pagar antes del '
-                  '${formatDayMonthShort(summary.nextPayday, today)}.'
-            : 'Nada por pagar por ahora.',
-      );
-    }
-    final state = AppScope.of(context);
     final theme = Theme.of(context);
-    final colors = context.appColors;
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final payments = [
+      for (final p in upcomingPayments(
+        state.recurring,
+        addDays(today, 1),
+        addDays(today, 30),
+      ))
+        if (p.recurring.kind == TxnKind.expense ||
+            p.recurring.kind == TxnKind.saving)
+          p,
+    ].take(kUpcomingOnHome).toList();
+    if (payments.isEmpty) {
+      return const _Muted('Nada por pagar en los próximos 30 días.');
+    }
+    // "Ya lo pagué" solo en el pago más próximo de cada fijo.
     final seen = <int>{};
     return Column(
       children: [
-        for (final p in pending)
-          _pendingRow(
-            context,
-            p,
-            first: seen.add(p.recurring.id!),
-            state: state,
-            theme: theme,
-            colors: colors,
-          ),
+        for (final p in payments)
+          _row(context, p, first: seen.add(p.recurring.id!), muted: muted),
       ],
     );
   }
 
-  Widget _pendingRow(
+  Widget _row(
     BuildContext context,
     UpcomingPayment p, {
     required bool first,
-    required AppState state,
-    required ThemeData theme,
-    required AppColors colors,
+    required TextStyle? muted,
   }) {
     final r = p.recurring;
-    final saving = r.kind == TxnKind.saving;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          CategoryAvatar(category: state.categoryById(r.categoryId), size: 32),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(r.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text(
-                  saving
-                      ? '${relativeDayLabel(p.date, today)} · apartado'
-                      : relativeDayLabel(p.date, today),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+    return InkWell(
+      onTap: first ? () => unawaited(_payEarly(context, p)) : null,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Icon(
+              r.kind == TxnKind.saving
+                  ? Icons.savings_outlined
+                  : Icons.event_outlined,
+              size: 18,
+              color: muted?.color,
             ),
-          ),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                formatMoney(-r.amountCents, signed: true),
-                style: TextStyle(
-                  color: colors.kind(r.kind),
-                  fontFeatures: kTabularFigures,
-                ),
-              ),
-              if (first)
-                TextButton(
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(0, 32),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  onPressed: () => unawaited(_payEarly(context, p)),
-                  child: Text(saving ? 'Ya lo aparté' : 'Ya lo pagué'),
-                ),
-            ],
-          ),
-        ],
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(r.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${relativeDayLabel(p.date, today)} · '
+              '${formatMoneyShort(r.amountCents)}',
+              style: muted,
+            ),
+          ],
+        ),
       ),
     );
   }

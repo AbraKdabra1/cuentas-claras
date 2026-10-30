@@ -1,7 +1,6 @@
 import 'package:cuentas_claras/app.dart';
 import 'package:cuentas_claras/data/models.dart';
 import 'package:cuentas_claras/state/app_state.dart';
-import 'package:cuentas_claras/ui/screens/more_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -41,11 +40,40 @@ Finder kindSegment(String label) => find.descendant(
 Finder textIn(Type type, String text) =>
     find.descendant(of: find.byType(type), matching: find.text(text));
 
+/// La lista vertical de la pantalla que se ve. Las pestañas son un PageView
+/// horizontal, que también se desplaza: sin esto, `scrollUntilVisible` no
+/// sabe cuál mover.
+Finder get verticalList => find
+    .byWidgetPredicate((w) => w is Scrollable && w.axis == Axis.vertical)
+    .first;
+
+/// `scrollUntilVisible` sobre [verticalList] (o la lista que se indique).
+Future<void> scrollDown(
+  WidgetTester tester,
+  Finder finder,
+  double delta, {
+  Finder? scrollable,
+}) => tester.scrollUntilVisible(
+  finder,
+  delta,
+  scrollable: scrollable ?? verticalList,
+);
+
 Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
   // Primero se asienta: tras escribir, el campo enfocado se vuelve a
   // desplazar a la vista en el siguiente frame y desharía ensureVisible.
   await tester.pumpAndSettle();
-  await tester.ensureVisible(finder);
+  // Solo se desplaza lo necesario: `tester.ensureVisible` alinea el widget
+  // al borde y movería el PageView de las pestañas.
+  final element = tester.element(finder);
+  await Scrollable.ensureVisible(
+    element,
+    alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+  );
+  await Scrollable.ensureVisible(
+    element,
+    alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+  );
   await tester.pumpAndSettle();
   await tester.tap(finder);
   await tester.pumpAndSettle();
@@ -62,11 +90,13 @@ Future<void> openMoreOptions(WidgetTester tester) =>
 Future<void> goBack(WidgetTester tester) =>
     tapAndSettle(tester, find.byTooltip('Atrás'));
 
-/// Abre una pantalla de la pestaña Más: Fijos, Deudas, Ahorros o Ajustes.
-Future<void> openMore(WidgetTester tester, String item) async {
-  await tapAndSettle(tester, navItem('Más'));
-  await tapAndSettle(tester, textIn(MoreScreen, item));
-}
+/// Abre una pestaña de la barra inferior.
+Future<void> openTab(WidgetTester tester, String label) =>
+    tapAndSettle(tester, navItem(label));
+
+/// Despliega una banda plegada (su encabezado tiene el título).
+Future<void> expandSection(WidgetTester tester, String title) =>
+    tapAndSettle(tester, find.text(title));
 
 /// Simula mandar la app a segundo plano y volver (las transiciones deben ir
 /// paso a paso, como en el teléfono).
