@@ -50,13 +50,16 @@ void main() {
 
     test('los interruptores quitan sus avisos', () async {
       await s.saveRecurring(canva(s));
-      expect(fake.scheduled.map((r) => r.title), contains('Llegó tu quincena'));
+      // Cobro el 15 oct: sin fijo de cobro manual, se espera en 15 días.
+      await s.registerPayday(cents: 1500000, date: d(2026, 10, 15));
+      expect(s.nextExpectedPayday, d(2026, 10, 30));
+      expect(fake.scheduled.map((r) => r.title), contains('¿Ya te pagaron?'));
 
-      await s.setRemindQuincena(false);
-      expect(s.remindQuincena, isFalse);
+      await s.setRemindPayday(false);
+      expect(s.remindPayday, isFalse);
       expect(
         fake.scheduled.map((r) => r.title),
-        isNot(contains('Llegó tu quincena')),
+        isNot(contains('¿Ya te pagaron?')),
       );
 
       await s.setRemindPayments(false);
@@ -70,11 +73,9 @@ void main() {
       expect(s.settings[SettingKeys.notifPermissionAsked], '1');
     });
 
-    test('tocar un aviso pide abrir la quincena actual', () {
-      s.shiftQuincena(2);
-      s.requestShowQuincena();
-      expect(s.quincenaJump.value, isTrue);
-      expect(s.quincena, s.currentQuincena);
+    test('tocar un aviso pide volver a Inicio', () {
+      s.requestShowHome();
+      expect(s.homeJump.value, isTrue);
     });
   });
 

@@ -6,7 +6,7 @@ import 'package:cuentas_claras/data/models.dart';
 import 'package:cuentas_claras/state/app_state.dart';
 import 'package:cuentas_claras/state/stats.dart';
 import 'package:cuentas_claras/state/txn_filter.dart';
-import 'package:cuentas_claras/ui/screens/summary_screen.dart';
+import 'package:cuentas_claras/ui/screens/month_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/test_state.dart';

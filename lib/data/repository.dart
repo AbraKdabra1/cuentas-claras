@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../core/dates.dart';
+import '../core/periods.dart';
 import '../core/recurrence.dart';
 import 'database.dart';
 import 'models.dart';
@@ -11,7 +12,8 @@ abstract final class SettingKeys {
   static const lastBackup = 'last_backup';
 
   // Fase 10 (CLAUDE.md §5e). Los interruptores son '0'/'1'; si faltan,
-  // están encendidos.
+  // están encendidos. Desde la fase 11 el de quincena es el de "¿Ya te
+  // pagaron?" (§5f): se conserva la clave para no perder lo elegido.
   static const remindersQuincena = 'reminders_quincena';
   static const remindersPayments = 'reminders_payments';
   static const autoBackup = 'auto_backup';
@@ -39,8 +41,9 @@ class Repository {
     String? path,
     DateTime Function()? clock,
   }) async {
-    final db = await openAppDatabase(factory: factory, path: path);
-    return Repository._(db, clock ?? DateTime.now);
+    final now = clock ?? DateTime.now;
+    final db = await openAppDatabase(factory: factory, path: path, clock: now);
+    return Repository._(db, now);
   }
 
   Future<void> close() => db.close();
@@ -121,14 +124,47 @@ class Repository {
     await db.update('recurring', map, where: 'id = ?', whereArgs: [r.id]);
   }
 
-  /// Pausar = `active = 0`. Al reactivar, `generated_until = ayer` para no
-  /// cobrar el periodo pausado.
-  Future<void> setRecurringActive(int id, bool active, DateTime today) async {
+  /// Pausar = `active = 0`. Al reactivar se retoma desde hoy (ver
+  /// [resumeRecurring]) para no cobrar el periodo pausado.
+  Future<void> setRecurringActive(int id, bool active, DateTime today) {
+    return db.transaction((tx) async {
+      await tx.update(
+        'recurring',
+        {'active': active ? 1 : 0},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (active) await _resumeFrom(tx, id, today);
+    });
+  }
+
+  /// Retoma un fijo (reactivado, o que dejó de ser de cobro manual) sin
+  /// cobrar lo que pasó: `generated_until` = ayer, o el que tenía si ya iba
+  /// más adelante por un pago adelantado con "Ya lo pagué".
+  Future<void> resumeRecurring(int id, DateTime today) =>
+      _resumeFrom(db, id, today);
+
+  static Future<void> _resumeFrom(
+    DatabaseExecutor db,
+    int id,
+    DateTime today,
+  ) async {
+    final rows = await db.query(
+      'recurring',
+      columns: ['generated_until'],
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    final yesterday = addDays(dateOnly(today), -1);
+    final gu = rows.isEmpty
+        ? null
+        : tryParseYmd(rows.first['generated_until'] as String?);
     await db.update(
       'recurring',
       {
-        'active': active ? 1 : 0,
-        if (active) 'generated_until': toYmd(addDays(dateOnly(today), -1)),
+        'generated_until': toYmd(
+          gu == null ? yesterday : maxDate(gu, yesterday),
+        ),
       },
       where: 'id = ?',
       whereArgs: [id],
@@ -136,10 +172,9 @@ class Repository {
   }
 
   /// Borra un fijo. Sus movimientos se conservan (con `recurring_id = NULL`)
-  /// salvo que `deleteTxns` sea `true`. Sus palomitas de quincena se borran.
+  /// salvo que `deleteTxns` sea `true`.
   Future<void> deleteRecurring(int id, {bool deleteTxns = false}) {
     return db.transaction((tx) async {
-      await tx.delete('set_asides', where: 'recurring_id = ?', whereArgs: [id]);
       if (deleteTxns) {
         await tx.delete('txns', where: 'recurring_id = ?', whereArgs: [id]);
       } else {
@@ -154,15 +189,36 @@ class Repository {
     });
   }
 
+  /// El movimiento que registra un pago del fijo `r` en `date`.
+  static Map<String, Object?> _paymentRow(
+    Recurring r,
+    DateTime date,
+    String createdAt,
+  ) => {
+    'date': toYmd(date),
+    'kind': r.kind.code,
+    'nature': Nature.fixed.code,
+    'category_id': r.categoryId,
+    'amount_cents': r.amountCents,
+    'note': r.name,
+    'recurring_id': r.id,
+    'created_at': createdAt,
+    'debt_id': r.debtId,
+  };
+
   /// Crea los movimientos de los fijos activos que vencieron en
   /// `(generated_until, today]` (o desde `start_date` si nunca se generó) y
   /// avanza `generated_until`. Idempotente: correrlo dos veces el mismo día no
-  /// duplica nada. Devuelve cuántos movimientos creó.
+  /// duplica nada. Los de cobro manual no se registran solos (§5f). Devuelve
+  /// cuántos movimientos creó.
   Future<int> generateDue(DateTime today) {
     final t = dateOnly(today);
     final createdAt = _now().toIso8601String();
     return db.transaction((tx) async {
-      final rows = await tx.query('recurring', where: 'active = 1');
+      final rows = await tx.query(
+        'recurring',
+        where: 'active = 1 AND manual = 0',
+      );
       var created = 0;
       for (final r in rows.map(Recurring.fromMap)) {
         final gu = r.generatedUntil;
@@ -177,17 +233,7 @@ class Repository {
           t,
         );
         for (final d in dates) {
-          await tx.insert('txns', {
-            'date': toYmd(d),
-            'kind': r.kind.code,
-            'nature': Nature.fixed.code,
-            'category_id': r.categoryId,
-            'amount_cents': r.amountCents,
-            'note': r.name,
-            'recurring_id': r.id,
-            'created_at': createdAt,
-            'debt_id': r.debtId,
-          });
+          await tx.insert('txns', _paymentRow(r, d, createdAt));
         }
         created += dates.length;
         await tx.update(
@@ -198,6 +244,23 @@ class Repository {
         );
       }
       return created;
+    });
+  }
+
+  /// "Ya lo pagué" (§5f): registra hoy el pago de `due` del fijo, igual que lo
+  /// haría [generateDue], y lo da por generado para que no se repita.
+  Future<void> payEarly(Recurring r, DateTime due, DateTime today) {
+    return db.transaction((tx) async {
+      await tx.insert(
+        'txns',
+        _paymentRow(r, dateOnly(today), _now().toIso8601String()),
+      );
+      await tx.update(
+        'recurring',
+        {'generated_until': toYmd(dateOnly(due))},
+        where: 'id = ?',
+        whereArgs: [r.id],
+      );
     });
   }
 
@@ -264,25 +327,100 @@ class Repository {
   Future<void> deleteDebtMove(int id) =>
       db.delete('debt_moves', where: 'id = ?', whereArgs: [id]);
 
-  // ------------------------------------------------------- quincena (§5d)
+  // -------------------------------------------------------- periodos (§5f)
 
-  Future<List<SetAside>> getSetAsides() async {
-    final rows = await db.query('set_asides', orderBy: 'quincena, id');
-    return rows.map(SetAside.fromMap).toList();
+  /// Del más antiguo al abierto.
+  Future<List<Period>> getPeriods() async {
+    final rows = await db.query('periods', orderBy: 'start_date, id');
+    return rows.map(Period.fromMap).toList();
   }
 
-  /// Palomea un fijo en una quincena (si ya estaba, reemplaza el monto).
-  Future<void> markSetAside(SetAside s) => db.insert(
-    'set_asides',
-    s.toMap()..remove('id'),
-    conflictAlgorithm: ConflictAlgorithm.replace,
-  );
+  /// "Me pagaron": registra el ingreso y abre su periodo; el que contenía esa
+  /// fecha se cierra el día anterior (si la fecha cae en uno ya cerrado, lo
+  /// parte en dos). Devuelve el id del periodo nuevo.
+  Future<int> registerPayday(Txn income) {
+    return db.transaction((tx) async {
+      final txnId = await tx.insert('txns', income.toMap());
+      final id = await tx.insert('periods', {
+        'start_date': toYmd(income.date),
+        'income_txn_id': txnId,
+        'carry_cents': 0,
+      });
+      await _recalcPeriods(tx);
+      return id;
+    });
+  }
 
-  Future<void> unmarkSetAside(int recurringId, String quincena) => db.delete(
-    'set_asides',
-    where: 'recurring_id = ? AND quincena = ?',
-    whereArgs: [recurringId, quincena],
-  );
+  /// Vuelve a poner un periodo (al deshacer el borrado de su cobro).
+  Future<void> insertPeriod(Period p) => db.insert('periods', p.toMap());
+
+  /// Anota qué se hizo con el sobrante de un periodo cerrado. Con `saving`
+  /// (el apartado del sobrante) también lo registra.
+  Future<void> setLeftover(int periodId, Leftover leftover, {Txn? saving}) {
+    return db.transaction((tx) async {
+      if (saving != null) await tx.insert('txns', saving.toMap());
+      await tx.update(
+        'periods',
+        {'leftover': leftover.code},
+        where: 'id = ?',
+        whereArgs: [periodId],
+      );
+      await _recalcPeriods(tx);
+    });
+  }
+
+  /// Recalcula los límites de los periodos con las fechas de sus cobros y lo
+  /// que pasó de cada uno al siguiente (en cadena desde el primero, que
+  /// empieza en 0). Quita los periodos cuyo cobro ya no existe.
+  Future<void> recalcPeriods() => db.transaction(_recalcPeriods);
+
+  static Future<void> _recalcPeriods(Transaction tx) async {
+    await tx.delete(
+      'periods',
+      where: 'income_txn_id NOT IN (SELECT id FROM txns)',
+    );
+    final rows = await tx.rawQuery(
+      'SELECT p.*, t.date AS paid_on FROM periods p '
+      'JOIN txns t ON t.id = p.income_txn_id ORDER BY t.date, p.id',
+    );
+    final bounds = periodBounds([
+      for (final r in rows) parseYmd(r['paid_on']! as String),
+    ]);
+    var carry = 0;
+    for (final (i, r) in rows.indexed) {
+      final b = bounds[i];
+      final values = <String, Object?>{
+        'start_date': toYmd(b.start),
+        'end_date': b.end == null ? null : toYmd(b.end!),
+        'carry_cents': carry,
+      };
+      if (values.entries.any((e) => r[e.key] != e.value)) {
+        await tx.update(
+          'periods',
+          values,
+          where: 'id = ?',
+          whereArgs: [r['id']],
+        );
+      }
+      // Lo que sobró (o faltó) de este periodo pasa al siguiente.
+      if (b.end case final end?) carry += await _netBetween(tx, b.start, end);
+    }
+  }
+
+  /// Ingresos + retiros − gastos − apartados entre dos fechas (inclusivas).
+  static Future<int> _netBetween(
+    DatabaseExecutor db,
+    DateTime from,
+    DateTime to,
+  ) async {
+    final rows = await db.rawQuery(
+      "SELECT COALESCE(SUM(CASE WHEN kind IN ('income', 'withdrawal') "
+      'THEN amount_cents ELSE -amount_cents END), 0) AS net '
+      'FROM txns WHERE date >= ? AND date <= ?',
+      [toYmd(from), toYmd(to)],
+    );
+    return (rows.first['net']! as num).toInt();
+  }
 
   // ------------------------------------------------------------------ ajustes
 
@@ -314,6 +452,7 @@ class Repository {
     'debts',
     'debt_moves',
     'set_asides',
+    'periods',
   ];
   static const backupFormat = 'cuentas_claras_backup';
   static const backupFormatVersion = 1;
@@ -360,6 +499,8 @@ class Repository {
       data['debt_moves']!.forEach(DebtMove.fromMap);
       // Los de antes de la v4 no traen palomitas de quincena: quedan vacías.
       data['set_asides']!.forEach(SetAside.fromMap);
+      // Los de antes de la v5 no traen periodos: se arman al restaurar.
+      data['periods']!.forEach(Period.fromMap);
     } catch (e) {
       throw BackupException('El respaldo está dañado o incompleto.');
     }
@@ -378,6 +519,9 @@ class Repository {
       // Un respaldo anterior a los apartados (v1–v2) no trae categoría de
       // ahorro.
       await tx.execute(kEnsureSavingCategorySql);
+      // Uno anterior a la v5 se pone al día como en la migración: cobro
+      // manual y primer periodo.
+      if (dbVersion < 5) await applyPeriodsV5(tx, _now());
       // Lo que hay ahora es justo lo de ese respaldo: cuenta como respaldado
       // ese día (si no, el aviso de respaldo saldría en cuanto se restaura).
       final exported = DateTime.tryParse('${snap['exported_at']}');

@@ -34,12 +34,26 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
 - La carpeta `_setup/` solo tiene los scripts que dejaron listo este entorno. No es parte de la app:
   agrégala al `.gitignore` y no la toques.
 
+### Entorno de la otra PC (usuario `caop`, revisado el 30-oct-2026)
+
+- Flutter **3.47.7 (Dart 3.13.5)** en `C:\Users\caop\develop\flutter` (instalado el 30-oct-2026 con
+  `git clone --branch 3.47.7`; telemetría apagada). **No está en el PATH**: llámalo con la ruta
+  completa (`C:\Users\caop\develop\flutter\bin\flutter.bat`). El del PATH es un 3.44.5 viejo en
+  `C:\Users\caop\Documents\Development\flutter` que no alcanza para `sdk: ^3.13.5`; no lo uses.
+- Android SDK en `C:\Users\caop\AppData\Local\Android\sdk`; Java 21 del JBR de Android Studio (en
+  esta PC sí es 21). Faltan licencias de Android: `flutter doctor --android-licenses` (las acepta Abraham).
+- No está la llave: `android/key.properties` apunta a `C:/Users/caop8/keys/`. Aquí solo se compila
+  el APK de prueba (`--profile`, firma de depuración); el release se compila en GitHub.
+- Git rechaza la carpeta por "dubious ownership" (disco externo sin dueños): usa
+  `git -c safe.directory=<ruta>` o agrégala una vez a `safe.directory` global.
+
 ## 2. Qué debe hacer (alcance v1)
 
 1. **Registrar en segundos** un gasto o ingreso: monto, categoría, tipo (Fijo / Variable / Único),
    fecha (hoy por defecto) y concepto opcional.
 2. **Fijos que se registran solos:** sueldo, renta, teléfono, suscripciones, etc. Se capturan una vez
    con su frecuencia y la app crea el movimiento cada vez que vence, aunque la app no se abra ese día.
+   Desde la fase 11 el sueldo quincenal es de **cobro manual** ("Me pagaron", §5f).
 3. **Resumen del mes:** cuánto entró, cuánto salió, cuánto queda, % de ahorro, gasto por tipo,
    presupuesto por categoría, próximos pagos fijos y últimos movimientos.
 4. **Análisis del año** con gráficas: ingresos vs gastos por mes, tipo de gasto por mes, gasto por
@@ -60,6 +74,10 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
 10. **Gasto diario, avisos y respaldo automático** (pedido el 20-oct-2026, fase 10): "Hoy puedes
     gastar $X" según la quincena; avisos el día de quincena y un día antes de cada cobro; respaldo
     automático semanal en Descargas. Reglas en §5e.
+11. **Periodos de cobro a cobro** (pedido el 30-oct-2026, fase 11): simplificar. Inicio dice cuánto
+    queda **libre para gastar hasta el siguiente cobro**; el sueldo se registra con "Me pagaron" y
+    abre un periodo nuevo. **Reemplaza** la vista por quincena (punto 9) y "Hoy puedes gastar"
+    (punto 10). Reglas en §5f.
 
 Fuera de v1 (ideas para después, no las hagas sin que las pida): bloqueo con PIN/huella,
 recordatorio diario para registrar gastos, widget de pantalla de inicio, exportar .xlsx real,
@@ -256,6 +274,9 @@ ALTER TABLE recurring ADD COLUMN debt_id INTEGER;   -- sus movimientos generados
 
 ## 5d. Vista por quincena (fase 9; Abraham eligió "Quincena con palomitas")
 
+> **Retirada en la fase 11 (§5f).** Se conserva como historia: la tabla `set_asides` sigue en la
+> BD y en el respaldo, pero la app ya no la usa.
+
 - **Quincenas:** empiezan el día de pago y terminan el día antes del siguiente. Los días de pago
   son los del ingreso fijo quincenal activo de mayor monto (sus dos días, como en
   `biweeklyDaysInMonth`); si no hay, 15 y último. Con 15 y último: 15–30 oct y 31 oct–14 nov
@@ -297,6 +318,10 @@ ALTER TABLE recurring ADD COLUMN debt_id INTEGER;   -- sus movimientos generados
 
 ## 5e. Gasto diario, avisos y respaldo automático (fase 10)
 
+> **Fase 11 (§5f):** se quitaron "Hoy puedes gastar" y el aviso "Llegó tu quincena" (su
+> interruptor es ahora el de "¿Ya te pagaron?"); el aviso de pagos ya no dice "llevas / te falta".
+> El respaldo automático sigue igual.
+
 - **Hoy puedes gastar** (solo en la quincena actual y si entra algo en ella): por día =
   (para variables − gastado fuera de los fijos *antes de hoy*) ÷ días que faltan de la quincena
   contando hoy, redondeado hacia abajo a pesos. Hoy te quedan = por día − gastado hoy fuera de los
@@ -324,56 +349,167 @@ ALTER TABLE recurring ADD COLUMN debt_id INTEGER;   -- sus movimientos generados
   (avisos y archivos) van detrás de `ReminderScheduler` y `AutoBackupGateway` para probarlas con
   dobles.
 
+## 5f. Periodos de cobro a cobro (fase 11; pedido el 30-oct-2026)
+
+La app deja de organizarse por mes y por quincena para el día a día: lo que importa es cuánto queda
+**desde que me pagaron hasta el siguiente cobro**. Reemplaza la vista por quincena (§5d) y "Hoy
+puedes gastar" (§5e). Funciones puras en `lib/core/periods.dart` (límites, duración estimada) y
+`lib/state/period_stats.dart` (Libre, pendientes).
+
+**Periodos.** Esquema **v5** con migración en `onUpgrade`; no se borra ningún dato.
+
+```sql
+CREATE TABLE periods(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  start_date TEXT NOT NULL,                -- fecha del cobro que lo abrió
+  end_date TEXT,                           -- día antes del siguiente cobro; NULL = abierto
+  income_txn_id INTEGER NOT NULL UNIQUE,   -- el ingreso registrado con "Me pagaron"
+  carry_cents INTEGER NOT NULL DEFAULT 0,  -- lo que pasó del periodo anterior (negativo = faltante)
+  leftover TEXT                            -- su sobrante al cerrarse: NULL/'carry' (pasó) | 'saving'
+);
+ALTER TABLE recurring ADD COLUMN manual INTEGER NOT NULL DEFAULT 0;  -- 1 = cobro manual
+```
+
+- Un periodo empieza el día de su cobro y termina el día antes del siguiente; solo el último está
+  abierto. Los límites salen siempre de las fechas de los cobros ordenadas: no se enciman ni dejan
+  huecos. No se permiten dos cobros el mismo día ni cobros con fecha futura.
+- Un movimiento pertenece al periodo que contiene su fecha. Lo anterior al primer periodo no es de
+  ninguno (sigue en Movimientos y Análisis).
+- **Me pagaron** (botón en Inicio): monto (sugiere el del último cobro; si no hay, el del fijo de
+  cobro manual de mayor monto) y fecha (hoy, editable). Al guardar, en una transacción: registra el
+  ingreso (`nature='fixed'`, categoría y `recurring_id` del fijo de cobro manual si hay; si no,
+  categoría del último cobro o "Sueldo"), cierra el periodo que contiene esa fecha el día anterior y
+  abre uno nuevo. Un cobro con fecha pasada que cae en un periodo ya cerrado lo parte en dos.
+- **Editar o borrar el cobro** (en Movimientos, que avisa que ese ingreso abrió un periodo)
+  recalcula los límites. Borrarlo quita su periodo: el anterior se extiende hasta el siguiente cobro
+  o vuelve a quedar abierto. Un apartado de sobrante ya creado se conserva.
+- **Lo que pasó** (`carry_cents`) = ingresos + lo que pasó − gastos − apartados + retiros del
+  periodo anterior; el primer periodo empieza en 0. Se recalcula en cadena cada vez que cambia un
+  cobro o un movimiento de un periodo cerrado; nunca se captura a mano.
+- **Migración v5:** crea `periods`, marca como cobro manual **todos** los ingresos fijos quincenales
+  y abre el primer periodo en el último ingreso de sueldo registrado (el más reciente hasta hoy de
+  un fijo de cobro manual o de la categoría "Sueldo"). Si no hay ninguno no crea periodos e Inicio
+  pide registrar el último cobro. Restaurar un respaldo de antes de la v5 aplica lo mismo. El
+  respaldo JSON incluye `periods`.
+
+**Al cerrar un periodo** (justo después de guardar "Me pagaron"):
+- Si sobró: "Te sobraron $X. ¿Pasarlos al nuevo periodo o mandarlos a ahorro?". A ahorro crea un
+  apartado por el sobrante (categoría de ahorro elegible, la primera por defecto) fechado el último
+  día del periodo cerrado, así lo que pasa queda en 0. Si cierra la pregunta sin elegir, se pasa.
+- Si faltó: no pregunta. Se descuenta del nuevo periodo (lo que pasó es negativo) y la tarjeta de
+  Libre lo dice: "Faltaron $X del periodo anterior".
+
+**Cobro manual.**
+- El sueldo ya no se genera solo: `generateDue` se salta los fijos con `manual = 1`. En el editor de
+  fijos de ingreso hay un interruptor "Cobro manual" (encendido por defecto si es quincenal). Siguen
+  en Fijos ("Cobro manual · días 15 y último") y cuentan en "Para variables".
+- **¿Ya te pagaron?** Fecha habitual = próximo día del fijo de cobro manual (si no hay, el próximo
+  cobro estimado). Desde ese día Inicio muestra el aviso con el botón "Me pagaron" hasta que se
+  registre el cobro; con el interruptor encendido, también una notificación a las 9:00 ese día. No
+  sale si ya hubo un cobro en los 5 días anteriores a esa fecha (pagaron antes).
+- Otros ingresos (capturados o de fijos que no son de cobro manual) se suman al periodo abierto
+  sin cerrarlo.
+
+**Libre para gastar** (periodo abierto):
+- Libre = ingresos del periodo + lo que pasó − gastos − (apartados − retiros) − pendientes.
+- Pendientes = pagos de gastos fijos y apartados fijos activos con fecha **después de hoy y antes
+  del próximo cobro estimado** (lo de hoy ya se generó). Próximo cobro estimado = inicio del periodo
+  + duración estimada; duración estimada = promedio en días de los últimos periodos cerrados (hasta
+  6), redondeado; 15 si no hay historial. Si esa fecha ya pasó, no hay pendientes.
+- Barra de lo gastado: gastos del periodo contra ingresos + lo que pasó, con los colores de los
+  presupuestos.
+- **Por pagar antes del próximo cobro:** los pendientes por fecha, cada uno con "Ya lo pagué", que
+  registra hoy el movimiento igual que `generateDue` (fijo, `recurring_id`, nombre, deuda ligada) y
+  pone `generated_until` en la fecha de ese pago para que no se repita. Solo el pago más próximo de
+  cada fijo tiene el botón. Al reactivar un fijo pausado, `generated_until` = el mayor entre ayer y
+  el que tenía (para no repetir un pago adelantado).
+
+**Inicio** muestra solo, en este orden: aviso "¿Ya te pagaron?" (si toca); tarjeta **Libre para
+gastar** (periodo "desde el 15 oct · próximo cobro ≈ 31 oct", barra de lo gastado, lo que pasó o
+faltó, botón "Me pagaron"); **Por pagar antes del próximo cobro**; **últimos 5 movimientos** con
+"Ver todos"; botón flotante "+ Gasto". Se conserva el aviso de respaldo (§6) porque protege los
+datos. Sin periodos: tarjeta "Registra tu último cobro para empezar". Sin selector de mes.
+
+**Se quita:** "Hoy puedes gastar", la vista Quincena con palomitas (la tabla `set_asides` se
+conserva y sigue en el respaldo, pero la app ya no la lee ni escribe), y de Inicio las tarjetas de
+quincena, deudas, apartado y próximos pagos. El aviso "Llegó tu quincena" se reemplaza por "¿Ya te
+pagaron?" (usa el mismo interruptor `reminders_quincena`, con otro texto en Ajustes). El aviso un
+día antes de cada cobro sigue, sin "llevas / te falta". Tocar un aviso abre Inicio.
+
+**Navegación:** barra inferior **Inicio · Movimientos · Análisis · Más**. Más es una lista que abre
+**Fijos** y **Deudas** (cada una con su botón +), **Ahorros** (saldo apartado total y por categoría,
+sus apartados y retiros, botones Apartar y Retirar) y **Ajustes**. Tocar otra pestaña o un aviso
+cierra esas pantallas. Análisis tiene dos vistas:
+**Mes** (‹ octubre 2026 ›: tarjeta del mes, % de ahorro contra la meta, gasto por tipo y
+presupuestos por categoría, lo que antes estaba en Inicio) y **Año** (lo de §6).
+
+**Captura:** a la vista solo un título ("Nuevo gasto"…), monto (foco automático), categorías y
+Guardar. **Más opciones** (plegado, con un resumen "Gasto · Variable · Hoy"; abierto al editar y al
+registrar algo ligado a una deuda) tiene Gasto / Ingreso / Ahorro, fecha, nota, tipo (Variable /
+Único / Fijo, con "Repetir automáticamente") y la deuda ligada. "+ Gasto" abre como gasto;
+Movimientos y Ahorros abren la misma hoja con el tipo que toque. Al elegir Ingreso, una línea
+sugiere usar "Me pagaron" para el sueldo. Un cobro se edita como "Editar cobro": avisa que abrió un
+periodo, no deja cambiar su tipo y valida la fecha (ni futura ni el día de otro cobro).
+
 ## 6. Pantallas
 
-Barra inferior (`NavigationBar`, `IndexedStack`): **Inicio · Movimientos · Fijos · Análisis · Ajustes**.
+Barra inferior (`NavigationBar`, `IndexedStack`), desde la fase 11 (§5f): **Inicio · Movimientos ·
+Análisis · Más**. Fijos, Deudas, Ahorros y Ajustes son pantallas aparte que se abren desde Más.
 
-**Captura (hoja inferior, desde el botón + de Inicio y Movimientos)**
-- Gasto / Ingreso (`SegmentedButton`); monto grande con teclado numérico y foco automático.
-- Tipo: Variable (por defecto) / Único / Fijo, con una línea de ayuda que cambia según el tipo.
+**Captura (hoja inferior, desde "+ Gasto" de Inicio, el + de Movimientos y Ahorros)**
+- A la vista: título, monto grande con teclado numérico y foco automático, categorías como chips
+  con ícono y Guardar. Lo demás va en "Más opciones" (§5f).
+- Más opciones: Gasto / Ingreso / Ahorro (`SegmentedButton`); tipo Variable (por defecto) / Único /
+  Fijo, con una línea de ayuda que cambia según el tipo; fecha (Hoy por defecto, selector en
+  español); concepto opcional; deuda ligada.
 - Si elige Fijo en un movimiento nuevo: interruptor "Repetir automáticamente" (encendido) y
   frecuencia. Al guardar crea el fijo (empieza en la fecha elegida) y su primer movimiento.
-- Categorías como chips con ícono; fecha (Hoy por defecto, selector en español); concepto opcional.
 - Al editar: botón Eliminar. Aceptar "1234.5", "1,234.50" o "12,5" como montos válidos.
 
-**Inicio (mes seleccionado, ‹ octubre 2026 ›, tocar el mes abre un selector de mes/año)**
-- Tarjeta principal: Disponible (ingresos − gastos), ingresos, gastos, barra de "has gastado el X %
-  de lo que entró", % de ahorro contra la meta (20 % por defecto, editable).
-- En el mes actual: "Faltan fijos por $X → quedarían $Y".
-- Gasto por tipo: barra apilada Fijo/Variable/Único con montos.
-- Por categoría: gastado vs presupuesto con barra verde/ámbar/roja; tocar abre Movimientos filtrado.
-- Próximos pagos fijos (30 días). Últimos 5 movimientos con "Ver todos".
+**Inicio (periodo abierto, §5f)**
 - Aviso de respaldo si hay ≥15 movimientos y no se respalda hace 30 días o nunca.
+- Aviso "¿Ya te pagaron?" desde la fecha habitual de cobro, con "Registrar cobro".
+- Tarjeta **Libre para gastar**: monto grande, "Desde el 15 oct · próximo cobro ≈ 30 oct", barra de
+  lo gastado, desglose (Entró, Pasó/Faltó del periodo anterior, Gastado, Apartado, Por pagar) y el
+  botón "Me pagaron". Sin periodos: "Registra tu último cobro para empezar".
+- **Por pagar antes del próximo cobro**, con "Ya lo pagué" en el pago más próximo de cada fijo.
+- Últimos 5 movimientos con "Ver todos". Botón flotante "+ Gasto".
 
 **Movimientos:** mes seleccionado, filtro Todo/Gastos/Ingresos, filtro por categoría y búsqueda
 (sin distinguir acentos). Lista agrupada por día con total del día ("Hoy", "Ayer", "Sáb 17 oct").
 Tocar edita; deslizar borra con "Deshacer" (quita el elemento de la lista en memoria *antes* de
 borrar en BD, o `Dismissible` lanza error).
 
-**Fijos:** totales mensuales equivalentes (ingresos fijos, gastos fijos, lo que queda para
-variables). Lista de ingresos fijos y gastos fijos con frecuencia ("Quincenal · días 15 y último",
-"Anual · 5 de marzo"), próximo pago y monto; pausados atenuados. Editor con nombre, tipo, monto,
-categoría, frecuencia, primer pago, fecha de fin opcional, pausar y eliminar.
+**Fijos (Más > Fijos):** totales mensuales equivalentes (ingresos fijos, gastos fijos, lo que queda
+para variables). Lista de ingresos fijos y gastos fijos con frecuencia ("Quincenal · días 15 y
+último", "Anual · 5 de marzo"), próximo pago ("Cobro manual · próximo: …" en los de cobro manual) y
+monto; pausados atenuados. Editor con nombre, tipo, monto, categoría, frecuencia, primer pago,
+fecha de fin opcional, "Cobro manual" (ingresos), pausar y eliminar.
 
-**Quincena (fase 9):** pestaña interna de Fijos (Fijos | Quincena | Deudas). ‹ Quincena del 15 oct ›,
-resumen (para fijos, apartado, entra, para variables, gastado fuera de los fijos) y lista de gastos
-y apartados fijos con su parte, palomita y lo que lleva para su pago. Reglas en §5d.
-
-**Deudas (fase 3b):** sección dentro de la pestaña Fijos (pestañas internas Fijos | Quincena |
-Deudas; la barra inferior se queda en 5). Arriba el total adeudado; por deuda: nombre, tipo, restante por
+**Deudas (Más > Deudas, fase 3b):** arriba el total adeudado; por deuda: nombre, tipo, restante por
 cubrir, barra de avance, y según el tipo "faltan N pagos · termina en mayo 2027" o "usado 45 % del
 límite". Detalle con su historial y acciones (abonar, pagar tarjeta, actualizar saldo, liquidar).
-En la captura, un gasto se puede ligar a una deuda ("Abono a…" / "Con tarjeta…"). En Inicio, una
-tarjeta "Deudas: te faltan $X".
+En la captura, un gasto se puede ligar a una deuda ("Abono a…" / "Con tarjeta…").
 
-**Análisis (año seleccionado):** tarjetas de ingresos, gastos, ahorro, % ahorro, gasto promedio
+**Ahorros (Más > Ahorros, fase 11):** ver §5f.
+
+**Análisis > Mes (mes seleccionado, ‹ octubre 2026 ›, tocar el mes abre un selector de mes/año;
+lo que antes estaba en Inicio):**
+- Tarjeta del mes: Disponible (ingresos − gastos), ingresos, gastos, barra de "has gastado el X %
+  de lo que entró", % de ahorro contra la meta (20 % por defecto, editable).
+- En el mes actual: "Faltan fijos por $X; al cerrar el mes quedarían $Y".
+- Gasto por tipo: barra apilada Fijo/Variable/Único con montos.
+- Por categoría: gastado vs presupuesto con barra verde/ámbar/roja; tocar abre Movimientos filtrado.
+
+**Análisis > Año (año seleccionado):** tarjetas de ingresos, gastos, ahorro, % ahorro, gasto promedio
 mensual (dividido entre meses con datos, no entre 12, porque empieza a usarla en octubre) y mes
 más caro. Gráficas: barras agrupadas ingresos vs gastos por mes; barras apiladas por tipo; dona por
 categoría (7 mayores + "Otras") con lista y %; línea de ahorro acumulado (hasta el mes actual si es
 el año en curso). Tabla compacta mes por mes. Tooltips táctiles con montos completos.
 
-**Ajustes:** Categorías (pestañas Gastos/Ingresos; crear, editar, borrar; si tiene movimientos se
-**archiva** en lugar de borrar), meta de ahorro (deslizador 0–50 %), Guardar respaldo (.json),
+**Ajustes (Más > Ajustes):** Categorías (pestañas Gastos/Ingresos/Ahorro; crear, editar, borrar; si
+tiene movimientos se **archiva** en lugar de borrar), meta de ahorro (deslizador 0–50 %), avisos
+("¿Ya te pagaron?" y "Un día antes de cada pago"), Guardar respaldo (.json),
 Restaurar respaldo (confirmar: reemplaza todo), Exportar a Excel (.csv del año o de todo, UTF-8
 con BOM para que Excel respete acentos), "Último respaldo: hace N días", versión y la nota "Tus
 datos se guardan solo en este teléfono".
@@ -388,12 +524,15 @@ teléfono de ~390 dp de ancho: nada debe desbordar.
 lib/
   main.dart                 abre BD, AppState.init(), runApp
   app.dart                  MaterialApp, tema, localización, AppScope (InheritedNotifier)
-  core/      dates.dart  money.dart  recurrence.dart          (puro, sin Flutter)
+  core/      dates.dart  money.dart  recurrence.dart  periods.dart  (puro, sin Flutter)
   data/      models.dart database.dart seed.dart repository.dart backup.dart (CSV)
-  state/     app_state.dart  stats.dart                        (stats puro)
+             reminder_scheduler.dart  auto_backup_gateway.dart  file_gateway.dart
+  state/     app_state.dart  stats.dart  period_stats.dart  debts.dart  reminders.dart  (puros
+             salvo app_state)
   ui/        home_shell.dart  theme.dart
-             screens/ summary, movements, recurring, analysis, settings, categories
-             sheets/  txn_editor, recurring_editor, category_editor
+             screens/ summary (Inicio), movements, analysis + month_view, more, recurring,
+                      debts_view, savings, settings, categories, debt_detail
+             sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor
              widgets/ period_switcher, category_avatar, txn_tile, charts, common
 test/
 ```
@@ -425,9 +564,21 @@ varios años son pocos miles) y recarga después de cada cambio.
 - Fase 10: monto diario (con y sin gasto hoy, pasado, sin ingresos); avisos de quincena y de
   pagos (texto, hora, agrupados, sin semanales, interruptores, solo reprograma si cambió);
   respaldo automático (cada 7 días, apagado, sin movimientos, fallo del canal).
+- Fase 11: límites de periodos (cierre del abierto el día anterior y apertura del nuevo; cobro con
+  fecha pasada, también dentro de un periodo cerrado; editar la fecha y borrar el cobro; no dos el
+  mismo día ni a futuro); lo que pasó en cadena (sobrante pasado, sobrante a ahorro deja 0,
+  faltante negativo, cambiar un movimiento de un periodo cerrado); Libre (pendientes antes del
+  próximo cobro estimado, promedio de duración, 15 días sin historial); "Ya lo pagué" no se repite
+  al generar ni al reactivar; el cobro manual no se genera solo; "¿Ya te pagaron?" (cuándo sale y
+  cuándo no); migración v4→v5 sin pérdida de datos (mismos conteos y totales, primer periodo en el
+  último sueldo, quincenales a cobro manual); restaurar un respaldo v4 hace lo mismo; el respaldo
+  incluye periodos. Widget: 4 pestañas, Más y sus 4 pantallas, "Me pagaron" y la captura plegada
+  sin desbordes.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
-  (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las 5
-  pestañas y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa `tester.runAsync`.
+  (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las 4
+  pestañas y las 4 pantallas de Más y abre la hoja de captura **sin errores de desbordamiento**. Con
+  BD usa `tester.runAsync`. La app está en español: para regresar usa `goBack` (tooltip "Atrás"),
+  no `tester.pageBack()` (busca "Back").
 
 Puerta de cada fase: `flutter analyze` sin errores ni warnings y `flutter test` en verde.
 
@@ -485,6 +636,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 8 | Apartados de ahorro (§5c): tipo de movimiento, fijos de apartado, Inicio, Fijos, Movimientos, categorías, CSV | Disponible para gastar y % de ahorro correctos con apartados y retiros; migración v2→v3 |
 | 9 | Vista por quincena (§5d): quincenas, parte de cada fijo, palomitas, avance por pago, tarjeta en Inicio | Partes y avance correctos; palomear sobrevive a respaldo y restauración; migración v3→v4 |
 | 10 | Gasto diario, avisos y respaldo automático (§5e) | Monto diario correcto; avisos con el texto y la hora correctos; respaldo semanal en Descargas; probado en el teléfono |
+| 11 | Periodos de cobro a cobro (§5f): esquema v5, "Me pagaron", sobrante/faltante, cobro manual, Libre para gastar, por pagar, Inicio simple, pestaña Más, Ahorros, Análisis Mes/Año, captura plegada; quitar quincena y gasto diario | Pruebas de §8 en verde; migración v4→v5 sin pérdida de datos; APK de prueba (`flutter build apk --profile`) compilado |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.

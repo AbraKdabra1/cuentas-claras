@@ -15,8 +15,7 @@ import '../support/test_state.dart';
 
 Finder inSettings(String text) => textIn(SettingsScreen, text);
 
-Future<void> openSettings(WidgetTester tester) =>
-    tapAndSettle(tester, navItem('Ajustes'));
+Future<void> openSettings(WidgetTester tester) => openMore(tester, 'Ajustes');
 
 /// La lista vertical de la pestaña visible (las pestañas son un PageView
 /// horizontal, que también se desplaza).
@@ -90,7 +89,7 @@ void main() {
     expect(
       inSettings(
         'Ahorrar el ${state.savingsGoalPercent} % de lo que entra cada mes. '
-        'Inicio y Análisis te muestran si la alcanzas.',
+        'Análisis te muestra si la alcanzas.',
       ),
       findsOneWidget,
     );

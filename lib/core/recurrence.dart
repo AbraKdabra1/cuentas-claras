@@ -153,22 +153,6 @@ String describeBiweeklyDays(int day) {
   return a >= 15 ? 'días 15 y último' : 'días $a y ${a + 15}';
 }
 
-/// Parte de un pago que toca apartar cada quincena (CLAUDE.md §5d): semanal
-/// ×13/6, quincenal ×1, mensual ÷2… anual ÷24. Redondea hacia arriba al
-/// centavo para no quedarse corto.
-int perQuincena(int amountCents, Frequency frequency) {
-  final (num, den) = switch (frequency) {
-    Frequency.weekly => (13, 6),
-    Frequency.biweekly => (1, 1),
-    Frequency.monthly => (1, 2),
-    Frequency.bimonthly => (1, 4),
-    Frequency.quarterly => (1, 6),
-    Frequency.semiannual => (1, 12),
-    Frequency.annual => (1, 24),
-  };
-  return (amountCents * num + den - 1) ~/ den;
-}
-
 /// "Quincenal · días 15 y último", "Anual · 5 de marzo", "Mensual · día 10",
 /// "Bimestral · día 12 desde septiembre". Con `short`, sin el "desde…" (para
 /// listas, donde ya se ve el próximo pago).

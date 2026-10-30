@@ -1,0 +1,125 @@
+/// "Libre para gastar", lo que falta por pagar antes del próximo cobro y
+/// cuándo preguntar "¿Ya te pagaron?" (CLAUDE.md §5f). Funciones puras.
+library;
+
+import '../core/dates.dart';
+import '../core/periods.dart';
+import '../data/models.dart';
+import 'stats.dart';
+
+/// Lo que se ve en la tarjeta "Libre para gastar" del periodo abierto.
+class PeriodSummary {
+  const PeriodSummary({
+    required this.period,
+    required this.income,
+    required this.expense,
+    required this.netSaved,
+    required this.nextPayday,
+    required this.pending,
+  });
+
+  /// El periodo abierto.
+  final Period period;
+
+  /// Ingresos del periodo: el cobro que lo abrió y los demás.
+  final int income;
+  final int expense;
+
+  /// Apartados menos retiros del periodo.
+  final int netSaved;
+
+  /// Próximo cobro estimado: inicio del periodo + duración estimada.
+  final DateTime nextPayday;
+
+  /// Pagos de gastos y apartados fijos de mañana al día antes del próximo
+  /// cobro estimado, por fecha.
+  final List<UpcomingPayment> pending;
+
+  /// Lo que pasó del periodo anterior (negativo = faltó).
+  int get carry => period.carryCents;
+
+  int get pendingCents =>
+      pending.fold(0, (sum, p) => sum + p.recurring.amountCents);
+
+  /// Con lo que cuentas en el periodo: ingresos más lo que pasó.
+  int get available => income + carry;
+
+  /// Libre = ingresos + lo que pasó − gastos − apartado neto − pendientes.
+  int get free => available - expense - netSaved - pendingCents;
+
+  /// Parte de lo disponible que ya se gastó; `null` si no hay nada.
+  double? get spentRatio => available <= 0 ? null : expense / available;
+}
+
+PeriodSummary periodSummary({
+  required Period open,
+  required Iterable<Period> periods,
+  required Iterable<Txn> txns,
+  required Iterable<Recurring> recurring,
+  required DateTime today,
+}) {
+  var income = 0;
+  var expense = 0;
+  var netSaved = 0;
+  for (final t in txns) {
+    if (!open.contains(t.date)) continue;
+    switch (t.kind) {
+      case TxnKind.income:
+        income += t.amountCents;
+      case TxnKind.expense:
+        expense += t.amountCents;
+      case TxnKind.saving:
+        netSaved += t.amountCents;
+      case TxnKind.withdrawal:
+        netSaved -= t.amountCents;
+    }
+  }
+  final next = addDays(
+    open.startDate,
+    estimatedPeriodDays([for (final p in periods) p.bounds]),
+  );
+  // Lo de hoy ya se registró al abrir la app; si el cobro estimado ya pasó,
+  // el rango queda vacío.
+  final pending = [
+    for (final p in upcomingPayments(
+      recurring,
+      addDays(today, 1),
+      addDays(next, -1),
+    ))
+      if (p.recurring.kind == TxnKind.expense ||
+          p.recurring.kind == TxnKind.saving)
+        p,
+  ];
+  return PeriodSummary(
+    period: open,
+    income: income,
+    expense: expense,
+    netSaved: netSaved,
+    nextPayday: next,
+    pending: pending,
+  );
+}
+
+/// El fijo de cobro manual que marca la fecha habitual: el activo de mayor
+/// monto, o `null` si no hay.
+Recurring? paydaySourceOf(Iterable<Recurring> recurring) {
+  Recurring? best;
+  for (final r in recurring) {
+    if (!r.manual || !r.active || r.kind != TxnKind.income) continue;
+    if (best == null || r.amountCents > best.amountCents) best = r;
+  }
+  return best;
+}
+
+/// Fecha habitual del siguiente cobro: el próximo día del fijo de cobro
+/// manual a más de [kEarlyPaydayDays] días del cobro que abrió el periodo
+/// (si pagaron antes, ese día ya quedó cubierto); sin fijo, el próximo cobro
+/// estimado.
+DateTime expectedPayday({
+  required Period open,
+  required DateTime estimated,
+  Recurring? source,
+}) {
+  final from = addDays(open.startDate, kEarlyPaydayDays + 1);
+  return source?.nextFrom(from) ?? estimated;
+}

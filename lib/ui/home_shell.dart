@@ -5,16 +5,14 @@ import 'package:flutter/material.dart';
 import '../app.dart';
 import '../state/app_state.dart';
 import 'screens/analysis_screen.dart';
+import 'screens/more_screen.dart';
 import 'screens/movements_screen.dart';
-import 'screens/recurring_screen.dart';
 import 'screens/summary_screen.dart';
-import 'sheets/debt_editor.dart';
-import 'sheets/recurring_editor.dart';
 import 'sheets/txn_editor.dart';
-import 'screens/settings_screen.dart';
 
-/// Barra inferior con las 5 pestañas. Un solo `Scaffold` para que los avisos
-/// (SnackBar) suban el botón + en lugar de taparlo.
+/// Barra inferior con 4 pestañas (CLAUDE.md §5f): Inicio, Movimientos,
+/// Análisis y Más. Un solo `Scaffold` para que los avisos (SnackBar) suban el
+/// botón + en lugar de taparlo.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -25,16 +23,10 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
 
-  /// Sección visible dentro de la pestaña Fijos (ver [RecurringScreen]).
-  int _fijosSection = RecurringScreen.fixedSection;
-  final _recurringKey = GlobalKey<RecurringScreenState>();
-
-  /// Cambia de pestaña (desde los atajos de Inicio).
-  void _goTo(int index, {int? fijosSection}) {
+  /// Cambia de pestaña. Cierra antes las pantallas abiertas desde Más.
+  void _goTo(int index) {
+    Navigator.of(context).popUntil((route) => route.isFirst);
     setState(() => _index = index);
-    if (fijosSection != null) {
-      _recurringKey.currentState?.showSection(fijosSection);
-    }
   }
 
   /// Al volver a primer plano se registran los fijos que vencieron (la app
@@ -45,12 +37,12 @@ class _HomeShellState extends State<HomeShell> {
 
   AppState? _state;
 
-  /// Al tocar un aviso (o si un aviso abrió la app): Fijos > Quincena.
-  void _onQuincenaJump() {
+  /// Al tocar un aviso (o si un aviso abrió la app): Inicio.
+  void _onHomeJump() {
     final s = _state;
-    if (s == null || !s.quincenaJump.value) return;
-    s.quincenaJump.value = false;
-    _goTo(2, fijosSection: RecurringScreen.quincenaSection);
+    if (s == null || !s.homeJump.value) return;
+    s.homeJump.value = false;
+    _goTo(0);
   }
 
   @override
@@ -60,15 +52,15 @@ class _HomeShellState extends State<HomeShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final s = _state = AppScope.read(context);
-      s.quincenaJump.addListener(_onQuincenaJump);
-      _onQuincenaJump();
+      s.homeJump.addListener(_onHomeJump);
+      _onHomeJump();
       unawaited(s.askNotificationPermissionOnce());
     });
   }
 
   @override
   void dispose() {
-    _state?.quincenaJump.removeListener(_onQuincenaJump);
+    _state?.homeJump.removeListener(_onHomeJump);
     _lifecycle.dispose();
     super.dispose();
   }
@@ -85,19 +77,14 @@ class _HomeShellState extends State<HomeShell> {
       label: 'Movimientos',
     ),
     NavigationDestination(
-      icon: Icon(Icons.event_repeat_outlined),
-      selectedIcon: Icon(Icons.event_repeat_rounded),
-      label: 'Fijos',
-    ),
-    NavigationDestination(
       icon: Icon(Icons.insights_outlined),
       selectedIcon: Icon(Icons.insights_rounded),
       label: 'Análisis',
     ),
     NavigationDestination(
-      icon: Icon(Icons.settings_outlined),
-      selectedIcon: Icon(Icons.settings_rounded),
-      label: 'Ajustes',
+      icon: Icon(Icons.grid_view_outlined),
+      selectedIcon: Icon(Icons.grid_view_rounded),
+      label: 'Más',
     ),
   ];
 
@@ -107,42 +94,22 @@ class _HomeShellState extends State<HomeShell> {
       body: IndexedStack(
         index: _index,
         children: [
-          SummaryScreen(
-            onShowMovements: () => _goTo(1),
-            onShowFixed: () =>
-                _goTo(2, fijosSection: RecurringScreen.fixedSection),
-            onShowQuincena: () {
-              final state = AppScope.read(context);
-              state.setQuincena(state.currentQuincena);
-              _goTo(2, fijosSection: RecurringScreen.quincenaSection);
-            },
-            onShowDebts: () =>
-                _goTo(2, fijosSection: RecurringScreen.debtsSection),
-          ),
+          SummaryScreen(onShowMovements: () => _goTo(1)),
           const MovementsScreen(),
-          RecurringScreen(
-            key: _recurringKey,
-            onSectionChanged: (i) => setState(() => _fijosSection = i),
-          ),
-          const AnalysisScreen(),
-          const SettingsScreen(),
+          AnalysisScreen(onShowMovements: () => _goTo(1)),
+          const MoreScreen(),
         ],
       ),
       floatingActionButton: switch (_index) {
-        0 || 1 => FloatingActionButton(
+        0 => FloatingActionButton.extended(
+          tooltip: 'Registrar gasto',
+          onPressed: () => showTxnEditor(context),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Gasto'),
+        ),
+        1 => FloatingActionButton(
           tooltip: 'Registrar movimiento',
           onPressed: () => showTxnEditor(context),
-          child: const Icon(Icons.add_rounded),
-        ),
-        2 when _fijosSection == RecurringScreen.debtsSection =>
-          FloatingActionButton(
-            tooltip: 'Nueva deuda',
-            onPressed: () => showDebtEditor(context),
-            child: const Icon(Icons.add_rounded),
-          ),
-        2 => FloatingActionButton(
-          tooltip: 'Nuevo fijo',
-          onPressed: () => showRecurringEditor(context),
           child: const Icon(Icons.add_rounded),
         ),
         _ => null,

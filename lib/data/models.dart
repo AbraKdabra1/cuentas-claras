@@ -1,4 +1,5 @@
 import '../core/dates.dart';
+import '../core/periods.dart';
 import '../core/recurrence.dart';
 
 enum TxnKind {
@@ -135,6 +136,7 @@ class Recurring {
     this.generatedUntil,
     this.note,
     this.debtId,
+    this.manual = false,
   });
 
   final int? id;
@@ -146,6 +148,10 @@ class Recurring {
 
   /// Deuda a la que abonan (o con la que se pagan) sus movimientos generados.
   final int? debtId;
+
+  /// Cobro manual (§5f): no se registra solo; cada cobro se registra con
+  /// "Me pagaron" y su calendario solo marca la fecha habitual.
+  final bool manual;
 
   /// Día de cobro; sale de [startDate].
   final int day;
@@ -183,6 +189,7 @@ class Recurring {
     DateTime? Function()? generatedUntil,
     String? Function()? note,
     int? Function()? debtId,
+    bool? manual,
   }) => Recurring(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -199,6 +206,7 @@ class Recurring {
         : this.generatedUntil,
     note: note != null ? note() : this.note,
     debtId: debtId != null ? debtId() : this.debtId,
+    manual: manual ?? this.manual,
   );
 
   Map<String, Object?> toMap() => {
@@ -215,6 +223,7 @@ class Recurring {
     'generated_until': generatedUntil == null ? null : toYmd(generatedUntil!),
     'note': note,
     'debt_id': debtId,
+    'manual': manual ? 1 : 0,
   };
 
   factory Recurring.fromMap(Map<String, Object?> m) => Recurring(
@@ -231,6 +240,8 @@ class Recurring {
     generatedUntil: tryParseYmd(m['generated_until'] as String?),
     note: m['note'] as String?,
     debtId: _intOrNull(m['debt_id']),
+    // Los respaldos de antes de la v5 no lo traen.
+    manual: (_intOrNull(m['manual']) ?? 0) != 0,
   );
 }
 
@@ -510,8 +521,81 @@ class DebtMove {
   );
 }
 
-/// Palomita de la vista Quincena: "ya aparté mi parte de este fijo en esta
-/// quincena" (CLAUDE.md §5d). Solo es un registro: no es un movimiento.
+/// Qué se hizo con el sobrante de un periodo al cerrarlo (§5f).
+enum Leftover {
+  /// Pasó al periodo siguiente.
+  carry('carry'),
+
+  /// Se mandó a ahorro con un apartado.
+  saving('saving');
+
+  const Leftover(this.code);
+  final String code;
+
+  static Leftover? fromCode(String? code) => code == null
+      ? null
+      : Leftover.values.firstWhere(
+          (l) => l.code == code,
+          orElse: () => throw FormatException('Sobrante desconocido', code),
+        );
+}
+
+/// Un periodo de cobro a cobro (CLAUDE.md §5f): del día del cobro que lo
+/// abrió al día antes del siguiente. Sus límites y lo que pasó del anterior
+/// los recalcula el repositorio.
+class Period {
+  const Period({
+    this.id,
+    required this.startDate,
+    this.endDate,
+    required this.incomeTxnId,
+    this.carryCents = 0,
+    this.leftover,
+  });
+
+  final int? id;
+  final DateTime startDate;
+
+  /// Último día (inclusivo); `null` = abierto.
+  final DateTime? endDate;
+
+  /// El ingreso registrado con "Me pagaron".
+  final int incomeTxnId;
+
+  /// Lo que pasó del periodo anterior (negativo = faltó).
+  final int carryCents;
+
+  /// Qué se hizo con su sobrante al cerrarlo; `null` = se pasó.
+  final Leftover? leftover;
+
+  bool get isOpen => endDate == null;
+
+  bool contains(DateTime d) =>
+      !d.isBefore(startDate) && (endDate == null || !d.isAfter(endDate!));
+
+  PeriodBounds get bounds => (start: startDate, end: endDate);
+
+  Map<String, Object?> toMap() => {
+    if (id != null) 'id': id,
+    'start_date': toYmd(startDate),
+    'end_date': endDate == null ? null : toYmd(endDate!),
+    'income_txn_id': incomeTxnId,
+    'carry_cents': carryCents,
+    'leftover': leftover?.code,
+  };
+
+  factory Period.fromMap(Map<String, Object?> m) => Period(
+    id: _intOrNull(m['id']),
+    startDate: parseYmd(m['start_date'] as String),
+    endDate: tryParseYmd(m['end_date'] as String?),
+    incomeTxnId: _int(m['income_txn_id']),
+    carryCents: _intOrNull(m['carry_cents']) ?? 0,
+    leftover: Leftover.fromCode(m['leftover'] as String?),
+  );
+}
+
+/// Palomita de la vista Quincena (fase 9, retirada en la fase 11). La tabla
+/// se conserva y viaja en el respaldo, pero la app ya no la usa.
 class SetAside {
   const SetAside({
     this.id,

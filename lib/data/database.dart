@@ -1,13 +1,47 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import '../core/dates.dart';
 import 'seed.dart';
 
 const String kDbFileName = 'cuentas_claras.db';
 
 /// Versión actual del esquema. Para cambiarlo: súbela y agrega la migración
 /// correspondiente en [_migrations]; nunca borres ni recrees tablas con datos.
-const int kDbVersion = 4;
+const int kDbVersion = 5;
+
+/// Datos de la v5 (CLAUDE.md §5f): los ingresos fijos quincenales pasan a
+/// cobro manual y, si no hay periodos, el primero empieza en el último
+/// ingreso de sueldo hasta `today` (de un fijo de cobro manual o de la
+/// categoría "Sueldo"). Lo usan la migración v5 y la restauración de
+/// respaldos viejos.
+Future<void> applyPeriodsV5(DatabaseExecutor db, DateTime today) async {
+  await db.execute(
+    'UPDATE recurring SET manual = 1 '
+    "WHERE kind = 'income' AND frequency = 'biweekly'",
+  );
+  final periods = Sqflite.firstIntValue(
+    await db.rawQuery('SELECT COUNT(*) FROM periods'),
+  );
+  if ((periods ?? 0) > 0) return;
+  final last = await db.rawQuery(
+    '''
+SELECT id, date FROM txns
+WHERE kind = 'income' AND date <= ?
+  AND (recurring_id IN (SELECT id FROM recurring WHERE manual = 1)
+       OR category_id IN
+         (SELECT id FROM categories WHERE kind = 'income' AND name = 'Sueldo'))
+ORDER BY date DESC, id DESC
+LIMIT 1''',
+    [toYmd(dateOnly(today))],
+  );
+  if (last.isEmpty) return;
+  await db.insert('periods', {
+    'start_date': last.first['date'],
+    'income_txn_id': last.first['id'],
+    'carry_cents': 0,
+  });
+}
 
 /// Crea la categoría "Ahorro" (tipo apartado) si no hay ninguna de ese tipo.
 /// Lo usan la migración v3 y la restauración de respaldos viejos.
@@ -104,23 +138,45 @@ CREATE TABLE set_asides(
   UNIQUE(recurring_id, quincena)
 )''',
   ],
+  // v5: periodos de cobro a cobro y cobro manual (fase 11). Después corre
+  // [applyPeriodsV5].
+  5: [
+    '''
+CREATE TABLE periods(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  start_date TEXT NOT NULL,
+  end_date TEXT,
+  income_txn_id INTEGER NOT NULL UNIQUE,
+  carry_cents INTEGER NOT NULL DEFAULT 0,
+  leftover TEXT
+)''',
+    'ALTER TABLE recurring ADD COLUMN manual INTEGER NOT NULL DEFAULT 0',
+  ],
 };
 
-Future<void> _migrate(Database db, int from, int to) async {
+Future<void> _migrate(
+  Database db,
+  int from,
+  int to,
+  DateTime Function() clock,
+) async {
   for (var v = from + 1; v <= to; v++) {
     for (final sql in _migrations[v] ?? const <String>[]) {
       await db.execute(sql);
     }
+    if (v == 5) await applyPeriodsV5(db, clock());
   }
 }
 
 /// Abre (o crea) la base de datos. `factory` y `path` permiten usar
 /// `databaseFactoryFfi` + `inMemoryDatabasePath` en las pruebas; `version`
-/// solo se cambia en pruebas de migración (crear una BD vieja).
+/// solo se cambia en pruebas de migración (crear una BD vieja). `clock` da
+/// el "hoy" de la migración v5.
 Future<Database> openAppDatabase({
   DatabaseFactory? factory,
   String? path,
   int version = kDbVersion,
+  DateTime Function() clock = DateTime.now,
 }) async {
   final f = factory ?? databaseFactory;
   final dbPath = path ?? p.join(await f.getDatabasesPath(), kDbFileName);
@@ -139,9 +195,9 @@ Future<Database> openAppDatabase({
           batch.insert('categories', c.toMap());
         }
         await batch.commit(noResult: true);
-        await _migrate(db, 1, version);
+        await _migrate(db, 1, version, clock);
       },
-      onUpgrade: _migrate,
+      onUpgrade: (db, from, to) => _migrate(db, from, to, clock),
     ),
   );
 }

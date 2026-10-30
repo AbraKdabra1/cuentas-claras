@@ -1,6 +1,7 @@
 import 'package:cuentas_claras/app.dart';
 import 'package:cuentas_claras/data/models.dart';
 import 'package:cuentas_claras/state/app_state.dart';
+import 'package:cuentas_claras/ui/screens/more_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -52,6 +53,20 @@ Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
 
 Future<void> openCapture(WidgetTester tester) =>
     tapAndSettle(tester, find.byType(FloatingActionButton));
+
+/// Despliega "Más opciones" en la hoja de captura.
+Future<void> openMoreOptions(WidgetTester tester) =>
+    tapAndSettle(tester, find.byKey(const ValueKey('txn-more')));
+
+/// Botón de regresar de la barra (`pageBack` busca "Back", en inglés).
+Future<void> goBack(WidgetTester tester) =>
+    tapAndSettle(tester, find.byTooltip('Atrás'));
+
+/// Abre una pantalla de la pestaña Más: Fijos, Deudas, Ahorros o Ajustes.
+Future<void> openMore(WidgetTester tester, String item) async {
+  await tapAndSettle(tester, navItem('Más'));
+  await tapAndSettle(tester, textIn(MoreScreen, item));
+}
 
 /// Simula mandar la app a segundo plano y volver (las transiciones deben ir
 /// paso a paso, como en el teléfono).

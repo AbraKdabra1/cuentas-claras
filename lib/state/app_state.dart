@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart'
     show ChangeNotifier, ValueNotifier, listEquals;
 
 import '../core/dates.dart';
-import '../core/quincena.dart';
 import '../core/recurrence.dart';
 import '../data/auto_backup_gateway.dart';
 import '../data/backup.dart';
@@ -12,7 +11,7 @@ import '../data/models.dart';
 import '../data/reminder_scheduler.dart';
 import '../data/repository.dart';
 import 'debts.dart';
-import 'quincena_plan.dart';
+import 'period_stats.dart';
 import 'reminders.dart';
 import 'stats.dart';
 import 'txn_filter.dart';
@@ -48,13 +47,10 @@ class AppState extends ChangeNotifier {
   List<Txn> _txns = const [];
   List<Debt> _debts = const [];
   List<DebtMove> _debtMoves = const [];
-  List<SetAside> _setAsides = const [];
+  List<Period> _periods = const [];
   Map<String, String> _settings = const {};
   late DateTime _month;
   TxnFilter _filter = const TxnFilter();
-
-  /// Quincena que se ve en Fijos > Quincena (su clave); `null` = la actual.
-  String? _quincenaKey;
 
   DateTime get today => dateOnly(clock());
 
@@ -69,7 +65,7 @@ class AppState extends ChangeNotifier {
   int get savingsGoalPercent =>
       int.tryParse(_settings[SettingKeys.savingsGoal] ?? '') ?? 20;
 
-  /// Primer día del mes que se ve en Inicio y Movimientos.
+  /// Primer día del mes que se ve en Movimientos y en Análisis > Mes.
   DateTime get month => _month;
 
   /// Filtro de tipo y categoría de la pantalla Movimientos.
@@ -103,14 +99,17 @@ class AppState extends ChangeNotifier {
     await reload();
   }
 
+  /// Carga todo de la BD. Antes recalcula los periodos: cualquier cambio en
+  /// un cobro o en un movimiento de un periodo cerrado los mueve (§5f).
   Future<void> reload() async {
-    final (cats, recs, txns, debts, moves, setAsides, settings) = await (
+    await repo.recalcPeriods();
+    final (cats, recs, txns, debts, moves, periods, settings) = await (
       repo.getCategories(),
       repo.getRecurring(),
       repo.getAllTxns(),
       repo.getDebts(),
       repo.getDebtMoves(),
-      repo.getSetAsides(),
+      repo.getPeriods(),
       repo.getAllSettings(),
     ).wait;
     _categories = cats;
@@ -119,7 +118,7 @@ class AppState extends ChangeNotifier {
     _txns = txns;
     _debts = debts;
     _debtMoves = moves;
-    _setAsides = setAsides;
+    _periods = periods;
     _settings = settings;
     notifyListeners();
     unawaited(_syncReminders());
@@ -155,9 +154,15 @@ class AppState extends ChangeNotifier {
     await reload();
   }
 
+  /// Periodos de cobros borrados, para "Deshacer".
+  final Map<int, Period> _deletedPeriods = {};
+
   /// Quita el movimiento de la lista en memoria **antes** de borrarlo en la
-  /// BD; si no, `Dismissible` falla porque el elemento sigue en el árbol.
+  /// BD; si no, `Dismissible` falla porque el elemento sigue en el árbol. Si
+  /// era un cobro, su periodo desaparece al recargar (§5f).
   Future<void> deleteTxn(Txn t) async {
+    final period = periodOpenedBy(t.id!);
+    if (period != null) _deletedPeriods[t.id!] = period;
     _txns = [
       for (final x in _txns)
         if (x.id != t.id) x,
@@ -167,9 +172,12 @@ class AppState extends ChangeNotifier {
     await reload();
   }
 
-  /// Deshace un borrado: vuelve a insertar el movimiento con su mismo id.
+  /// Deshace un borrado: vuelve a insertar el movimiento con su mismo id (y,
+  /// si era un cobro, su periodo).
   Future<void> restoreTxn(Txn t) async {
     await repo.insertTxn(t);
+    final period = _deletedPeriods.remove(t.id);
+    if (period != null) await repo.insertPeriod(period);
     await reload();
   }
 
@@ -241,7 +249,8 @@ class AppState extends ChangeNotifier {
   /// Guarda un fijo nuevo o editado y registra de una vez lo que ya venció
   /// (si el primer pago es una fecha pasada, todos los pagos desde entonces).
   /// Editar solo afecta pagos futuros. Pausar/reactivar sigue las reglas de
-  /// [Repository.setRecurringActive]. Devuelve cuántos movimientos registró.
+  /// [Repository.setRecurringActive]; un cobro manual que vuelve a
+  /// registrarse solo empieza desde hoy. Devuelve cuántos movimientos registró.
   Future<int> saveRecurring(Recurring r) async {
     final old = r.id == null ? null : recurringById(r.id!);
     if (old == null) {
@@ -250,6 +259,8 @@ class AppState extends ChangeNotifier {
       await repo.updateRecurring(r);
       if (old.active != r.active) {
         await repo.setRecurringActive(r.id!, r.active, today);
+      } else if (old.manual && !r.manual) {
+        await repo.resumeRecurring(r.id!, today);
       }
     }
     // Los demás fijos ya están al día (se generan al abrir y al volver), así
@@ -284,74 +295,160 @@ class AppState extends ChangeNotifier {
     ),
   );
 
-  // --------------------------------------------------------- quincena (§5d)
+  // ------------------------------------------------- periodos y cobros (§5f)
 
-  List<SetAside> get setAsides => _setAsides;
+  /// Del más antiguo al abierto.
+  List<Period> get periods => _periods;
 
-  /// Día de pago de las quincenas y el fijo de donde sale (si hay).
-  ({int payDay, Recurring? source}) get payDayInfo =>
-      quincenaPayDay(_recurring);
+  /// El periodo abierto (el último), o `null` si aún no hay cobros.
+  Period? get openPeriod => _periods.isEmpty ? null : _periods.last;
 
-  Quincena get currentQuincena => Quincena.of(today, payDay: payDayInfo.payDay);
-
-  /// La quincena que se ve en Fijos > Quincena.
-  Quincena get quincena {
-    final key = _quincenaKey;
-    final q = key == null
-        ? null
-        : Quincena.fromKey(key, payDay: payDayInfo.payDay);
-    return q ?? currentQuincena;
-  }
-
-  void setQuincena(Quincena q) {
-    final key = q == currentQuincena ? null : q.key;
-    if (key == _quincenaKey) return;
-    _quincenaKey = key;
-    notifyListeners();
-  }
-
-  void shiftQuincena(int delta) {
-    var q = quincena;
-    for (var i = 0; i < delta.abs(); i++) {
-      q = delta > 0 ? q.next : q.previous;
+  /// El periodo que abrió este ingreso, si fue un cobro.
+  Period? periodOpenedBy(int txnId) {
+    for (final p in _periods) {
+      if (p.incomeTxnId == txnId) return p;
     }
-    setQuincena(q);
+    return null;
   }
 
-  /// "Hoy puedes gastar" de la quincena actual (ver [dailyAllowance]).
-  DailyAllowance? allowanceFor(QuincenaPlan plan) =>
-      dailyAllowance(plan, _txns, today);
+  /// `true` si ya hay un cobro ese día (sin contar el movimiento
+  /// `exceptTxnId`): no puede haber dos.
+  bool hasPaydayOn(DateTime date, {int? exceptTxnId}) {
+    for (final p in _periods) {
+      if (p.incomeTxnId != exceptTxnId && p.startDate == dateOnly(date)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
-  QuincenaPlan planFor(Quincena q) => quincenaPlan(
-    q,
-    recurring: _recurring,
-    txns: _txns,
-    setAsides: _setAsides,
-    today: today,
-  );
+  /// "Libre para gastar" del periodo abierto; `null` sin periodos.
+  PeriodSummary? get periodNow {
+    final open = openPeriod;
+    if (open == null) return null;
+    return periodSummary(
+      open: open,
+      periods: _periods,
+      txns: _txns,
+      recurring: _recurring,
+      today: today,
+    );
+  }
 
-  /// Palomea (o despalomea) la parte de un fijo en una quincena; `cents`
-  /// anota otro monto en lugar de la parte normal (p. ej. para ponerse al
-  /// corriente). Solo es un registro: no crea movimientos.
-  Future<void> setSetAside(
-    QuincenaItem item,
-    Quincena q,
-    bool done, {
-    int? cents,
+  /// El fijo de cobro manual que marca la fecha habitual (si hay).
+  Recurring? get paydaySource => paydaySourceOf(_recurring);
+
+  /// Fecha habitual del próximo cobro; `null` sin periodos.
+  DateTime? get nextExpectedPayday {
+    final summary = periodNow;
+    if (summary == null) return null;
+    return expectedPayday(
+      open: summary.period,
+      estimated: summary.nextPayday,
+      source: paydaySource,
+    );
+  }
+
+  /// Toca preguntar "¿Ya te pagaron?" en Inicio: ya llegó la fecha habitual
+  /// y aún no se registra el cobro.
+  bool get paydayDue {
+    final d = nextExpectedPayday;
+    return d != null && !today.isBefore(d);
+  }
+
+  Txn? _txnById(int id) {
+    for (final t in _txns) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  /// El ingreso del último cobro registrado.
+  Txn? get _lastPaydayTxn {
+    final open = openPeriod;
+    return open == null ? null : _txnById(open.incomeTxnId);
+  }
+
+  /// Monto que sugiere "Me pagaron": el del último cobro o, si no hay, el del
+  /// fijo de cobro manual.
+  int? get suggestedPaydayCents =>
+      _lastPaydayTxn?.amountCents ?? paydaySource?.amountCents;
+
+  /// Categoría de los cobros: la del fijo de cobro manual, la del último
+  /// cobro o "Sueldo".
+  int get _paydayCategoryId {
+    final fromSource = paydaySource?.categoryId;
+    if (fromSource != null) return fromSource;
+    final fromLast = _lastPaydayTxn?.categoryId;
+    if (fromLast != null) return fromLast;
+    final income = categoriesFor(TxnKind.income);
+    for (final c in income) {
+      if (c.name == 'Sueldo') return c.id!;
+    }
+    return (income.isNotEmpty
+            ? income.first
+            : _categories.firstWhere((c) => c.kind == TxnKind.income))
+        .id!;
+  }
+
+  /// "Me pagaron": registra el cobro, cierra el periodo que contenía esa
+  /// fecha el día anterior y abre uno nuevo. Devuelve el periodo nuevo y el
+  /// que se cerró (si había); lo que pasó del cerrado es `opened.carryCents`.
+  Future<({Period opened, Period? closed})> registerPayday({
+    required int cents,
+    required DateTime date,
   }) async {
-    final id = item.recurring.id!;
-    if (done) {
-      await repo.markSetAside(
-        SetAside(
-          recurringId: id,
-          quincena: q.key,
-          amountCents: cents ?? item.share,
-          createdAt: clock(),
-        ),
-      );
-    } else {
-      await repo.unmarkSetAside(id, q.key);
-    }
+    final source = paydaySource;
+    final id = await repo.registerPayday(
+      Txn(
+        date: dateOnly(date),
+        kind: TxnKind.income,
+        nature: Nature.fixed,
+        categoryId: _paydayCategoryId,
+        amountCents: cents,
+        note: source?.name,
+        recurringId: source?.id,
+        createdAt: clock(),
+      ),
+    );
+    await reload();
+    final i = _periods.indexWhere((p) => p.id == id);
+    return (opened: _periods[i], closed: i > 0 ? _periods[i - 1] : null);
+  }
+
+  /// Manda el sobrante del periodo cerrado a ahorro: un apartado fechado su
+  /// último día, así no pasa al siguiente.
+  Future<void> sendLeftoverToSavings(
+    Period closed, {
+    required int cents,
+    required int categoryId,
+  }) async {
+    await repo.setLeftover(
+      closed.id!,
+      Leftover.saving,
+      saving: Txn(
+        date: closed.endDate!,
+        kind: TxnKind.saving,
+        nature: Nature.oneTime,
+        categoryId: categoryId,
+        amountCents: cents,
+        note: 'Sobrante del periodo',
+        createdAt: clock(),
+      ),
+    );
+    await reload();
+  }
+
+  /// Deja que el sobrante pase al periodo siguiente.
+  Future<void> carryLeftover(Period closed) async {
+    await repo.setLeftover(closed.id!, Leftover.carry);
+    await reload();
+  }
+
+  /// "Ya lo pagué": registra hoy un pago pendiente de un fijo y lo da por
+  /// hecho para que no se vuelva a registrar en su fecha.
+  Future<void> payEarly(UpcomingPayment p) async {
+    await repo.payEarly(p.recurring, p.date, today);
     await reload();
   }
 
@@ -364,33 +461,28 @@ class AppState extends ChangeNotifier {
     await reload();
   }
 
-  /// Aviso el día de quincena (CLAUDE.md §5e).
-  bool get remindQuincena => _flag(SettingKeys.remindersQuincena);
+  /// Aviso "¿Ya te pagaron?" el día habitual de cobro (CLAUDE.md §5f).
+  bool get remindPayday => _flag(SettingKeys.remindersQuincena);
 
   /// Aviso un día antes de cada cobro.
   bool get remindPayments => _flag(SettingKeys.remindersPayments);
 
-  Future<void> setRemindQuincena(bool on) =>
+  Future<void> setRemindPayday(bool on) =>
       _setFlag(SettingKeys.remindersQuincena, on);
 
   Future<void> setRemindPayments(bool on) =>
       _setFlag(SettingKeys.remindersPayments, on);
 
-  /// Se pide al tocar un aviso: Inicio la atiende y abre Fijos > Quincena.
-  final ValueNotifier<bool> quincenaJump = ValueNotifier(false);
+  /// Se pide al tocar un aviso: la barra vuelve a Inicio.
+  final ValueNotifier<bool> homeJump = ValueNotifier(false);
 
-  void requestShowQuincena() {
-    _quincenaKey = null; // la actual
-    quincenaJump.value = true;
-  }
+  void requestShowHome() => homeJump.value = true;
 
   /// Los avisos que tocan ahora (ver [buildReminders]).
   List<Reminder> get pendingReminders => buildReminders(
     now: clock(),
     recurring: _recurring,
-    planFor: planFor,
-    payDay: payDayInfo.payDay,
-    quincena: remindQuincena,
+    payday: remindPayday ? nextExpectedPayday : null,
     payments: remindPayments,
   );
 
@@ -415,7 +507,7 @@ class AppState extends ChangeNotifier {
     final scheduler = reminders;
     if (scheduler == null ||
         _settings[SettingKeys.notifPermissionAsked] == '1' ||
-        !(remindQuincena || remindPayments)) {
+        !(remindPayday || remindPayments)) {
       return;
     }
     await repo.setSetting(SettingKeys.notifPermissionAsked, '1');

@@ -1,7 +1,5 @@
-import 'package:cuentas_claras/core/quincena.dart';
 import 'package:cuentas_claras/core/recurrence.dart';
 import 'package:cuentas_claras/data/models.dart';
-import 'package:cuentas_claras/state/quincena_plan.dart';
 import 'package:cuentas_claras/state/reminders.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -51,96 +49,59 @@ final lavado = rec(
 
 List<Reminder> build(
   List<Recurring> recurring, {
-  List<SetAside> marks = const [],
-  bool quincena = true,
+  DateTime? payday,
   bool payments = true,
 }) => buildReminders(
   now: now,
   recurring: recurring,
-  planFor: (q) => quincenaPlan(
-    q,
-    recurring: recurring,
-    txns: const [],
-    setAsides: marks,
-    today: today,
-  ),
-  payDay: 15,
-  quincena: quincena,
+  payday: payday,
   payments: payments,
 );
 
 void main() {
-  test('el día de quincena, a las 9:00, cuánto apartar', () {
-    final list = build([sueldo, renta, canva], payments: false);
-    // La del 15 oct ya pasó; quedan la del 31 oct y la del 15 nov.
-    expect(list.map((r) => r.when), [
-      DateTime(2026, 10, 31, 9),
-      DateTime(2026, 11, 15, 9),
-    ]);
-    expect(list.first.title, 'Llegó tu quincena');
-    expect(
-      list.first.body,
-      r'Aparta $4,325 para tus fijos: Renta y Canva. Para variables te '
-      r'quedan $10,675.',
-    );
-    expect(list.first.payload, kQuincenaPayload);
+  test('"¿Ya te pagaron?" a las 9:00 del día habitual de cobro', () {
+    final list = build([sueldo], payday: d(2026, 10, 31), payments: false);
+    expect(list.single.when, DateTime(2026, 10, 31, 9));
+    expect(list.single.title, '¿Ya te pagaron?');
+    expect(list.single.body, contains('"Me pagaron"'));
+    expect(list.single.payload, kHomePayload);
   });
 
-  test('lo ya palomeado no se pide otra vez', () {
-    final q = Quincena.of(d(2026, 10, 31));
-    final list = build(
-      [sueldo, renta, canva],
-      payments: false,
-      marks: [
-        SetAside(
-          recurringId: 2,
-          quincena: q.key,
-          amountCents: 425000,
-          createdAt: DateTime(2026),
-        ),
-      ],
-    );
-    expect(list.first.body, startsWith(r'Aparta $75 para tus fijos: Canva.'));
+  test('sin aviso de cobro si ya pasó la hora, si está muy lejos o sin '
+      'fecha', () {
+    // Hoy a las 9:00 ya pasó (son las 10:00).
+    expect(build([], payday: today), isEmpty);
+    expect(build([], payday: d(2026, 12, 31)), isEmpty);
+    expect(build([]), isEmpty);
   });
 
-  test('un día antes de cada cobro, a las 19:00, con lo que llevas', () {
-    final list = build([sueldo, renta, canva], quincena: false);
-    // Hasta 35 días: la renta del 1 dic queda fuera.
+  test('un día antes de cada cobro, a las 19:00', () {
+    final list = build([sueldo, renta, canva]);
+    // Hasta 35 días: la renta del 1 dic queda fuera. El sueldo no avisa.
     expect(list.map((r) => (r.when, r.title)), [
       (DateTime(2026, 10, 31, 19), r'Mañana se cobra Renta: $8,500'),
       (DateTime(2026, 11, 2, 19), r'Mañana se cobra Canva: $150'),
     ]);
-    expect(list.first.body, 'Aún no apartas nada para este pago.');
-
-    // Con la primera mitad de la renta palomeada.
-    final marked = build(
-      [sueldo, renta, canva],
-      quincena: false,
-      marks: [
-        SetAside(
-          recurringId: 2,
-          quincena: '2026-10-1',
-          amountCents: 425000,
-          createdAt: DateTime(2026),
-        ),
-      ],
-    );
-    expect(marked.first.body, r'Llevas $4,250 apartados; te faltan $4,250.');
+    expect(list.first.body, 'Se registrará solo en la app.');
   });
 
   test('los cobros del mismo día van juntos y los semanales no avisan', () {
-    final list = build([sueldo, canva, internet, lavado], quincena: false);
+    final list = build([sueldo, canva, internet, lavado]);
     expect(list.single.title, r'Mañana se cobran 2 pagos: $649');
-    expect(
-      list.single.body,
-      r'Canva $150 y Internet $499. Te faltan $649 por juntar.',
-    );
+    expect(list.single.body, r'Canva $150 y Internet $499.');
+  });
+
+  test('todos en orden de hora', () {
+    final list = build([renta, canva], payday: d(2026, 10, 31));
+    expect(list.map((r) => r.when), [
+      DateTime(2026, 10, 31, 9),
+      DateTime(2026, 10, 31, 19),
+      DateTime(2026, 11, 2, 19),
+    ]);
+    expect(list.map((r) => r.id).toSet(), hasLength(3));
   });
 
   test('apagados no hay avisos', () {
-    expect(
-      build([sueldo, renta, canva], quincena: false, payments: false),
-      isEmpty,
-    );
+    expect(build([sueldo, renta, canva], payments: false), isEmpty);
   });
 }

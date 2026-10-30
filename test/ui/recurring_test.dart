@@ -17,12 +17,13 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester);
-    await tapAndSettle(tester, navItem('Fijos'));
+    await openMore(tester, 'Fijos');
     expect(inFijos('Aún no tienes fijos'), findsOneWidget);
 
     await tapAndSettle(tester, find.byType(FloatingActionButton));
     expect(find.text('Nuevo fijo'), findsOneWidget);
     await tapAndSettle(tester, find.text('Ingreso'));
+    expect(find.text('Cobro manual'), findsOneWidget);
     tester.view.viewInsets = const FakeViewPadding(bottom: 300 * 2.75);
     await tester.pumpAndSettle();
     expect(find.text('Guardar fijo'), findsOneWidget);
@@ -32,7 +33,7 @@ void main() {
     tester,
   ) async {
     final state = await pumpApp(tester);
-    await tapAndSettle(tester, navItem('Fijos'));
+    await openMore(tester, 'Fijos');
     await tapAndSettle(tester, find.byType(FloatingActionButton));
 
     // Validación.
@@ -41,13 +42,22 @@ void main() {
     expect(find.text('Escribe el monto'), findsOneWidget);
     expect(find.text('Elige una categoría'), findsOneWidget);
 
-    // Sueldo quincenal desde hoy (19 oct): días 4 y 19.
+    // Ingreso quincenal desde hoy (19 oct): días 4 y 19. Quincenal se
+    // vuelve cobro manual solo; aquí se apaga para que se registre solo.
     await tester.enterText(find.byKey(nameField), 'Sueldo');
     await tapAndSettle(tester, find.text('Ingreso'));
     await tester.enterText(find.byKey(recAmountField), '12,500');
     await tapAndSettle(tester, find.widgetWithText(ChoiceChip, 'Sueldo'));
     await tapAndSettle(tester, find.text('Mensual'));
     await tapAndSettle(tester, find.text('Quincenal').last);
+    expect(
+      find.text(
+        'Quincenal · días 4 y 19. Es cuando sueles cobrar: ese día la app te '
+        'pregunta si ya te pagaron.',
+      ),
+      findsOneWidget,
+    );
+    await tapAndSettle(tester, find.text('Cobro manual'));
     expect(
       find.text('Quincenal · días 4 y 19. Hoy se registra el primer pago.'),
       findsOneWidget,
@@ -126,7 +136,7 @@ void main() {
       ),
     );
     expect(state.txns, hasLength(3));
-    await tapAndSettle(tester, navItem('Fijos'));
+    await openMore(tester, 'Fijos');
     expect(inFijos(r'$8,500.00'), findsWidgets);
 
     await tapAndSettle(tester, inFijos('Renta'));

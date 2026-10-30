@@ -51,6 +51,11 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
   late DateTime _start;
   DateTime? _end;
   late bool _active;
+
+  /// Cobro manual (§5f): solo ingresos. En uno nuevo se enciende solo si es
+  /// quincenal, hasta que se toque el interruptor.
+  late bool _manual;
+  bool _manualTouched = false;
   late final TextEditingController _name;
   late final TextEditingController _amount;
 
@@ -75,6 +80,7 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
     _start = r?.startDate ?? _state.today;
     _end = r?.endDate;
     _active = r?.active ?? true;
+    _manual = r?.manual ?? false;
     _name = TextEditingController(text: r?.name ?? '');
     _amount = TextEditingController(
       text: r == null ? '' : formatMoneyInput(r.amountCents),
@@ -94,7 +100,23 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
     if (id != null && _state.categoryById(id)?.kind != kind) {
       _categoryId = null;
     }
+    _suggestManual();
   });
+
+  void _setFrequency(Frequency f) => setState(() {
+    _frequency = f;
+    _suggestManual();
+  });
+
+  /// Un ingreso quincenal nuevo es de cobro manual, salvo que se elija otra
+  /// cosa.
+  void _suggestManual() {
+    if (_isNew && !_manualTouched) {
+      _manual = _kind == TxnKind.income && _frequency == Frequency.biweekly;
+    }
+  }
+
+  bool get _isManual => _kind == TxnKind.income && _manual;
 
   Future<void> _pickStart() async {
     final d = await pickDate(
@@ -127,6 +149,11 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
   }
 
   String _help(DateTime today) {
+    if (_isManual) {
+      final when = describeFrequency(_frequency, _start.day, _start);
+      return '$when. Es cuando sueles cobrar: ese día la app te pregunta si '
+          'ya te pagaron.';
+    }
     if (_isNew) {
       return recurringScheduleHelp(
         frequency: _frequency,
@@ -177,6 +204,7 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
       generatedUntil: old?.generatedUntil,
       note: old?.note,
       debtId: _kind == TxnKind.expense ? _debtId : null,
+      manual: _isManual,
     );
     final nav = Navigator.of(context);
     setState(() {
@@ -187,7 +215,9 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
       final today = _state.today;
       final created = await _state.saveRecurring(r);
       final String message;
-      if (old == null) {
+      if (old == null && r.manual) {
+        message = 'Fijo creado. Registra cada cobro con "Me pagaron".';
+      } else if (old == null) {
         message = recurringCreatedMessage(
           created,
           nextOccurrence(_frequency, _start.day, _start, end, _start),
@@ -333,10 +363,7 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
               ),
         ],
         const SectionLabel('Cada cuándo'),
-        FrequencyField(
-          value: _frequency,
-          onChanged: (f) => setState(() => _frequency = f),
-        ),
+        FrequencyField(value: _frequency, onChanged: _setFrequency),
         const SizedBox(height: 8),
         _DateTile(
           icon: Icons.event_rounded,
@@ -356,15 +383,34 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
           padding: const EdgeInsets.only(top: 4),
           child: Text(_help(today), style: mutedSmall),
         ),
+        if (_kind == TxnKind.income)
+          SwitchListTile(
+            key: const ValueKey('recurring-manual'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Cobro manual'),
+            subtitle: Text(
+              _manual
+                  ? 'No se registra solo: cuando te paguen, regístralo con '
+                        '"Me pagaron" en Inicio y empieza un periodo nuevo.'
+                  : 'Se registra solo cada vez que toca.',
+            ),
+            value: _manual,
+            onChanged: (v) => setState(() {
+              _manual = v;
+              _manualTouched = true;
+            }),
+          ),
         if (!_isNew)
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Activo'),
             subtitle: Text(
-              _active
-                  ? 'Se registra solo cada vez que toca.'
-                  : 'En pausa: no se registran pagos. Al reactivarlo no se '
-                        'cobra lo que pasó en pausa.',
+              !_active
+                  ? 'En pausa: no se registran pagos. Al reactivarlo no se '
+                        'cobra lo que pasó en pausa.'
+                  : _isManual
+                  ? 'El día que sueles cobrar te pregunta si ya te pagaron.'
+                  : 'Se registra solo cada vez que toca.',
             ),
             value: _active,
             onChanged: (v) => setState(() => _active = v),

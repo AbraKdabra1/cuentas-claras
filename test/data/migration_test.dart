@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:cuentas_claras/core/recurrence.dart';
 import 'package:cuentas_claras/data/database.dart';
 import 'package:cuentas_claras/data/models.dart';
 import 'package:cuentas_claras/data/repository.dart';
@@ -34,7 +35,7 @@ void main() {
   });
   tearDown(() => dir.delete(recursive: true));
 
-  test('migrar v1 → v4 conserva los datos', () async {
+  test('migrar v1 → v5 conserva los datos', () async {
     // BD como la dejaría la versión 1 de la app.
     final v1 = await openAppDatabase(
       factory: databaseFactoryFfi,
@@ -92,16 +93,10 @@ void main() {
       ),
     );
     expect((await repo.getDebts()).single.id, id);
-    expect(await repo.getSetAsides(), isEmpty);
-    await repo.markSetAside(
-      SetAside(
-        recurringId: r.id!,
-        quincena: '2026-10-1',
-        amountCents: 425000,
-        createdAt: DateTime(2026, 10, 19),
-      ),
-    );
-    expect((await repo.getSetAsides()).single.amountCents, 425000);
+    expect(await repo.db.query('set_asides'), isEmpty);
+    // Sin ingresos de sueldo no hay periodos; la renta no es cobro manual.
+    expect(await repo.getPeriods(), isEmpty);
+    expect(r.manual, isFalse);
     await repo.close();
   });
 
@@ -113,11 +108,166 @@ void main() {
     );
     final catCount = (await v3.query('categories')).length;
     await v3.close();
-    final repo = await Repository.open(factory: databaseFactoryFfi, path: path);
-    expect(await repo.getCategories(), hasLength(catCount));
-    expect(await repo.getSetAsides(), isEmpty);
+    final v4 = await openAppDatabase(
+      factory: databaseFactoryFfi,
+      path: path,
+      version: 4,
+    );
+    expect(await v4.query('categories'), hasLength(catCount));
+    expect(await v4.query('set_asides'), isEmpty);
+    await v4.close();
+  });
+
+  /// Sumas de control de una BD: cuántas filas y cuántos centavos.
+  Future<Map<String, Object?>> totals(Database db) async => {
+    for (final t in ['categories', 'recurring', 'txns', 'set_asides'])
+      t: (await db.query(t)).length,
+    'cents': (await db.rawQuery('SELECT SUM(amount_cents) AS s FROM txns'))
+        .first['s'],
+  };
+
+  test('migrar v4 → v5: el sueldo quincenal pasa a cobro manual y el primer '
+      'periodo empieza en el último sueldo, sin perder nada', () async {
+    final v4 = await openAppDatabase(
+      factory: databaseFactoryFfi,
+      path: path,
+      version: 4,
+    );
+    Future<int> cat(String name) async =>
+        (await v4.query(
+              'categories',
+              where: 'name = ?',
+              whereArgs: [name],
+            )).first['id']!
+            as int;
+    final sueldoCat = await cat('Sueldo');
+    final comida = await cat('Comida fuera');
+    final sueldo = await v4.insert('recurring', {
+      'name': 'Sueldo',
+      'kind': 'income',
+      'category_id': sueldoCat,
+      'amount_cents': 1500000,
+      'frequency': 'biweekly',
+      'day': 15,
+      'start_date': '2026-10-01',
+      'generated_until': '2026-10-19',
+    });
+    await v4.insert('recurring', {
+      'name': 'Renta',
+      'kind': 'expense',
+      'category_id': await cat('Vivienda'),
+      'amount_cents': 850000,
+      'frequency': 'monthly',
+      'day': 1,
+      'start_date': '2026-10-01',
+      'generated_until': '2026-10-19',
+    });
+    Future<int> addTxn(
+      String date,
+      String kind,
+      int category,
+      int cents, {
+      int? recurringId,
+    }) => v4.insert('txns', {
+      'date': date,
+      'kind': kind,
+      'nature': recurringId == null ? 'variable' : 'fixed',
+      'category_id': category,
+      'amount_cents': cents,
+      'recurring_id': recurringId,
+      'created_at': '${date}T10:00:00.000',
+    });
+    await addTxn(
+      '2026-09-30',
+      'income',
+      sueldoCat,
+      1500000,
+      recurringId: sueldo,
+    );
+    final oct15 = await addTxn(
+      '2026-10-15',
+      'income',
+      sueldoCat,
+      1500000,
+      recurringId: sueldo,
+    );
+    await addTxn('2026-10-16', 'expense', comida, 45000);
+    // Un ingreso de sueldo con fecha futura no abre el periodo.
+    await addTxn('2026-11-30', 'income', sueldoCat, 99900);
+    await v4.insert('set_asides', {
+      'recurring_id': sueldo,
+      'quincena': '2026-10-1',
+      'amount_cents': 75,
+      'created_at': '2026-10-15T10:00:00.000',
+    });
+    final before = await totals(v4);
+    await v4.close();
+
+    final repo = await Repository.open(
+      factory: databaseFactoryFfi,
+      path: path,
+      clock: () => DateTime(2026, 10, 19, 10),
+    );
+    expect(await repo.db.getVersion(), 5);
+    expect(await totals(repo.db), before);
+    final recurring = await repo.getRecurring();
+    expect(
+      {for (final r in recurring) r.name: r.manual},
+      {'Sueldo': true, 'Renta': false},
+    );
+    final period = (await repo.getPeriods()).single;
+    expect(
+      (period.startDate, period.endDate, period.incomeTxnId, period.carryCents),
+      (DateTime.utc(2026, 10, 15), null, oct15, 0),
+    );
+
+    // Ya no se genera el sueldo solo; la renta sí.
+    expect(await repo.generateDue(DateTime.utc(2026, 11, 1)), 1);
     await repo.close();
   });
+
+  test(
+    'restaurar un respaldo de la v4 lo pone al día como la migración',
+    () async {
+      final repo = await Repository.open(
+        factory: databaseFactoryFfi,
+        path: inMemoryDatabasePath,
+        clock: () => DateTime(2026, 10, 19, 10),
+      );
+      final sueldoCat = (await repo.getCategories())
+          .firstWhere((c) => c.name == 'Sueldo')
+          .id!;
+      await repo.insertRecurring(
+        Recurring(
+          name: 'Sueldo',
+          kind: TxnKind.income,
+          categoryId: sueldoCat,
+          amountCents: 1500000,
+          frequency: Frequency.biweekly,
+          day: 15,
+          startDate: DateTime.utc(2026, 9, 15),
+        ),
+      );
+      expect(await repo.generateDue(DateTime.utc(2026, 10, 19)), 3);
+      final snap = await repo.exportSnapshot();
+      // Así se veía un respaldo de la v4: sin periodos ni `manual`.
+      final old = {
+        ...snap,
+        'db_version': 4,
+        'recurring': [
+          for (final r in snap['recurring']! as List)
+            {...(r as Map<String, Object?>)}..remove('manual'),
+        ],
+      }..remove('periods');
+      await repo.restoreSnapshot(old);
+
+      expect((await repo.getRecurring()).single.manual, isTrue);
+      final period = (await repo.getPeriods()).single;
+      expect(period.startDate, DateTime.utc(2026, 10, 15));
+      expect(await repo.getAllTxns(), hasLength(3));
+      await repo.close();
+    },
+  );
 
   test('una BD nueva y una migrada tienen el mismo esquema', () async {
     final old = await openAppDatabase(

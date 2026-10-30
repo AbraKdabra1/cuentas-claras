@@ -1,8 +1,8 @@
 import 'package:cuentas_claras/core/recurrence.dart';
 import 'package:cuentas_claras/data/models.dart';
-import 'package:cuentas_claras/ui/screens/movements_screen.dart';
+import 'package:cuentas_claras/ui/screens/month_view.dart';
 import 'package:cuentas_claras/ui/screens/recurring_screen.dart';
-import 'package:cuentas_claras/ui/screens/summary_screen.dart';
+import 'package:cuentas_claras/ui/screens/savings_screen.dart';
 import 'package:cuentas_claras/ui/sheets/txn_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,7 +11,8 @@ import '../support/harness.dart';
 import '../support/test_state.dart';
 
 Finder inSheet(String text) => textIn(TxnEditorSheet, text);
-Finder inSummary(String text) => textIn(SummaryScreen, text);
+Finder inMonth(String text) => textIn(MonthView, text);
+Finder inSavings(String text) => textIn(SavingsScreen, text);
 
 void main() {
   testWidgets('apartado fijo quincenal, retiro y dónde se ven', (tester) async {
@@ -28,10 +29,13 @@ void main() {
       ),
     );
 
-    // Captura: Ahorro → Apartar (por defecto) → Fijo quincenal desde hoy.
+    // Captura: Más opciones → Ahorro → Apartar (por defecto) → Fijo
+    // quincenal desde hoy.
     await openCapture(tester);
+    await openMoreOptions(tester);
     await tapAndSettle(tester, inSheet('Ahorro'));
     expect(inSheet('Apartar'), findsOneWidget);
+    expect(inSheet('Apartar para tu ahorro'), findsOneWidget);
     await tester.enterText(find.byKey(amountField), '2,000');
     await tapAndSettle(tester, find.widgetWithText(ChoiceChip, 'Ahorro'));
     await tapAndSettle(tester, inSheet('Fijo'));
@@ -49,20 +53,20 @@ void main() {
     expect(apartado.amountCents, 200000);
     expect(apartado.recurringId, r.id);
 
-    // Inicio: lo apartado baja lo disponible sin contar como gasto.
-    expect(inSummary('Disponible para gastar'), findsOneWidget);
-    expect(inSummary(r'$13,000.00'), findsOneWidget);
-    expect(inSummary(r'Apartaste $2,000.00 para tu ahorro'), findsOneWidget);
-    expect(inSummary('Ahorro: 100 % con lo apartado · meta 20 %'), findsOne);
-    await tester.scrollUntilVisible(
-      inSummary(r'Ahorro apartado: llevas $2,000.00'),
-      300,
-    );
+    // Análisis > Mes: lo apartado baja lo disponible sin contar como gasto.
+    await tapAndSettle(tester, navItem('Análisis'));
+    expect(inMonth('Disponible para gastar'), findsOneWidget);
+    expect(inMonth(r'$13,000.00'), findsOneWidget);
+    expect(inMonth(r'Apartaste $2,000.00 para tu ahorro'), findsOneWidget);
+    expect(inMonth('Ahorro: 100 % con lo apartado · meta 20 %'), findsOne);
 
-    // Retiro: sin tipo ni repetición; vuelve a lo disponible.
-    await openCapture(tester);
-    await tapAndSettle(tester, inSheet('Ahorro'));
-    await tapAndSettle(tester, inSheet('Retirar'));
+    // Más > Ahorros: el saldo; Retirar abre la captura como retiro, sin
+    // tipo ni repetición.
+    await openMore(tester, 'Ahorros');
+    expect(inSavings(r'$2,000.00'), findsWidgets);
+    await tapAndSettle(tester, inSavings('Retirar'));
+    expect(inSheet('Retirar de tu ahorro'), findsOneWidget);
+    await openMoreOptions(tester);
     expect(inSheet('Tipo'), findsNothing);
     expect(inSheet('Repetir automáticamente'), findsNothing);
     await tester.enterText(find.byKey(amountField), '500');
@@ -71,26 +75,12 @@ void main() {
     final retiro = state.txns.firstWhere((t) => t.kind == TxnKind.withdrawal);
     expect((retiro.amountCents, retiro.nature), (50000, Nature.oneTime));
     expect(state.savedBalance, 150000);
-    expect(inSummary(r'Ahorro apartado: llevas $1,500.00'), findsOneWidget);
-    await tester.scrollUntilVisible(inSummary(r'$13,500.00'), -300);
-    expect(inSummary(r'Apartaste $1,500.00 para tu ahorro'), findsOneWidget);
+    expect(inSavings(r'$1,500.00'), findsOneWidget);
+    expect(inSavings('Hoy · Retiro de ahorro'), findsOneWidget);
 
-    // Tocar la tarjeta lleva a Movimientos con el filtro Ahorro.
-    await tapAndSettle(tester, inSummary(r'Ahorro apartado: llevas $1,500.00'));
-    expect(state.filter.kind, TxnKind.saving);
-    expect(
-      find.descendant(
-        of: find.byType(MovementsScreen),
-        matching: find.text('Retiro de ahorro'),
-      ),
-      findsOneWidget,
-    );
-    expect(textIn(MovementsScreen, 'Sueldo'), findsNothing);
-    expect(textIn(MovementsScreen, 'Apartado'), findsOneWidget);
-    expect(textIn(MovementsScreen, r'$1,500.00'), findsOneWidget);
-
-    // Fijos: grupo y total de apartados.
-    await tapAndSettle(tester, navItem('Fijos'));
+    // Más > Fijos: grupo y total de apartados.
+    await goBack(tester);
+    await openMore(tester, 'Fijos');
     expect(textIn(RecurringScreen, 'Apartados fijos'), findsNWidgets(2));
     expect(textIn(RecurringScreen, r'$4,000.00'), findsWidgets);
   });

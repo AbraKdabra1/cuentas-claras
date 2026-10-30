@@ -6,10 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/harness.dart';
 import '../support/test_state.dart';
 
-Future<void> openDebtsTab(WidgetTester tester) async {
-  await tapAndSettle(tester, navItem('Fijos'));
-  await tapAndSettle(tester, textIn(TabBar, 'Deudas'));
-}
+Future<void> openDebtsTab(WidgetTester tester) => openMore(tester, 'Deudas');
 
 Future<int> seedDebt(
   AppState s,
@@ -192,6 +189,7 @@ void main() {
     await openCapture(tester);
     await tester.enterText(find.byKey(amountField), '2,000');
     await tapAndSettle(tester, find.text('Deudas y tarjetas'));
+    await openMoreOptions(tester);
     await tapAndSettle(tester, find.text('Ninguna'));
     await tapAndSettle(tester, find.text('Moto').last);
     expect(

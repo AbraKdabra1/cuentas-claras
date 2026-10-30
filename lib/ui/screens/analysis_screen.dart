@@ -5,23 +5,76 @@ import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../data/models.dart';
 import '../../state/stats.dart';
+import '../../state/txn_filter.dart';
 import '../theme.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
 import '../widgets/period_switcher.dart';
+import 'month_view.dart';
 
 String _capitalized(String s) => s[0].toUpperCase() + s.substring(1);
 
-/// Análisis del año seleccionado: tarjetas de totales, cuatro gráficas y una
-/// tabla mes por mes. Sirve para cualquier año sin "reiniciar" nada.
+/// Análisis con dos vistas: **Mes** (ver [MonthView]) y **Año** (tarjetas de
+/// totales, cuatro gráficas y una tabla mes por mes; sirve para cualquier año
+/// sin "reiniciar" nada).
 class AnalysisScreen extends StatefulWidget {
-  const AnalysisScreen({super.key});
+  const AnalysisScreen({super.key, required this.onShowMovements});
+
+  /// Al tocar una categoría en la vista Mes: abre Movimientos filtrado.
+  final VoidCallback onShowMovements;
 
   @override
   State<AnalysisScreen> createState() => _AnalysisScreenState();
 }
 
 class _AnalysisScreenState extends State<AnalysisScreen> {
+  bool _byYear = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.read(context);
+    return Column(
+      children: [
+        AppBar(title: const Text('Análisis')),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('Mes')),
+                ButtonSegment(value: true, label: Text('Año')),
+              ],
+              selected: {_byYear},
+              showSelectedIcon: false,
+              onSelectionChanged: (s) => setState(() => _byYear = s.first),
+            ),
+          ),
+        ),
+        Expanded(
+          child: _byYear
+              ? const _YearView()
+              : MonthView(
+                  onShowCategory: (id) {
+                    state.setFilter(TxnFilter(categoryId: id));
+                    widget.onShowMovements();
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Análisis > Año (año seleccionado).
+class _YearView extends StatefulWidget {
+  const _YearView();
+
+  @override
+  State<_YearView> createState() => _YearViewState();
+}
+
+class _YearViewState extends State<_YearView> {
   /// `null` = el año en curso.
   int? _year;
 
@@ -38,7 +91,6 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
 
     return Column(
       children: [
-        AppBar(title: const Text('Análisis')),
         YearSwitcher(year: year, onChanged: (y) => setState(() => _year = y)),
         Expanded(
           child: !s.hasData

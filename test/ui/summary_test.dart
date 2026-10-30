@@ -1,6 +1,7 @@
 import 'package:cuentas_claras/core/recurrence.dart';
 import 'package:cuentas_claras/data/models.dart';
 import 'package:cuentas_claras/state/app_state.dart';
+import 'package:cuentas_claras/ui/screens/month_view.dart';
 import 'package:cuentas_claras/ui/screens/movements_screen.dart';
 import 'package:cuentas_claras/ui/screens/summary_screen.dart';
 import 'package:cuentas_claras/ui/widgets/charts.dart';
@@ -11,6 +12,7 @@ import '../support/harness.dart';
 import '../support/test_state.dart';
 
 Finder inSummary(String text) => textIn(SummaryScreen, text);
+Finder inMonth(String text) => textIn(MonthView, text);
 
 /// Octubre 2026 con hoy = 19: sueldo quincenal (falta el del 31), renta
 /// (ya registrada), Netflix (mañana), gastos variables y uno único, dos
@@ -128,40 +130,41 @@ void main() {
   testWidgets('primeros pasos cuando no hay nada', (tester) async {
     await pumpApp(tester);
     expect(inSummary('Para empezar'), findsOneWidget);
-    expect(inSummary('Aún no registras ingresos este mes.'), findsOneWidget);
+    expect(inSummary('Registra tu último cobro para empezar'), findsOneWidget);
+    expect(inSummary('Aún no hay movimientos.'), findsOneWidget);
+    // Sin "Hoy puedes gastar" ni selector de mes en Inicio.
     expect(
-      inSummary('No hay pagos fijos en los próximos 30 días.'),
-      findsOneWidget,
+      find.descendant(
+        of: find.byType(SummaryScreen),
+        matching: find.byTooltip('Mes siguiente'),
+      ),
+      findsNothing,
     );
+
+    await tapAndSettle(tester, navItem('Análisis'));
+    expect(inMonth('Aún no registras ingresos este mes.'), findsOneWidget);
   });
 
-  testWidgets('resumen del mes con fijos, presupuestos y deudas', (
-    tester,
-  ) async {
+  testWidgets('Análisis > Mes: la tarjeta del mes, gasto por tipo y '
+      'presupuestos', (tester) async {
     await pumpApp(tester, seed: seedMonth);
     expect(inSummary('Para empezar'), findsNothing);
+    await tapAndSettle(tester, navItem('Análisis'));
 
-    // Tarjeta principal: 15,000 − (8,500 + 450 + 120 + 1,245.30 + 800).
-    expect(inSummary(r'$3,884.70'), findsOneWidget);
-    expect(inSummary('Has gastado el 74 % de lo que entró'), findsOneWidget);
-    expect(inSummary('Ahorro: 26 % · meta 20 %'), findsOneWidget);
+    // Tarjeta del mes: 15,000 − (8,500 + 450 + 120 + 1,245.30 + 800).
+    expect(inMonth(r'$3,884.70'), findsOneWidget);
+    expect(inMonth('Has gastado el 74 % de lo que entró'), findsOneWidget);
+    expect(inMonth('Ahorro: 26 % · meta 20 %'), findsOneWidget);
     expect(
-      inSummary(
+      inMonth(
         r'Faltan fijos: entran $15,000.00 y salen $219.00. Al cerrar el mes '
         r'quedarían $18,665.70.',
       ),
       findsOneWidget,
     );
 
-    // Quincena del 15 oct: la mitad de la renta y de Netflix.
-    expect(
-      inSummary(r'Quincena: apartaste $0.00 de $4,359.50'),
-      findsOneWidget,
-    );
-    expect(inSummary('Quincena del 15 oct · faltan 2 fijos'), findsOneWidget);
-
     // Gasto por tipo: la barra apilada se dibuja (cada parte con alto).
-    await tester.scrollUntilVisible(inSummary('76 %'), 300); // fijo
+    await tester.scrollUntilVisible(inMonth('76 %'), 300); // fijo
     final parts = find.descendant(
       of: find.byType(StackedBar),
       matching: find.byType(ColoredBox),
@@ -170,72 +173,43 @@ void main() {
     for (final e in parts.evaluate()) {
       expect(tester.getSize(find.byWidget(e.widget)).height, 14);
     }
-    await tester.scrollUntilVisible(inSummary('Te pasaste por \$70.00'), 300);
+    await tester.scrollUntilVisible(inMonth('Te pasaste por \$70.00'), 300);
     // Transporte: con presupuesto y sin gasto.
-    expect(inSummary(r'$0.00 de $1,000'), findsOneWidget);
-
-    // Próximos pagos (30 días): Netflix mañana, sueldo 31, renta 1 nov,
-    // sueldo 15 nov.
-    await tester.scrollUntilVisible(inSummary('Mañana'), 300);
-    expect(inSummary('Sáb 31 oct'), findsOneWidget);
-    expect(inSummary('Dom 15 nov'), findsOneWidget);
+    expect(inMonth(r'$0.00 de $1,000'), findsOneWidget);
   });
 
-  testWidgets('los atajos de Inicio llevan a la pestaña correcta', (
-    tester,
-  ) async {
+  testWidgets('los atajos llevan a Movimientos', (tester) async {
     final state = await pumpApp(tester, seed: seedMonth);
 
-    // Deudas → pestaña Fijos, sección Deudas.
-    await tester.scrollUntilVisible(
-      find.descendant(
-        of: find.byType(SummaryScreen),
-        matching: find.textContaining('Deudas: te faltan'),
-      ),
-      300,
-    );
-    await tapAndSettle(
-      tester,
-      find.descendant(
-        of: find.byType(SummaryScreen),
-        matching: find.textContaining('Deudas: te faltan'),
-      ),
-    );
-    expect(find.text('Debes en total'), findsOneWidget);
-    expect(find.byTooltip('Nueva deuda'), findsOneWidget);
-
-    // Categoría → Movimientos filtrado por ella.
-    await tapAndSettle(tester, navItem('Inicio'));
-    await tapAndSettle(tester, inSummary('Comida fuera'));
+    // Categoría en Análisis > Mes → Movimientos filtrado por ella.
+    await tapAndSettle(tester, navItem('Análisis'));
+    await tester.scrollUntilVisible(inMonth('Comida fuera'), 300);
+    await tapAndSettle(tester, inMonth('Comida fuera'));
     expect(state.filter.categoryId, categoryId(state, 'Comida fuera'));
     expect(textIn(MovementsScreen, 'Tacos'), findsOneWidget);
     expect(textIn(MovementsScreen, 'Cumpleaños de mamá'), findsNothing);
 
-    // "Ver todos" quita el filtro.
+    // "Ver todos" de Inicio quita el filtro.
     await tapAndSettle(tester, navItem('Inicio'));
+    await tester.scrollUntilVisible(inSummary('Ver todos'), 300);
     await tapAndSettle(tester, inSummary('Ver todos'));
     expect(state.filter.isEmpty, isTrue);
     expect(textIn(MovementsScreen, 'Cumpleaños de mamá'), findsOneWidget);
-
-    // "Ver fijos" → sección Fijos.
-    await tapAndSettle(tester, navItem('Inicio'));
-    await tapAndSettle(tester, inSummary('Ver fijos'));
-    expect(find.text('Cada mes (equivalente)'), findsOneWidget);
-    expect(find.byTooltip('Nuevo fijo'), findsOneWidget);
   });
 
   testWidgets('un mes futuro proyecta los fijos completos', (tester) async {
     final state = await pumpApp(tester, seed: seedMonth);
+    await tapAndSettle(tester, navItem('Análisis'));
     await tapAndSettle(
       tester,
       find.descendant(
-        of: find.byType(SummaryScreen),
+        of: find.byType(MonthView),
         matching: find.byTooltip('Mes siguiente'),
       ),
     );
     expect(state.month, d(2026, 11, 1));
     expect(
-      inSummary(
+      inMonth(
         r'Fijos del mes: entran $30,000.00 y salen $8,719.00. Al cerrar el '
         r'mes quedarían $21,281.00.',
       ),

@@ -55,6 +55,7 @@ void main() {
   ) async {
     await pumpApp(tester, seed: seedYear);
     await tapAndSettle(tester, navItem('Análisis'));
+    await tapAndSettle(tester, inAnalysis('Año'));
     expect(inAnalysis('2026'), findsOneWidget);
 
     // Tarjetas.
@@ -68,6 +69,8 @@ void main() {
     expect(inAnalysis(r'$12,315.30'), findsOneWidget);
 
     // Gráficas (recorrerlas comprueba que nada se desborda).
+    expect(find.byType(BarChart), findsWidgets);
+    await tester.scrollUntilVisible(inAnalysis('Gasto por tipo'), 300);
     expect(find.byType(BarChart), findsNWidgets(2));
     await tester.scrollUntilVisible(find.byType(PieChart), 300);
     expect(find.byType(PieChart), findsOneWidget);
@@ -85,19 +88,24 @@ void main() {
 
     // Tabla mes por mes: del primer mes con datos (septiembre) al actual,
     // más el total; los meses antes de empezar a usar la app no aparecen.
-    await tester.scrollUntilVisible(inAnalysis('Total'), 300);
-    expect(inAnalysis('Ene'), findsNothing);
-    expect(inAnalysis('Ago'), findsNothing);
-    expect(inAnalysis('Sep'), findsOneWidget);
-    expect(inAnalysis('Oct'), findsOneWidget);
-    expect(inAnalysis('Nov'), findsNothing);
-    expect(inAnalysis(r'$23,815'), findsOneWidget);
-    expect(inAnalysis(r'$6,185'), findsOneWidget);
+    // "Total" y su monto también están en el centro de la dona: se buscan en
+    // la tabla.
+    Finder inTable(String text) =>
+        find.descendant(of: find.byType(Table), matching: find.text(text));
+    await tester.scrollUntilVisible(inTable('Total'), 300);
+    expect(inTable('Ene'), findsNothing);
+    expect(inTable('Ago'), findsNothing);
+    expect(inTable('Sep'), findsOneWidget);
+    expect(inTable('Oct'), findsOneWidget);
+    expect(inTable('Nov'), findsNothing);
+    expect(inTable(r'$23,815'), findsOneWidget);
+    expect(inTable(r'$6,185'), findsOneWidget);
   });
 
   testWidgets('cambiar de año sin datos muestra el aviso', (tester) async {
     await pumpApp(tester, seed: seedYear);
     await tapAndSettle(tester, navItem('Análisis'));
+    await tapAndSettle(tester, inAnalysis('Año'));
     await tapAndSettle(tester, find.byTooltip('Año anterior'));
     expect(inAnalysis('Sin movimientos en 2025'), findsOneWidget);
     await tapAndSettle(tester, find.byTooltip('Año siguiente'));

@@ -10,75 +10,30 @@ import '../sheets/recurring_editor.dart';
 import '../theme.dart';
 import '../widgets/category_avatar.dart';
 import '../widgets/common.dart';
-import 'debts_view.dart';
-import 'quincena_view.dart';
 
-/// Pestaña Fijos, con tres secciones: Fijos, Quincena y Deudas. Avisa qué
-/// sección se ve para que el botón + cree lo que corresponde.
-class RecurringScreen extends StatefulWidget {
-  const RecurringScreen({super.key, this.onSectionChanged});
-
-  static const fixedSection = 0;
-  static const quincenaSection = 1;
-  static const debtsSection = 2;
-
-  /// Una de [fixedSection], [quincenaSection] o [debtsSection].
-  final ValueChanged<int>? onSectionChanged;
-
-  @override
-  State<RecurringScreen> createState() => RecurringScreenState();
-}
-
-class RecurringScreenState extends State<RecurringScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 3, vsync: this);
-  int _last = 0;
-
-  /// Muestra la sección indicada (p. ej. desde Inicio).
-  void showSection(int section) => _tabs.index = section;
-
-  @override
-  void initState() {
-    super.initState();
-    _tabs.addListener(() {
-      if (_tabs.index != _last) {
-        _last = _tabs.index;
-        widget.onSectionChanged?.call(_last);
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _tabs.dispose();
-    super.dispose();
-  }
+/// Más > Fijos, con su botón + para crear uno.
+class RecurringScreen extends StatelessWidget {
+  const RecurringScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        // TabBar aparte, no en `AppBar.bottom`: fuera de un Scaffold el
-        // AppBar no recibe altura acotada y su `bottom` no se puede medir.
-        AppBar(title: const Text('Fijos')),
-        TabBar(
-          controller: _tabs,
-          tabs: const [
-            Tab(text: 'Fijos'),
-            Tab(text: 'Quincena'),
-            Tab(text: 'Deudas'),
-          ],
-        ),
-        Expanded(
-          child: TabBarView(
-            controller: _tabs,
-            children: const [_FixedList(), QuincenaView(), DebtsView()],
-          ),
-        ),
-      ],
+    return Scaffold(
+      appBar: AppBar(title: const Text('Fijos')),
+      body: const _FixedList(),
+      floatingActionButton: FloatingActionButton(
+        tooltip: 'Nuevo fijo',
+        onPressed: () => showRecurringEditor(context),
+        child: const Icon(Icons.add_rounded),
+      ),
     );
   }
 }
+
+/// Próximo pago de un fijo: para los de cobro manual, el siguiente día en
+/// que se suele cobrar (no se registran solos); `null` si está en pausa o ya
+/// terminó.
+DateTime? _nextOf(Recurring r, DateTime today) =>
+    r.manual ? (r.active ? r.nextFrom(today) : null) : nextPayment(r, today);
 
 /// Fijos: totales mensuales equivalentes y lista de ingresos y gastos fijos
 /// con su frecuencia, próximo pago y monto. Los pausados se ven atenuados.
@@ -96,7 +51,7 @@ class _FixedList extends StatelessWidget {
     List<({Recurring r, DateTime? next})> sortedOf(TxnKind kind) {
       final list = [
         for (final r in all)
-          if (r.kind == kind) (r: r, next: nextPayment(r, today)),
+          if (r.kind == kind) (r: r, next: _nextOf(r, today)),
       ];
       list.sort((a, b) {
         final an = a.next;
@@ -258,7 +213,7 @@ class _RecurringTile extends StatelessWidget {
 
   final Recurring recurring;
 
-  /// Próximo pago (ver [nextPayment]); `null` si está en pausa o terminó.
+  /// Próximo pago (ver [_nextOf]); `null` si está en pausa o terminó.
   final DateTime? next;
 
   @override
@@ -268,11 +223,16 @@ class _RecurringTile extends StatelessWidget {
     final colors = context.appColors;
     final r = recurring;
     final next = this.next;
+    final when = next == null
+        ? null
+        : relativeDayLabel(next, state.today).toLowerCase();
     final status = !r.active
         ? 'En pausa'
-        : next == null
+        : when == null
         ? 'Ya terminó'
-        : 'Próximo: ${relativeDayLabel(next, state.today).toLowerCase()}';
+        : r.manual
+        ? 'Cobro manual · próximo: $when'
+        : 'Próximo: $when';
 
     final tile = ListTile(
       onTap: () => showRecurringEditor(context, recurring: r),

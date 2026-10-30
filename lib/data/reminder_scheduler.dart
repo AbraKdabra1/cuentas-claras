@@ -3,8 +3,8 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../state/reminders.dart';
 
-/// Programa los avisos en el teléfono (CLAUDE.md §5e). Las pruebas usan un
-/// doble; la app usa [LocalNotificationsScheduler].
+/// Programa los avisos en el teléfono (CLAUDE.md §5e y §5f). Las pruebas usan
+/// un doble; la app usa [LocalNotificationsScheduler].
 abstract class ReminderScheduler {
   /// Prepara los avisos. `onTap` recibe el `payload` del aviso tocado
   /// mientras la app está abierta o en segundo plano.
@@ -66,9 +66,8 @@ class LocalNotificationsScheduler implements ReminderScheduler {
         notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
             'recordatorios',
-            'Quincena y pagos',
-            channelDescription:
-                'Cuánto apartar el día de quincena y qué se cobra mañana',
+            'Cobros y pagos',
+            channelDescription: 'Si ya te pagaron y qué se cobra mañana',
             styleInformation: BigTextStyleInformation(r.body),
           ),
         ),

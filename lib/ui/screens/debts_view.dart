@@ -9,8 +9,26 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
 
-/// Pestaña Deudas: total adeudado y una tarjeta por deuda con lo que falta
-/// por pagar y su avance. Las liquidadas van al final, plegadas.
+/// Más > Deudas, con su botón + para registrar una.
+class DebtsScreen extends StatelessWidget {
+  const DebtsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Deudas')),
+      body: const DebtsView(),
+      floatingActionButton: FloatingActionButton(
+        tooltip: 'Nueva deuda',
+        onPressed: () => showDebtEditor(context),
+        child: const Icon(Icons.add_rounded),
+      ),
+    );
+  }
+}
+
+/// Deudas: total adeudado y una tarjeta por deuda con lo que falta por
+/// pagar y su avance. Las liquidadas van al final, plegadas.
 class DebtsView extends StatelessWidget {
   const DebtsView({super.key});
 

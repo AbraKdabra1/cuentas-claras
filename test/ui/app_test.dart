@@ -7,23 +7,29 @@ import '../support/harness.dart';
 import '../support/test_state.dart';
 
 void main() {
-  testWidgets('arranca en teléfono, recorre las 5 pestañas y abre la captura '
-      'sin desbordes', (tester) async {
+  testWidgets('arranca en teléfono, recorre las 4 pestañas y Más, y abre la '
+      'captura sin desbordes', (tester) async {
     await pumpApp(tester);
-    for (final tab in [
-      'Movimientos',
-      'Fijos',
-      'Análisis',
-      'Ajustes',
-      'Inicio',
-    ]) {
+    expect(find.byType(NavigationDestination), findsNWidgets(4));
+    for (final tab in ['Movimientos', 'Análisis', 'Inicio']) {
       await tapAndSettle(tester, navItem(tab));
     }
+    for (final item in ['Fijos', 'Deudas', 'Ahorros', 'Ajustes']) {
+      await openMore(tester, item);
+      await goBack(tester);
+    }
+    await tapAndSettle(tester, navItem('Inicio'));
 
+    // A la vista: monto, categorías y Guardar; lo demás, plegado.
     await openCapture(tester);
     expect(find.byKey(amountField), findsOneWidget);
+    expect(find.text('Nuevo gasto'), findsOneWidget);
+    expect(find.text('Gasto · Variable · Hoy'), findsOneWidget);
+    expect(find.text('Fijo'), findsNothing);
+    expect(find.byKey(noteField), findsNothing);
 
     // Opciones de Fijo, ingreso y con el teclado abierto.
+    await openMoreOptions(tester);
     await tapAndSettle(tester, find.text('Fijo'));
     expect(find.text('Repetir automáticamente'), findsOneWidget);
     expect(find.text('Frecuencia'), findsOneWidget);
@@ -57,6 +63,7 @@ void main() {
     await openCapture(tester);
     await tester.enterText(find.byKey(amountField), '1,234.5');
     await tapAndSettle(tester, find.text('Comida fuera'));
+    await openMoreOptions(tester);
     await tester.enterText(find.byKey(noteField), 'Tacos');
     await tapAndSettle(tester, find.text('Guardar'));
 
@@ -101,6 +108,7 @@ void main() {
     await openCapture(tester);
     await tester.enterText(find.byKey(amountField), '8500');
     await tapAndSettle(tester, find.text('Vivienda'));
+    await openMoreOptions(tester);
     await tapAndSettle(tester, find.text('Fijo'));
     expect(
       find.textContaining('Hoy se registra el primer pago'),

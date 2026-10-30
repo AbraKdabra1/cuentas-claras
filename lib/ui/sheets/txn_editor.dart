@@ -13,13 +13,14 @@ import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
 
-/// Abre la hoja de captura: movimiento nuevo o, con `txn`, edición.
-/// `initialDebtId` liga el gasto nuevo a una deuda (p. ej. "Registrar compra"
-/// desde una tarjeta). Al cerrarse muestra el aviso que corresponda (con
-/// "Deshacer" si se borró).
+/// Abre la hoja de captura: movimiento nuevo (gasto, salvo otro
+/// `initialKind`) o, con `txn`, edición. `initialDebtId` liga el gasto nuevo
+/// a una deuda (p. ej. "Registrar compra" desde una tarjeta). Al cerrarse
+/// muestra el aviso que corresponda (con "Deshacer" si se borró).
 Future<void> showTxnEditor(
   BuildContext context, {
   Txn? txn,
+  TxnKind? initialKind,
   int? initialDebtId,
 }) async {
   final state = AppScope.read(context);
@@ -29,7 +30,11 @@ Future<void> showTxnEditor(
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (_) => TxnEditorSheet(txn: txn, initialDebtId: initialDebtId),
+    builder: (_) => TxnEditorSheet(
+      txn: txn,
+      initialKind: initialKind,
+      initialDebtId: initialDebtId,
+    ),
   );
   switch (result) {
     case null:
@@ -79,11 +84,19 @@ final class _Deleted extends _EditorResult {
   final Txn txn;
 }
 
-/// Hoja inferior para registrar o editar un gasto o ingreso.
+/// Hoja inferior para registrar o editar un movimiento (CLAUDE.md §5f): a la
+/// vista solo monto, categoría y Guardar; tipo, fecha, nota y lo demás van
+/// en "Más opciones", plegado salvo al editar.
 class TxnEditorSheet extends StatefulWidget {
-  const TxnEditorSheet({super.key, this.txn, this.initialDebtId});
+  const TxnEditorSheet({
+    super.key,
+    this.txn,
+    this.initialKind,
+    this.initialDebtId,
+  });
 
   final Txn? txn;
+  final TxnKind? initialKind;
   final int? initialDebtId;
 
   @override
@@ -106,12 +119,22 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   bool _repeat = true;
   Frequency _frequency = Frequency.monthly;
 
+  /// "Más opciones" abierto: al editar y al registrar algo ligado a una
+  /// deuda (para ver qué hará con su saldo).
+  late bool _more = widget.txn != null || widget.initialDebtId != null;
+
   String? _amountError;
   bool _showCategoryError = false;
+  String? _dateError;
   String? _saveError;
   bool _saving = false;
 
   bool get _isNew => widget.txn == null;
+
+  /// El ingreso de un cobro ("Me pagaron"): abrió un periodo (§5f).
+  late final Period? _openedPeriod = widget.txn?.id == null
+      ? null
+      : _state.periodOpenedBy(widget.txn!.id!);
   bool get _createsRecurring =>
       _isNew &&
       _nature == Nature.fixed &&
@@ -122,7 +145,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   void initState() {
     super.initState();
     final t = widget.txn;
-    _kind = t?.kind ?? TxnKind.expense;
+    _kind = t?.kind ?? widget.initialKind ?? TxnKind.expense;
     _nature = t?.nature ?? Nature.variable;
     _categoryId = t?.categoryId;
     _debtId = t?.debtId ?? widget.initialDebtId;
@@ -175,14 +198,30 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       'Se repite con el mismo monto: sueldo, una renta que cobras.',
   };
 
+  /// Un cobro no puede quedar en el futuro ni el mismo día que otro.
+  String? _checkPaydayDate() {
+    final p = _openedPeriod;
+    if (p == null) return null;
+    if (_date.isAfter(_state.today)) {
+      return 'El cobro no puede tener fecha futura';
+    }
+    if (_state.hasPaydayOn(_date, exceptTxnId: p.incomeTxnId)) {
+      return 'Ya hay otro cobro ese día';
+    }
+    return null;
+  }
+
   Future<void> _save() async {
     if (_saving) return;
     final amount = readAmount(_amount.text);
     final missingCategory = _categoryId == null;
-    if (amount.error != null || missingCategory) {
+    final dateError = _checkPaydayDate();
+    if (amount.error != null || missingCategory || dateError != null) {
       setState(() {
         _amountError = amount.error;
         _showCategoryError = missingCategory;
+        _dateError = dateError;
+        if (dateError != null) _more = true;
       });
       return;
     }
@@ -245,6 +284,25 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     }
   }
 
+  String get _title {
+    if (_openedPeriod != null) return 'Editar cobro';
+    if (!_isNew) return 'Editar movimiento';
+    return switch (_kind) {
+      TxnKind.expense => 'Nuevo gasto',
+      TxnKind.income => 'Nuevo ingreso',
+      TxnKind.saving => 'Apartar para tu ahorro',
+      TxnKind.withdrawal => 'Retirar de tu ahorro',
+    };
+  }
+
+  /// Lo que hay en "Más opciones" mientras está plegado: "Gasto · Variable ·
+  /// Hoy".
+  String _moreSummary(DateTime today) => [
+    _kind.label,
+    if (!_isWithdrawal) _nature.label,
+    relativeDayLabel(_date, today),
+  ].join(' · ');
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -253,10 +311,116 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     final mutedSmall = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final recurringId = widget.txn?.recurringId;
+    final opened = _openedPeriod;
 
     return SheetBody(
       fields: [
+        Text(_title, style: theme.textTheme.titleLarge),
+        AmountField(
+          key: const ValueKey('txn-amount'),
+          controller: _amount,
+          color: colors.kind(_kind),
+          autofocus: _isNew,
+          errorText: _amountError,
+          onChanged: (_) {
+            if (_amountError != null) setState(() => _amountError = null);
+          },
+        ),
+        const SectionLabel('Categoría'),
+        CategoryChips(
+          categories: state.categoriesFor(_kind, including: _categoryId),
+          selectedId: _categoryId,
+          showError: _showCategoryError,
+          onSelected: (id) => setState(() {
+            _categoryId = id;
+            _showCategoryError = false;
+          }),
+        ),
+        if (opened != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.payments_rounded, size: 18, color: colors.income),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Este cobro abrió el periodo del '
+                    '${formatDayOfMonth(opened.startDate)}. Si cambias su '
+                    'fecha o lo borras, los periodos se recalculan.',
+                    style: mutedSmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 8),
+        InkWell(
+          key: const ValueKey('txn-more'),
+          onTap: () => setState(() => _more = !_more),
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(
+              children: [
+                Icon(
+                  _more ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                ),
+                const SizedBox(width: 8),
+                Text('Más opciones', style: theme.textTheme.labelLarge),
+                if (!_more) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _moreSummary(state.today),
+                      style: mutedSmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (_more) ..._moreFields(state, colors, mutedSmall),
+        if (_saveError != null) ErrorText(_saveError!),
+      ],
+      actions: [
+        if (!_isNew) ...[
+          TextButton.icon(
+            onPressed: _saving
+                ? null
+                : () => Navigator.of(context).pop(_Deleted(widget.txn!)),
+            icon: const Icon(Icons.delete_outline_rounded),
+            label: const Text('Eliminar'),
+            style: TextButton.styleFrom(
+              foregroundColor: theme.colorScheme.error,
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+        Expanded(
+          child: FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(_isNew ? 'Guardar' : 'Guardar cambios'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Tipo de movimiento, naturaleza (y repetir), deuda, fecha y concepto.
+  List<Widget> _moreFields(
+    AppState state,
+    AppColors colors,
+    TextStyle? mutedSmall,
+  ) {
+    final recurringId = widget.txn?.recurringId;
+    return [
+      // Un cobro sigue siendo ingreso: su tipo no cambia.
+      if (_openedPeriod == null) ...[
         SegmentedButton<TxnKind>(
           segments: const [
             ButtonSegment(value: TxnKind.expense, label: Text('Gasto')),
@@ -290,137 +454,106 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
             ),
           ),
         ],
-        const SizedBox(height: 8),
-        AmountField(
-          key: const ValueKey('txn-amount'),
-          controller: _amount,
-          color: colors.kind(_kind),
-          autofocus: _isNew,
-          errorText: _amountError,
-          onChanged: (_) {
-            if (_amountError != null) setState(() => _amountError = null);
-          },
+        if (_isNew && _kind == TxnKind.income)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Si es tu sueldo, mejor usa "Me pagaron" en Inicio: así '
+              'empieza un periodo nuevo.',
+              style: mutedSmall,
+            ),
+          ),
+      ],
+      if (!_isWithdrawal) ...[
+        const SectionLabel('Tipo'),
+        SegmentedButton<Nature>(
+          segments: const [
+            ButtonSegment(value: Nature.variable, label: Text('Variable')),
+            ButtonSegment(value: Nature.oneTime, label: Text('Único')),
+            ButtonSegment(value: Nature.fixed, label: Text('Fijo')),
+          ],
+          selected: {_nature},
+          showSelectedIcon: false,
+          onSelectionChanged: (s) => setState(() => _nature = s.first),
         ),
-        const SectionLabel('Categoría'),
-        CategoryChips(
-          categories: state.categoriesFor(_kind, including: _categoryId),
-          selectedId: _categoryId,
-          showError: _showCategoryError,
-          onSelected: (id) => setState(() {
-            _categoryId = id;
-            _showCategoryError = false;
-          }),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(_natureHelp, style: mutedSmall),
         ),
-        if (!_isWithdrawal) ...[
-          const SectionLabel('Tipo'),
-          SegmentedButton<Nature>(
-            segments: const [
-              ButtonSegment(value: Nature.variable, label: Text('Variable')),
-              ButtonSegment(value: Nature.oneTime, label: Text('Único')),
-              ButtonSegment(value: Nature.fixed, label: Text('Fijo')),
-            ],
-            selected: {_nature},
-            showSelectedIcon: false,
-            onSelectionChanged: (s) => setState(() => _nature = s.first),
+      ],
+      if (_isNew && _nature == Nature.fixed && !_isWithdrawal) ...[
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Repetir automáticamente'),
+          subtitle: const Text('La app lo registrará sola cada vez que toque'),
+          value: _repeat,
+          onChanged: (v) => setState(() => _repeat = v),
+        ),
+        if (_repeat) ...[
+          FrequencyField(
+            value: _frequency,
+            onChanged: (f) => setState(() => _frequency = f),
           ),
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text(_natureHelp, style: mutedSmall),
-          ),
-        ],
-        if (_isNew && _nature == Nature.fixed && !_isWithdrawal) ...[
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Repetir automáticamente'),
-            subtitle: const Text(
-              'La app lo registrará sola cada vez que toque',
-            ),
-            value: _repeat,
-            onChanged: (v) => setState(() => _repeat = v),
-          ),
-          if (_repeat) ...[
-            FrequencyField(
-              value: _frequency,
-              onChanged: (f) => setState(() => _frequency = f),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                recurringScheduleHelp(
-                  frequency: _frequency,
-                  start: _date,
-                  today: state.today,
-                ),
-                style: mutedSmall,
+            child: Text(
+              recurringScheduleHelp(
+                frequency: _frequency,
+                start: _date,
+                today: state.today,
               ),
+              style: mutedSmall,
             ),
-          ],
+          ),
         ],
-        if (recurringId != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Row(
-              children: [
-                Icon(Icons.event_repeat_rounded, size: 18, color: colors.fixed),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Lo registró el fijo '
-                    '«${state.recurringById(recurringId)?.name ?? 'borrado'}». '
-                    'Cambiarlo aquí no afecta los próximos pagos.',
-                    style: mutedSmall,
-                  ),
+      ],
+      // Un cobro ya explica lo suyo arriba.
+      if (recurringId != null && _openedPeriod == null)
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Row(
+            children: [
+              Icon(Icons.event_repeat_rounded, size: 18, color: colors.fixed),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Lo registró el fijo '
+                  '«${state.recurringById(recurringId)?.name ?? 'borrado'}». '
+                  'Cambiarlo aquí no afecta los próximos pagos.',
+                  style: mutedSmall,
                 ),
-              ],
-            ),
-          ),
-        if (_kind == TxnKind.expense) ..._debtField(state, mutedSmall),
-        const SectionLabel('Fecha'),
-        DateChips(
-          value: _date,
-          today: state.today,
-          helpText: 'Fecha del movimiento',
-          onChanged: (d) => setState(() => _date = d),
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          key: const ValueKey('txn-note'),
-          controller: _note,
-          textCapitalization: TextCapitalization.sentences,
-          textInputAction: TextInputAction.done,
-          maxLength: 80,
-          decoration: const InputDecoration(
-            labelText: 'Concepto (opcional)',
-            hintText: 'Ej. Tacos con la familia',
-            border: OutlineInputBorder(),
-            counterText: '',
-          ),
-          onSubmitted: (_) => _save(),
-        ),
-        if (_saveError != null) ErrorText(_saveError!),
-      ],
-      actions: [
-        if (!_isNew) ...[
-          TextButton.icon(
-            onPressed: _saving
-                ? null
-                : () => Navigator.of(context).pop(_Deleted(widget.txn!)),
-            icon: const Icon(Icons.delete_outline_rounded),
-            label: const Text('Eliminar'),
-            style: TextButton.styleFrom(
-              foregroundColor: theme.colorScheme.error,
-            ),
-          ),
-          const SizedBox(width: 8),
-        ],
-        Expanded(
-          child: FilledButton(
-            onPressed: _saving ? null : _save,
-            child: Text(_isNew ? 'Guardar' : 'Guardar cambios'),
+              ),
+            ],
           ),
         ),
-      ],
-    );
+      if (_kind == TxnKind.expense) ..._debtField(state, mutedSmall),
+      const SectionLabel('Fecha'),
+      DateChips(
+        value: _date,
+        today: state.today,
+        helpText: 'Fecha del movimiento',
+        onChanged: (d) => setState(() {
+          _date = d;
+          _dateError = null;
+        }),
+      ),
+      if (_dateError != null) ErrorText(_dateError!),
+      const SizedBox(height: 16),
+      TextField(
+        key: const ValueKey('txn-note'),
+        controller: _note,
+        textCapitalization: TextCapitalization.sentences,
+        textInputAction: TextInputAction.done,
+        maxLength: 80,
+        decoration: const InputDecoration(
+          labelText: 'Concepto (opcional)',
+          hintText: 'Ej. Tacos con la familia',
+          border: OutlineInputBorder(),
+          counterText: '',
+        ),
+        onSubmitted: (_) => _save(),
+      ),
+    ];
   }
 
   /// Deuda ligada: solo aparece si hay deudas abiertas (o ya estaba ligado).
