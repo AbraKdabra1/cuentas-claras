@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart'
     show ChangeNotifier, ValueNotifier, listEquals;
 
+import '../core/card_cycles.dart';
 import '../core/dates.dart';
 import '../core/quincena.dart';
 import '../core/recurrence.dart';
@@ -12,6 +13,7 @@ import '../data/models.dart';
 import '../data/reminder_scheduler.dart';
 import '../data/repository.dart';
 import 'debts.dart';
+import 'card_stats.dart';
 import 'period_stats.dart';
 import 'quincena_plan.dart';
 import 'reminders.dart';
@@ -51,6 +53,7 @@ class AppState extends ChangeNotifier {
   List<DebtMove> _debtMoves = const [];
   List<Period> _periods = const [];
   List<SetAside> _setAsides = const [];
+  List<CardCycle> _cardCycles = const [];
   Map<String, String> _settings = const {};
   late DateTime _month;
   TxnFilter _filter = const TxnFilter();
@@ -105,10 +108,12 @@ class AppState extends ChangeNotifier {
     await reload();
   }
 
-  /// Carga todo de la BD. Antes recalcula los periodos: cualquier cambio en
-  /// un cobro o en un movimiento de un periodo cerrado los mueve (§5f).
+  /// Carga todo de la BD. Antes recalcula los periodos (cualquier cambio en
+  /// un cobro o en un movimiento de un periodo cerrado los mueve, §5f) y
+  /// agrega los ciclos de tarjeta que falten (§5h).
   Future<void> reload() async {
     await repo.recalcPeriods();
+    await repo.ensureCardCycles(today);
     final (
       cats,
       recs,
@@ -117,6 +122,7 @@ class AppState extends ChangeNotifier {
       moves,
       periods,
       setAsides,
+      cycles,
       settings,
     ) = await (
       repo.getCategories(),
@@ -126,6 +132,7 @@ class AppState extends ChangeNotifier {
       repo.getDebtMoves(),
       repo.getPeriods(),
       repo.getSetAsides(),
+      repo.getCardCycles(),
       repo.getAllSettings(),
     ).wait;
     _categories = cats;
@@ -136,6 +143,7 @@ class AppState extends ChangeNotifier {
     _debtMoves = moves;
     _periods = periods;
     _setAsides = setAsides;
+    _cardCycles = cycles;
     _settings = settings;
     notifyListeners();
     unawaited(_syncReminders());
@@ -582,10 +590,30 @@ class AppState extends ChangeNotifier {
   Future<void> setRemindPayments(bool on) =>
       _setFlag(SettingKeys.remindersPayments, on);
 
+  /// Avisos de la tarjeta de crédito (§5h).
+  bool get remindCard => _flag(SettingKeys.remindersCard);
+
+  Future<void> setRemindCard(bool on) =>
+      _setFlag(SettingKeys.remindersCard, on);
+
   /// Se pide al tocar un aviso: la barra vuelve a Inicio.
   final ValueNotifier<bool> homeJump = ValueNotifier(false);
 
   void requestShowHome() => homeJump.value = true;
+
+  /// Se pide al tocar un aviso de tarjeta: abre la pantalla Tarjeta de esa
+  /// deuda.
+  final ValueNotifier<int?> cardJump = ValueNotifier(null);
+
+  /// Lo que pide un aviso según su `payload` (ver [cardPayload]).
+  void openFromReminder(String payload) {
+    final cardId = cardIdFromPayload(payload);
+    if (cardId == null) {
+      requestShowHome();
+    } else {
+      cardJump.value = cardId;
+    }
+  }
 
   /// Los avisos que tocan ahora (ver [buildReminders]).
   List<Reminder> get pendingReminders => buildReminders(
@@ -593,6 +621,7 @@ class AppState extends ChangeNotifier {
     recurring: _recurring,
     payday: remindPayday ? nextExpectedPayday : null,
     payments: remindPayments,
+    cards: remindCard ? [for (final c in configuredCards) cardStatusOf(c)] : [],
   );
 
   List<Reminder>? _scheduled;
@@ -616,7 +645,7 @@ class AppState extends ChangeNotifier {
     final scheduler = reminders;
     if (scheduler == null ||
         _settings[SettingKeys.notifPermissionAsked] == '1' ||
-        !(remindPayday || remindPayments)) {
+        !(remindPayday || remindPayments || remindCard)) {
       return;
     }
     await repo.setSetting(SettingKeys.notifPermissionAsked, '1');
@@ -694,13 +723,70 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
-  DebtStatus statusOf(Debt d) => debtStatus(
-    d,
+  /// Estado de una deuda. Una tarjeta configurada debe lo que dicen sus
+  /// ciclos (§5h).
+  DebtStatus statusOf(Debt d) {
+    final status = debtStatus(
+      d,
+      txns: _txns,
+      moves: _debtMoves,
+      recurring: _recurring,
+      today: today,
+    );
+    return d.isConfiguredCard
+        ? status.withBalance(cardStatusOf(d).owed)
+        : status;
+  }
+
+  // ------------------------------------------------ tarjeta de crédito (§5h)
+
+  List<CardCycle> get cardCycles => _cardCycles;
+
+  /// Tarjetas con día de corte que no están liquidadas.
+  List<Debt> get configuredCards => [
+    for (final d in _debts)
+      if (d.isConfiguredCard && !d.closed) d,
+  ];
+
+  /// La tarjeta del interruptor "Pagado con tarjeta": solo si hay
+  /// exactamente una configurada (con varias se elige en la lista).
+  Debt? get singleCard {
+    final cards = configuredCards;
+    return cards.length == 1 ? cards.single : null;
+  }
+
+  CardStatus cardStatusOf(Debt card) => cardStatus(
+    card: card,
+    cycles: _cardCycles,
     txns: _txns,
     moves: _debtMoves,
-    recurring: _recurring,
     today: today,
   );
+
+  /// Corte al que entra una compra con la tarjeta en esa fecha.
+  DateTime cardCutOn(Debt card, DateTime date) =>
+      cardCutFor(card, _cardCycles, date);
+
+  /// La tarjeta del aviso de Inicio: su estado de cuenta está pendiente y
+  /// la fecha límite cae a más tardar 16 días después del inicio del periodo
+  /// abierto (o ya pasó). `null` si no toca.
+  CardStatus? get cardNotice {
+    final open = openPeriod;
+    if (open == null) return null;
+    final limit = addDays(open.startDate, kCardNoticeDays);
+    for (final card in configuredCards) {
+      final s = cardStatusOf(card);
+      final st = s.statement;
+      if (s.paymentDue && st != null && !st.dueDate.isAfter(limit)) return s;
+    }
+    return null;
+  }
+
+  /// Guarda la fecha límite y el monto real de un ciclo.
+  Future<void> saveCardCycle(CardCycle c) async {
+    await repo.updateCardCycle(c);
+    await reload();
+  }
 
   /// Categoría para los pagos de deudas: "Deudas y tarjetas" o, si la
   /// renombraron, la parecida.
@@ -722,10 +808,44 @@ class AppState extends ChangeNotifier {
   }
 
   /// Guarda una deuda nueva o editada. Con `plan` (préstamo o MSI nuevos)
-  /// crea su fijo ligado, que termina en el último pago. Devuelve el id.
-  Future<int> saveDebt(Debt d, {DebtPlan? plan}) async {
+  /// crea su fijo ligado, que termina en el último pago. En una tarjeta con
+  /// día de corte crea sus ciclos (o rehace los que no han cortado si cambió
+  /// el día o los días) y, con `lastStatement`, anota el último estado de
+  /// cuenta en su primer ciclo (§5h). Devuelve el id.
+  Future<int> saveDebt(
+    Debt d, {
+    DebtPlan? plan,
+    CardStatement? lastStatement,
+  }) async {
+    final old = d.id == null ? null : debtById(d.id!);
     final id = d.id ?? await repo.insertDebt(d);
     if (d.id != null) await repo.updateDebt(d);
+    if (d.type == DebtType.card && d.cutDay != null) {
+      final saved = d.copyWith(id: id);
+      if (old != null &&
+          old.cutDay != null &&
+          (old.cutDay != d.cutDay || old.dueDays != d.dueDays)) {
+        await repo.reconfigureCard(
+          saved,
+          cutDayChanged: old.cutDay != d.cutDay,
+          today: today,
+        );
+      }
+      await repo.ensureCardCycles(today);
+      if (lastStatement != null) {
+        final first = (await repo.getCardCycles())
+            .where((c) => c.debtId == id)
+            .first;
+        await repo.updateCardCycle(
+          first.copyWith(
+            dueDate: lastStatement.due,
+            dueManual:
+                lastStatement.due != suggestedDueDate(first.cutDate, d.dueDays),
+            realCents: () => lastStatement.realCents,
+          ),
+        );
+      }
+    }
     if (plan != null) {
       final first = plan.firstPayment;
       await repo.insertRecurring(
@@ -907,6 +1027,14 @@ String lastAutoBackupText(DateTime? last, DateTime today) {
     final days => 'Último: hace $days días',
   };
 }
+
+/// El aviso de la tarjeta en Inicio sale si la fecha límite cae a más tardar
+/// estos días después del cobro (§5h).
+const int kCardNoticeDays = 16;
+
+/// Último estado de cuenta al configurar una tarjeta: su fecha límite y el
+/// pago para no generar intereses (`null` = aún no se sabe).
+typedef CardStatement = ({DateTime due, int? realCents});
 
 /// Plan de pagos de un préstamo o MSI nuevo: se convierte en su fijo ligado.
 typedef DebtPlan = ({

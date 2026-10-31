@@ -19,8 +19,9 @@ Future<void> main() async {
   );
   // Si los avisos fallan, la app sigue funcionando sin ellos.
   try {
-    await reminders.init(onTap: (_) => state.requestShowHome());
-    if (await reminders.launchPayload() != null) state.requestShowHome();
+    await reminders.init(onTap: state.openFromReminder);
+    final launched = await reminders.launchPayload();
+    if (launched != null) state.openFromReminder(launched);
   } catch (_) {}
   await state.init();
   runApp(CuentasClarasApp(state: state));

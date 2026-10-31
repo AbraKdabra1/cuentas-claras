@@ -8,7 +8,7 @@ const String kDbFileName = 'cuentas_claras.db';
 
 /// Versión actual del esquema. Para cambiarlo: súbela y agrega la migración
 /// correspondiente en [_migrations]; nunca borres ni recrees tablas con datos.
-const int kDbVersion = 5;
+const int kDbVersion = 6;
 
 /// Datos de la v5 (CLAUDE.md §5f): los ingresos fijos quincenales pasan a
 /// cobro manual y, si no hay periodos, el primero empieza en el último
@@ -151,6 +151,21 @@ CREATE TABLE periods(
   leftover TEXT
 )''',
     'ALTER TABLE recurring ADD COLUMN manual INTEGER NOT NULL DEFAULT 0',
+  ],
+  // v6: ciclos de la tarjeta de crédito (fase 13, §5h).
+  6: [
+    'ALTER TABLE debts ADD COLUMN cut_day INTEGER',
+    'ALTER TABLE debts ADD COLUMN due_days INTEGER NOT NULL DEFAULT 20',
+    '''
+CREATE TABLE card_cycles(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  debt_id INTEGER NOT NULL,
+  cut_date TEXT NOT NULL,
+  due_date TEXT NOT NULL,
+  due_manual INTEGER NOT NULL DEFAULT 0,
+  real_cents INTEGER,
+  UNIQUE(debt_id, cut_date)
+)''',
   ],
 };
 

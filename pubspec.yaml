@@ -2,7 +2,7 @@ name: cuentas_claras
 description: "Cuentas Claras: finanzas personales (ingresos, gastos fijos, variables y únicos)."
 publish_to: 'none'
 
-version: 1.2.0+6
+version: 1.3.0+7
 
 environment:
   sdk: ^3.13.5

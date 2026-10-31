@@ -286,15 +286,18 @@ class _Actions extends StatelessWidget {
               icon: const Icon(Icons.add_rounded),
               label: const Text('Me prestó más'),
             ),
-          OutlinedButton.icon(
-            onPressed: () => showDebtMoveSheet(
-              context,
-              debt: debt,
-              action: DebtAction.adjust,
+          // En una tarjeta configurada lo que debe sale de sus ciclos: el
+          // monto real del estado de cuenta reemplaza al ajuste (§5h).
+          if (!debt.isConfiguredCard)
+            OutlinedButton.icon(
+              onPressed: () => showDebtMoveSheet(
+                context,
+                debt: debt,
+                action: DebtAction.adjust,
+              ),
+              icon: const Icon(Icons.tune_rounded),
+              label: const Text('Actualizar saldo'),
             ),
-            icon: const Icon(Icons.tune_rounded),
-            label: const Text('Actualizar saldo'),
-          ),
         ],
       ),
     );

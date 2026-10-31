@@ -106,6 +106,21 @@ class DebtStatus {
 
   bool get isPaidOff => balanceCents <= 0;
 
+  /// El mismo estado con otro saldo (el de una tarjeta configurada sale de
+  /// sus ciclos, §5h).
+  DebtStatus withBalance(int cents) => DebtStatus(
+    debt: debt,
+    balanceCents: cents,
+    paidCents: paidCents,
+    chargedCents: chargedCents,
+    paymentsMade: paymentsMade,
+    paymentsLeft: paymentsLeft,
+    plan: plan,
+    nextPaymentDate: nextPaymentDate,
+    estimatedEnd: estimatedEnd,
+    history: history,
+  );
+
   /// Avance 0..1: lo pagado contra todo lo que se ha debido.
   double get progress {
     final total = debt.openingCents + chargedCents;

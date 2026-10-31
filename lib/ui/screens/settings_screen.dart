@@ -132,6 +132,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: state.remindPayments,
                 onChanged: (v) => _setReminder(state.setRemindPayments, v),
               ),
+              SwitchListTile(
+                secondary: const Icon(Icons.credit_card_rounded),
+                title: const Text('Tarjeta de crédito'),
+                subtitle: const Text(
+                  'A las 9:00: el día de corte, 3 días antes del límite y ese '
+                  'día si aún no pagas.',
+                ),
+                value: state.remindCard,
+                onChanged: (v) => _setReminder(state.setRemindCard, v),
+              ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Text(

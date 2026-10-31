@@ -372,11 +372,25 @@ class Debt {
     this.limitCents,
     this.closed = false,
     this.note,
+    this.cutDay,
+    this.dueDays = kDefaultDueDays,
   });
+
+  /// Días del corte a la fecha límite si no se dice otra cosa (§5h).
+  static const int kDefaultDueDays = 20;
 
   final int? id;
   final String name;
   final DebtType type;
+
+  /// Tarjeta: día de corte (1–31); `null` = sin configurar (§5h).
+  final int? cutDay;
+
+  /// Tarjeta: días del corte a la fecha límite sugerida.
+  final int dueDays;
+
+  /// Tarjeta con día de corte: tiene ciclos (§5h).
+  bool get isConfiguredCard => type == DebtType.card && cutDay != null;
 
   /// Saldo al empezar a seguirla (con intereses si aplica).
   final int openingCents;
@@ -405,6 +419,8 @@ class Debt {
     int? Function()? limitCents,
     bool? closed,
     String? Function()? note,
+    int? Function()? cutDay,
+    int? dueDays,
   }) => Debt(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -415,6 +431,8 @@ class Debt {
     limitCents: limitCents != null ? limitCents() : this.limitCents,
     closed: closed ?? this.closed,
     note: note != null ? note() : this.note,
+    cutDay: cutDay != null ? cutDay() : this.cutDay,
+    dueDays: dueDays ?? this.dueDays,
   );
 
   Map<String, Object?> toMap() => {
@@ -427,6 +445,8 @@ class Debt {
     'limit_cents': limitCents,
     'closed': closed ? 1 : 0,
     'note': note,
+    'cut_day': cutDay,
+    'due_days': dueDays,
   };
 
   factory Debt.fromMap(Map<String, Object?> m) => Debt(
@@ -439,6 +459,68 @@ class Debt {
     limitCents: _intOrNull(m['limit_cents']),
     closed: (_intOrNull(m['closed']) ?? 0) != 0,
     note: m['note'] as String?,
+    // Los respaldos de antes de la v6 no los traen.
+    cutDay: _intOrNull(m['cut_day']),
+    dueDays: _intOrNull(m['due_days']) ?? kDefaultDueDays,
+  );
+}
+
+/// Un ciclo (estado de cuenta) de una tarjeta de crédito (CLAUDE.md §5h): va
+/// del día siguiente al corte anterior a su [cutDate]. Su estado y sus montos
+/// se calculan (ver `card_stats.dart`).
+class CardCycle {
+  const CardCycle({
+    this.id,
+    required this.debtId,
+    required this.cutDate,
+    required this.dueDate,
+    this.dueManual = false,
+    this.realCents,
+  });
+
+  final int? id;
+  final int debtId;
+  final DateTime cutDate;
+
+  /// Fecha límite de pago.
+  final DateTime dueDate;
+
+  /// La fecha límite se editó a mano: ya no se recalcula.
+  final bool dueManual;
+
+  /// "Pago para no generar intereses" del estado de cuenta; `null` = solo
+  /// estimado.
+  final int? realCents;
+
+  CardCycle copyWith({
+    DateTime? dueDate,
+    bool? dueManual,
+    int? Function()? realCents,
+  }) => CardCycle(
+    id: id,
+    debtId: debtId,
+    cutDate: cutDate,
+    dueDate: dueDate ?? this.dueDate,
+    dueManual: dueManual ?? this.dueManual,
+    realCents: realCents != null ? realCents() : this.realCents,
+  );
+
+  Map<String, Object?> toMap() => {
+    if (id != null) 'id': id,
+    'debt_id': debtId,
+    'cut_date': toYmd(cutDate),
+    'due_date': toYmd(dueDate),
+    'due_manual': dueManual ? 1 : 0,
+    'real_cents': realCents,
+  };
+
+  factory CardCycle.fromMap(Map<String, Object?> m) => CardCycle(
+    id: _intOrNull(m['id']),
+    debtId: _int(m['debt_id']),
+    cutDate: parseYmd(m['cut_date'] as String),
+    dueDate: parseYmd(m['due_date'] as String),
+    dueManual: (_intOrNull(m['due_manual']) ?? 0) != 0,
+    realCents: _intOrNull(m['real_cents']),
   );
 }
 

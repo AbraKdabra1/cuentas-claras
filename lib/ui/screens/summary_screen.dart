@@ -9,6 +9,7 @@ import '../../core/money.dart';
 import '../../core/periods.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
+import '../../state/card_stats.dart';
 import '../../state/period_stats.dart';
 import '../../state/stats.dart';
 import '../backup_actions.dart';
@@ -17,6 +18,7 @@ import '../theme.dart';
 import '../widgets/charts.dart';
 import '../widgets/collapsible_section.dart';
 import '../widgets/glass.dart';
+import 'card_screen.dart';
 import 'savings_screen.dart';
 
 /// Botón "Me pagaron" de la tarjeta principal (para las pruebas).
@@ -72,6 +74,8 @@ class SummaryScreen extends StatelessWidget {
                       action: 'Registrar cobro',
                       onAction: () => unawaited(showPaydaySheet(context)),
                     ),
+                  if (state.cardNotice case final card?)
+                    _CardNotice(status: card, today: today),
                   if (summary == null)
                     const _NoPeriodCard()
                   else ...[
@@ -174,6 +178,75 @@ class _Notice extends StatelessWidget {
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(onPressed: onAction, child: Text(action)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Un solo aviso de la tarjeta (§5h): "Aparta $X para la tarjeta — límite:
+/// 3 nov", con lo que llevas en el ciclo actual en chico. Tocarlo abre
+/// Tarjeta.
+class _CardNotice extends StatelessWidget {
+  const _CardNotice({required this.status, required this.today});
+
+  final CardStatus status;
+  final DateTime today;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tint = context.appColors.fixed;
+    final st = status.statement!;
+    final open = status.open;
+    final late = st.lateFrom;
+    final small = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return GlassCard(
+      tint: tint,
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => CardScreen(debtId: status.card.id!),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.credit_card_rounded, color: tint),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  // La fecha no se parte entre renglones ("2 / dic").
+                  'Aparta ${formatMoneyShort(st.pending)} para la tarjeta — '
+                  'límite: '
+                  '${formatDayMonthShort(st.dueDate, today).replaceAll(' ', ' ')}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                if (open != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      'Llevas ${formatMoneyShort(open.estimate)} en el ciclo '
+                      'actual — corta el '
+                      '${formatDayMonthShort(open.cutDate, today)}',
+                      style: small,
+                    ),
+                  ),
+                if (late != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      lateCardText(late, today),
+                      style: small?.copyWith(color: theme.colorScheme.error),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ],
       ),

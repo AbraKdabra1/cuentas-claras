@@ -1,5 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 
+import '../core/card_cycles.dart';
 import '../core/dates.dart';
 import '../core/periods.dart';
 import '../core/recurrence.dart';
@@ -22,6 +23,9 @@ abstract final class SettingKeys {
 
   /// Fase 12 (§5g): bandas plegadas, separadas por comas.
   static const collapsed = 'collapsed_sections';
+
+  /// Fase 13 (§5h): avisos de la tarjeta ('0'/'1', encendido si falta).
+  static const remindersCard = 'reminders_card';
 }
 
 class BackupException implements Exception {
@@ -314,9 +318,90 @@ class Repository {
         );
       }
       await tx.delete('debt_moves', where: 'debt_id = ?', whereArgs: [id]);
+      await tx.delete('card_cycles', where: 'debt_id = ?', whereArgs: [id]);
       await tx.delete('debts', where: 'id = ?', whereArgs: [id]);
     });
   }
+
+  // ------------------------------------------- ciclos de la tarjeta (§5h)
+
+  Future<List<CardCycle>> getCardCycles() async {
+    final rows = await db.query('card_cycles', orderBy: 'debt_id, cut_date');
+    return rows.map(CardCycle.fromMap).toList();
+  }
+
+  /// Agrega a cada tarjeta configurada (y no liquidada) los ciclos que le
+  /// falten hasta el abierto hoy, con la fecha límite sugerida. Una recién
+  /// configurada empieza en su último corte.
+  Future<void> ensureCardCycles(DateTime today) {
+    return db.transaction((tx) async {
+      final cards = await tx.query(
+        'debts',
+        where: "type = 'card' AND cut_day IS NOT NULL AND closed = 0",
+      );
+      for (final d in cards.map(Debt.fromMap)) {
+        final last = await tx.rawQuery(
+          'SELECT MAX(cut_date) AS c FROM card_cycles WHERE debt_id = ?',
+          [d.id],
+        );
+        final cuts = missingCuts(
+          cutDay: d.cutDay!,
+          today: dateOnly(today),
+          lastCut: tryParseYmd(last.first['c'] as String?),
+        );
+        for (final cut in cuts) {
+          await tx.insert(
+            'card_cycles',
+            CardCycle(
+              debtId: d.id!,
+              cutDate: cut,
+              dueDate: suggestedDueDate(cut, d.dueDays),
+            ).toMap(),
+            conflictAlgorithm: ConflictAlgorithm.ignore,
+          );
+        }
+      }
+    });
+  }
+
+  /// La tarjeta cambió de día de corte o de días a la fecha límite: los
+  /// ciclos que aún no cortan se rehacen (otro día de corte) o mueven su
+  /// fecha límite si no se editó a mano (otros días). Los que ya cortaron no
+  /// cambian.
+  Future<void> reconfigureCard(
+    Debt card, {
+    required bool cutDayChanged,
+    required DateTime today,
+  }) {
+    final t = toYmd(dateOnly(today));
+    return db.transaction((tx) async {
+      if (cutDayChanged) {
+        await tx.delete(
+          'card_cycles',
+          where: 'debt_id = ? AND cut_date >= ?',
+          whereArgs: [card.id, t],
+        );
+        return;
+      }
+      final open = await tx.query(
+        'card_cycles',
+        where: 'debt_id = ? AND cut_date >= ? AND due_manual = 0',
+        whereArgs: [card.id, t],
+      );
+      for (final c in open.map(CardCycle.fromMap)) {
+        await tx.update(
+          'card_cycles',
+          {'due_date': toYmd(suggestedDueDate(c.cutDate, card.dueDays))},
+          where: 'id = ?',
+          whereArgs: [c.id],
+        );
+      }
+    });
+  }
+
+  /// Guarda la fecha límite y el monto real de un ciclo.
+  Future<void> updateCardCycle(CardCycle c) =>
+      db.update('card_cycles', c.toMap(), where: 'id = ?', whereArgs: [c.id]);
 
   Future<List<DebtMove>> getDebtMoves() async {
     final rows = await db.query('debt_moves', orderBy: 'date DESC, id DESC');
@@ -477,6 +562,7 @@ class Repository {
     'debt_moves',
     'set_asides',
     'periods',
+    'card_cycles',
   ];
   static const backupFormat = 'cuentas_claras_backup';
   static const backupFormatVersion = 1;
@@ -525,6 +611,8 @@ class Repository {
       data['set_asides']!.forEach(SetAside.fromMap);
       // Los de antes de la v5 no traen periodos: se arman al restaurar.
       data['periods']!.forEach(Period.fromMap);
+      // Los de antes de la v6 no traen ciclos de tarjeta: quedan vacíos.
+      data['card_cycles']!.forEach(CardCycle.fromMap);
     } catch (e) {
       throw BackupException('El respaldo está dañado o incompleto.');
     }

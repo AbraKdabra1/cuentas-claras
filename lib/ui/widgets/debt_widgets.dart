@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/models.dart';
 import '../../state/debts.dart';
+import '../screens/card_screen.dart';
 import '../screens/debt_detail_screen.dart';
 import '../theme.dart';
 import 'charts.dart';
@@ -18,8 +19,14 @@ String debtLinkHelp(Debt d) => d.type.expenseIncreasesBalance
     ? 'Compra con la tarjeta: sube su saldo y cuenta como gasto.'
     : 'Abono: baja lo que debes y cuenta como gasto.';
 
+/// Abre una deuda: una tarjeta configurada abre su pantalla Tarjeta (§5h);
+/// las demás, su detalle.
 void openDebtDetail(BuildContext context, Debt d) => Navigator.of(context).push(
-  MaterialPageRoute<void>(builder: (_) => DebtDetailScreen(debtId: d.id!)),
+  MaterialPageRoute<void>(
+    builder: (_) => d.isConfiguredCard
+        ? CardScreen(debtId: d.id!)
+        : DebtDetailScreen(debtId: d.id!),
+  ),
 );
 
 class DebtAvatar extends StatelessWidget {

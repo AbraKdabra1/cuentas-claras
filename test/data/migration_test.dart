@@ -208,7 +208,7 @@ void main() {
       path: path,
       clock: () => DateTime(2026, 10, 19, 10),
     );
-    expect(await repo.db.getVersion(), 5);
+    expect(await repo.db.getVersion(), kDbVersion);
     expect(await totals(repo.db), before);
     final recurring = await repo.getRecurring();
     expect(
@@ -265,6 +265,88 @@ void main() {
       final period = (await repo.getPeriods()).single;
       expect(period.startDate, DateTime.utc(2026, 10, 15));
       expect(await repo.getAllTxns(), hasLength(3));
+      await repo.close();
+    },
+  );
+
+  test(
+    'migrar v5 → v6: la tarjeta queda sin configurar y no se pierde nada',
+    () async {
+      final v5 = await openAppDatabase(
+        factory: databaseFactoryFfi,
+        path: path,
+        version: 5,
+        clock: () => DateTime(2026, 10, 31, 10),
+      );
+      final cat = (await v5.query('categories', limit: 1)).first['id'];
+      final card = await v5.insert('debts', {
+        'name': 'BBVA Azul',
+        'type': 'card',
+        'opening_cents': 450000,
+        'opening_date': '2026-10-01',
+        'limit_cents': 3000000,
+        'closed': 0,
+      });
+      await v5.insert('txns', {
+        'date': '2026-10-20',
+        'kind': 'expense',
+        'nature': 'variable',
+        'category_id': cat,
+        'amount_cents': 120000,
+        'created_at': '2026-10-20T10:00:00.000',
+        'debt_id': card,
+      });
+      await v5.insert('debt_moves', {
+        'debt_id': card,
+        'date': '2026-10-25',
+        'kind': 'payment',
+        'amount_cents': -450000,
+        'created_at': '2026-10-25T10:00:00.000',
+      });
+      final before = await totals(v5);
+      final moves = await v5.query('debt_moves');
+      await v5.close();
+
+      final repo = await Repository.open(
+        factory: databaseFactoryFfi,
+        path: path,
+        clock: () => DateTime(2026, 10, 31, 10),
+      );
+      expect(await repo.db.getVersion(), 6);
+      expect(await totals(repo.db), before);
+      expect(await repo.db.query('debt_moves'), moves);
+      final debt = (await repo.getDebts()).single;
+      expect(
+        (
+          debt.name,
+          debt.openingCents,
+          debt.limitCents,
+          debt.cutDay,
+          debt.dueDays,
+        ),
+        ('BBVA Azul', 450000, 3000000, null, 20),
+      );
+      expect(debt.isConfiguredCard, isFalse);
+      // Sin día de corte no se crean ciclos.
+      await repo.ensureCardCycles(DateTime.utc(2026, 10, 31));
+      expect(await repo.getCardCycles(), isEmpty);
+
+      // Un respaldo de la v5 (sin ciclos ni columnas nuevas) se restaura.
+      final snap = await repo.exportSnapshot();
+      final old = {
+        ...snap,
+        'db_version': 5,
+        'debts': [
+          for (final d in snap['debts']! as List)
+            {...(d as Map<String, Object?>)}
+              ..remove('cut_day')
+              ..remove('due_days'),
+        ],
+      }..remove('card_cycles');
+      await repo.restoreSnapshot(old);
+      expect((await repo.getDebts()).single.dueDays, 20);
+      expect(await repo.getCardCycles(), isEmpty);
+      expect(await totals(repo.db), before);
       await repo.close();
     },
   );

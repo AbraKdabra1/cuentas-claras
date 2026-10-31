@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app.dart';
 import '../state/app_state.dart';
 import 'screens/analysis_screen.dart';
+import 'screens/card_screen.dart';
 import 'screens/movements_screen.dart';
 import 'screens/recurring_screen.dart';
 import 'screens/settings_screen.dart';
@@ -57,6 +58,20 @@ class _HomeShellState extends State<HomeShell> {
     _goTo(0);
   }
 
+  /// Al tocar un aviso de la tarjeta: Inicio y, encima, su pantalla (§5h).
+  void _onCardJump() {
+    final s = _state;
+    final id = s?.cardJump.value;
+    if (s == null || id == null) return;
+    s.cardJump.value = null;
+    _goTo(0);
+    unawaited(
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => CardScreen(debtId: id))),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -65,7 +80,9 @@ class _HomeShellState extends State<HomeShell> {
       if (!mounted) return;
       final s = _state = AppScope.read(context);
       s.homeJump.addListener(_onHomeJump);
+      s.cardJump.addListener(_onCardJump);
       _onHomeJump();
+      _onCardJump();
       unawaited(s.askNotificationPermissionOnce());
     });
   }
@@ -73,6 +90,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void dispose() {
     _state?.homeJump.removeListener(_onHomeJump);
+    _state?.cardJump.removeListener(_onCardJump);
     _lifecycle.dispose();
     _pages.dispose();
     super.dispose();

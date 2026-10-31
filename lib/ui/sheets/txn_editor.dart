@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../app.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
+import '../../core/periods.dart';
 import '../../core/recurrence.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
@@ -336,6 +337,8 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
             _showCategoryError = false;
           }),
         ),
+        if (_kind == TxnKind.expense && state.singleCard != null)
+          _cardSwitch(state, state.singleCard!, mutedSmall),
         if (opened != null)
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -554,6 +557,27 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
         onSubmitted: (_) => _save(),
       ),
     ];
+  }
+
+  /// "Pagado con tarjeta" (§5h): liga el gasto, nuevo o ya registrado, a la
+  /// tarjeta; entra a su ciclo según su fecha.
+  Widget _cardSwitch(AppState state, Debt card, TextStyle? muted) {
+    final on = _debtId == card.id;
+    final cut = state.cardCutOn(card, _date);
+    return SwitchListTile(
+      key: const ValueKey('txn-card'),
+      contentPadding: EdgeInsets.zero,
+      secondary: const Icon(Icons.credit_card_rounded),
+      title: const Text('Pagado con tarjeta'),
+      subtitle: Text(
+        on
+            ? 'Entra al corte del ${formatDayMonthShort(cut, state.today)}'
+            : card.name,
+        style: muted,
+      ),
+      value: on,
+      onChanged: (v) => setState(() => _debtId = v ? card.id : null),
+    );
   }
 
   /// Deuda ligada: solo aparece si hay deudas abiertas (o ya estaba ligado).

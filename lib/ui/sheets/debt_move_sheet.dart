@@ -22,12 +22,14 @@ enum DebtAction {
 }
 
 /// Abre la hoja para una acción nueva (`action`) o para ver/editar un
-/// movimiento existente (`move`). Al cerrar muestra el aviso.
+/// movimiento existente (`move`). `initialCents` sugiere el monto (p. ej. lo
+/// que falta del estado de cuenta de la tarjeta). Al cerrar muestra el aviso.
 Future<void> showDebtMoveSheet(
   BuildContext context, {
   required Debt debt,
   DebtAction? action,
   DebtMove? move,
+  int? initialCents,
 }) async {
   assert((action == null) != (move == null), 'action o move, no ambos');
   final messenger = ScaffoldMessenger.of(context);
@@ -46,6 +48,7 @@ Future<void> showDebtMoveSheet(
             DebtMoveKind.adjust => DebtAction.adjust,
           },
       move: move,
+      initialCents: initialCents,
     ),
   );
   if (message == null) return;
@@ -68,11 +71,13 @@ class DebtMoveSheet extends StatefulWidget {
     required this.debt,
     required this.action,
     this.move,
+    this.initialCents,
   });
 
   final Debt debt;
   final DebtAction action;
   final DebtMove? move;
+  final int? initialCents;
 
   @override
   State<DebtMoveSheet> createState() => _DebtMoveSheetState();
@@ -101,8 +106,13 @@ class _DebtMoveSheetState extends State<DebtMoveSheet> {
   void initState() {
     super.initState();
     final m = _move;
+    final suggested = widget.initialCents;
     _amount = TextEditingController(
-      text: m == null ? '' : formatMoneyInput(m.amountCents.abs()),
+      text: m != null
+          ? formatMoneyInput(m.amountCents.abs())
+          : suggested == null
+          ? ''
+          : formatMoneyInput(suggested),
     );
     _note = TextEditingController(text: m?.note ?? '');
     _date = m?.date ?? _state.today;

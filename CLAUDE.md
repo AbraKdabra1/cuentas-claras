@@ -81,6 +81,10 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
 12. **Rediseño** (pedido el 30-oct-2026, fase 12): menos números, Inicio con barras y efecto de
     cristal, barra de 5 pestañas con deslizamiento, bandas plegables y, en Fijos, las palomitas de
     quincena de vuelta. Reglas en §5g.
+13. **Tarjeta de crédito** (pedido el 31-oct-2026, fase 13): ciclos de corte y fecha límite, monto
+    real del estado de cuenta, pagos que no son gasto, aviso al cobrar y recordatorios. Tarjeta de
+    Abraham: BBVA Azul, corte día 12; el corte del 12-oct-2026 (límite 3-nov) ya está pagado ($0.00).
+    Reglas en §5h.
 
 Fuera de v1 (ideas para después, no las hagas sin que las pida): bloqueo con PIN/huella,
 recordatorio diario para registrar gastos, widget de pantalla de inicio, exportar .xlsx real,
@@ -509,6 +513,94 @@ hoja); deslizar a los lados cambia de pestaña.
 **Análisis > Mes:** "Gasto por tipo" y "Por categoría" son bandas plegables. **Ajustes** vuelve a
 ser pestaña.
 
+## 5h. Tarjeta de crédito: ciclos, pagos y avisos (fase 13; aprobado el 31-oct-2026)
+
+Se monta sobre las deudas de tipo tarjeta (§5b): un gasto ligado sigue siendo una compra que cuenta
+como gasto en su fecha, y un pago a la tarjeta sigue siendo un `debt_move` 'payment' que **no** es
+gasto (no entra en totales, gráficas, Libre ni Análisis). Lo nuevo: ciclos (estados de cuenta), la
+pantalla Tarjeta, un aviso en Inicio y recordatorios. Mínimo de cifras. Fuera de alcance (v2): meses
+sin intereses, cálculo de intereses, varias tarjetas en la UI (el modelo sí las soporta), conexión
+con BBVA y contar como gasto la diferencia real − estimado.
+
+**Esquema v6** (migración en `onUpgrade`, sin borrar nada):
+
+```sql
+ALTER TABLE debts ADD COLUMN cut_day INTEGER;                      -- tarjeta: día de corte; NULL = sin configurar
+ALTER TABLE debts ADD COLUMN due_days INTEGER NOT NULL DEFAULT 20; -- días del corte a la fecha límite
+CREATE TABLE card_cycles(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  debt_id INTEGER NOT NULL,
+  cut_date TEXT NOT NULL,
+  due_date TEXT NOT NULL,
+  due_manual INTEGER NOT NULL DEFAULT 0,   -- 1 = fecha límite editada a mano
+  real_cents INTEGER,                      -- "pago para no generar intereses"; NULL = solo estimado
+  UNIQUE(debt_id, cut_date)
+);
+```
+
+**Fechas** (puras, `lib/core/card_cycles.dart`):
+- Corte de un mes = el día de corte, topado al último día del mes (31 da 30 de abril y 28/29 de
+  febrero).
+- Una compra el día de corte o antes entra al ciclo que corta ese día; después, al del mes siguiente
+  (diciembre pasa a enero).
+- Fecha límite sugerida = corte + `due_days`; si cae en sábado o domingo, el lunes siguiente. Editada
+  a mano (`due_manual = 1`) ya no se recalcula. Los inhábiles bancarios se corrigen a mano.
+- Cada ciclo va del día siguiente al corte anterior (el de la fila anterior) a su corte.
+
+**Ciclos guardados:** al configurar la tarjeta (primera vez que tiene día de corte) se crean su último
+corte ("último estado de cuenta") y el ciclo abierto; al abrir la app se agregan los que falten hasta
+el abierto. Cambiar el día de corte borra y vuelve a crear los ciclos que aún no cortan; cambiar
+`due_days` solo mueve sus fechas límite no editadas. Al configurarla, el editor pide el último estado
+de cuenta (fecha límite y pago para no generar intereses, $0.00 válido) y "Compras del ciclo sin
+registrar" (`opening_cents`; `opening_date` pasa a ser ese día).
+
+**Montos** (puros, `lib/state/card_stats.dart`):
+- Estimado = compras con la tarjeta fechadas en el ciclo (aunque sean de antes de configurarla) +
+  "compras del ciclo sin registrar" si `opening_date` cae en él. Esas compras sin registrar no cuentan
+  como gasto.
+- A pagar = monto real si existe; si no, el estimado (más lo arrastrado, abajo).
+- El primer ciclo sin monto real queda **por capturar**: ni pagado ni pendiente.
+- Estados: **abierto** (hoy ≤ corte), **cortado** (debe algo), **pagado**, **incluido en el siguiente
+  corte** y **por capturar**.
+
+**Pagos:** se registran en cualquier momento; el reparto se recalcula cada vez (no se guarda):
+- En orden de fecha, cada pago va primero al ciclo cortado pendiente; lo que sobre es adelanto del
+  ciclo abierto en la fecha del pago. Nunca hay dos ciclos cortados pendientes.
+- A un ciclo **con monto real** solo se le restan pagos con fecha posterior a su corte: sus adelantos
+  (pagos hasta su corte) se descartan con todo y sobrante, porque BBVA ya los contó.
+- A un ciclo **solo con estimado** se le restan sus adelantos; lo que sobre pasa como adelanto al
+  siguiente.
+- Los pagos con fecha hasta el corte del primer ciclo no cuentan (ya están en su estado de cuenta).
+- Monto real de $0.00 (o estimado de $0 sin estar por capturar): pagado al cortar y sin avisos de
+  pago.
+- Un ciclo que llega al siguiente corte sin pagarse: si el nuevo solo tiene estimado, a pagar del
+  nuevo = pendiente del anterior + su estimado; si el nuevo tiene monto real, el anterior queda
+  "incluido en el siguiente corte" y su pendiente ya no se suma. En ambos casos sale la alerta "El
+  corte del 12 oct no se pagó a tiempo: ese saldo generó intereses".
+- En Deudas, el saldo de una tarjeta configurada = pendiente del ciclo cortado + estimado del abierto
+  − sus adelantos; "Actualizar saldo" se oculta.
+
+**Pantalla Tarjeta** (tocando la tarjeta en Fijos > Deudas, desde el aviso de Inicio o un
+recordatorio): arriba "Paga $X antes del 3 nov" (o "Pagado" o "Captura tu último estado de cuenta")
+con "Registrar pago"; tocar el monto abre el ciclo (pago para no generar intereses y fecha límite);
+en medio "Llevas $Y · corta el 12 nov"; abajo "Si compras hoy, tienes N días para pagar". En la barra:
+historial (el detalle de deuda de siempre) y editar.
+
+**Captura:** interruptor "Pagado con tarjeta" a la vista en gastos nuevos y editados cuando hay
+exactamente una tarjeta configurada, con "Entra al corte del 12 nov". Con varias, la lista de
+deudas de "Más opciones".
+
+**Inicio:** un solo aviso de cristal cuando hay un ciclo cortado pendiente cuya fecha límite cae a
+más tardar 16 días después del inicio del periodo abierto (o ya pasó): "Aparta $X para la tarjeta —
+límite: 3 nov", con "Llevas $Y en el ciclo actual — corta el 12 nov" en chico y la alerta de
+intereses si aplica. Tocarlo abre Tarjeta.
+
+**Recordatorios** (mismo `ReminderScheduler`, a las 9:00; interruptor "Tarjeta de crédito" en
+Ajustes, `reminders_card`): el día de corte del ciclo abierto, "Hoy corta tu tarjeta: revisa tu
+estado de cuenta y captura el pago para no generar intereses"; del ciclo cortado pendiente, 3 días
+antes del límite "Paga $X de tu tarjeta antes del 3 nov" y el día del límite (solo si sigue
+pendiente). Se reprograman con cada cambio. Tocar uno abre Tarjeta.
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 12 (§5g):
@@ -578,15 +670,17 @@ teléfono de ~390 dp de ancho: nada debe desbordar.
 lib/
   main.dart                 abre BD, AppState.init(), runApp
   app.dart                  MaterialApp, tema, localización, AppScope (InheritedNotifier)
-  core/      dates.dart  money.dart  recurrence.dart  periods.dart  quincena.dart  (puro)
+  core/      dates.dart  money.dart  recurrence.dart  periods.dart  quincena.dart
+             card_cycles.dart  (puro)
   data/      models.dart database.dart seed.dart repository.dart backup.dart (CSV)
              reminder_scheduler.dart  auto_backup_gateway.dart  file_gateway.dart
   state/     app_state.dart  stats.dart  period_stats.dart  quincena_plan.dart  debts.dart
-             reminders.dart  (puros salvo app_state)
+             card_stats.dart  reminders.dart  (puros salvo app_state)
   ui/        home_shell.dart (PageView de 5 pestañas)  theme.dart
              screens/ summary (Inicio), movements, recurring (Fijos), analysis + month_view,
-                      settings, debts_view (banda), savings, categories, debt_detail
-             sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor
+                      settings, debts_view (banda), savings, categories, debt_detail, card
+             sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor,
+                      card_cycle_sheet
              widgets/ glass, collapsible_section, period_switcher, category_avatar, txn_tile,
                       charts, common
 test/
@@ -634,6 +728,17 @@ varios años son pocos miles) y recarga después de cada cambio.
   de pestaña; borrar manteniendo presionado y deshacer; la quincena en Fijos (parte, palomear,
   plegar); las bandas se pliegan y se recuerdan; quincena y palomitas de §5d (pruebas de la fase 9
   de vuelta).
+- Fase 13 (tarjeta): corte el mismo día y al día siguiente; diciembre a enero; día 31 en meses
+  cortos; fecha límite en fin de semana; fecha límite editada que no se pisa; cambio de días o de
+  día de corte; los datos iniciales de Abraham (corte 12-oct pagado con $0.00, ciclo abierto 13-oct
+  al 12-nov, 32 días para pagar, solo el aviso de corte); monto real que manda; pago parcial y
+  completo; adelanto con solo estimado (resta y pasa el sobrante); adelanto de $1,000 + compras de
+  $2,500 + real de $1,500 = $1,500; ciclo A real $2,500 con pago de $3,000 y B con su real
+  completo; ciclo sin pagar al siguiente corte (con estimado se suma, con real queda incluido; con
+  alerta); real de $0.00 sin avisos; gasto registrado que se pasa a la tarjeta; primer ciclo por
+  capturar; compras sin registrar que no son gasto; el pago no es gasto en totales, categorías,
+  año ni Libre; saldo en Deudas; aviso de Inicio dentro y fuera de los 16 días; migración v5→v6 y
+  respaldo v5; pantalla Tarjeta, configuración en el editor, interruptor en la captura y pago.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las 5
   pestañas y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -700,6 +805,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 10 | Gasto diario, avisos y respaldo automático (§5e) | Monto diario correcto; avisos con el texto y la hora correctos; respaldo semanal en Descargas; probado en el teléfono |
 | 11 | Periodos de cobro a cobro (§5f): esquema v5, "Me pagaron", sobrante/faltante, cobro manual, Libre para gastar, por pagar, Inicio simple, pestaña Más, Ahorros, Análisis Mes/Año, captura plegada; quitar quincena y gasto diario | Pruebas de §8 en verde; migración v4→v5 sin pérdida de datos; APK de prueba (`flutter build apk --profile`) compilado |
 | 12 | Rediseño (§5g): 5 pestañas con deslizamiento, Inicio con barras y cristal, bandas plegables, palomitas de quincena en Fijos, Deudas como banda, borrar manteniendo presionado | Pruebas de §8 en verde; APK de prueba compilado; Abraham lo aprueba en el teléfono |
+| 13 | Tarjeta de crédito (§5h): esquema v6, ciclos de corte y fecha límite, monto real, pagos que no son gasto (con adelantos y arrastre), pantalla Tarjeta, interruptor en la captura, aviso en Inicio, recordatorios | Pruebas de §8 en verde; migración v5→v6 sin pérdida; release publicado |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app.dart';
+import '../../core/card_cycles.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../core/recurrence.dart';
@@ -12,6 +13,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
+import 'card_cycle_sheet.dart' show readAmountOrZero;
 
 /// Abre el editor de una deuda (nueva o existente). Devuelve `true` si se
 /// eliminó, para que quien la abrió (el detalle) se cierre.
@@ -41,11 +43,13 @@ String _typeHelp(DebtType t) => switch (t) {
 };
 
 String _amountLabel(DebtType t, {required bool isNew}) {
+  // Tarjeta: no es su saldo, solo lo que falta por registrar (§5h).
+  if (t == DebtType.card) return 'Compras del ciclo sin registrar';
   if (!isNew) return 'Saldo inicial';
   return switch (t) {
     DebtType.loan => 'Lo que te falta pagar (con intereses)',
     DebtType.msi => 'Lo que te falta pagar',
-    DebtType.card => 'Saldo actual de la tarjeta',
+    DebtType.card => 'Compras del ciclo sin registrar',
     DebtType.person => 'Cuánto le debes',
   };
 }
@@ -73,6 +77,15 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
   late final TextEditingController _name;
   late final TextEditingController _amount;
   late final TextEditingController _limit;
+
+  // Tarjeta (§5h): día de corte, días para pagar y, al configurarla, el
+  // último estado de cuenta.
+  late final TextEditingController _cutDay;
+  late final TextEditingController _dueDays;
+  final _lastReal = TextEditingController();
+  DateTime? _lastDue;
+  String? _cutError;
+  String? _lastRealError;
 
   // Plan de pagos (solo préstamo o MSI nuevos).
   bool _withPlan = true;
@@ -109,15 +122,53 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
     _limit = TextEditingController(
       text: d?.limitCents == null ? '' : formatMoneyInput(d!.limitCents!),
     );
+    _cutDay = TextEditingController(text: d?.cutDay?.toString() ?? '');
+    _dueDays = TextEditingController(
+      text: '${d?.dueDays ?? Debt.kDefaultDueDays}',
+    );
     _firstPayment = clampedDate(today.year, today.month + 1, today.day);
   }
 
   @override
   void dispose() {
-    for (final c in [_name, _amount, _limit, _months, _payment, _payments]) {
+    for (final c in [
+      _name,
+      _amount,
+      _limit,
+      _months,
+      _payment,
+      _payments,
+      _cutDay,
+      _dueDays,
+      _lastReal,
+    ]) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  bool get _isCard => _type == DebtType.card;
+
+  /// Día de corte escrito (1–31), o `null`.
+  int? get _cutDayValue {
+    final n = int.tryParse(_cutDay.text.trim());
+    return n != null && n >= 1 && n <= 31 ? n : null;
+  }
+
+  int get _dueDaysValue {
+    final n = int.tryParse(_dueDays.text.trim());
+    return n != null && n >= 1 && n <= 60 ? n : Debt.kDefaultDueDays;
+  }
+
+  /// La tarjeta se configura por primera vez: pide su último estado de
+  /// cuenta.
+  bool get _firstConfig => _isCard && _old?.cutDay == null;
+
+  /// Último corte antes de hoy con el día de corte escrito.
+  DateTime? get _lastCut {
+    final day = _cutDayValue;
+    if (day == null) return null;
+    return previousCut(cycleCutFor(_state.today, day), day);
   }
 
   /// Pago y número de pagos según lo escrito, o `null` si falta algo.
@@ -164,12 +215,20 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
     if (_saving) return;
     final name = _name.text.trim();
     final amountText = _amount.text.trim();
-    final cents = parseMoney(amountText);
-    final amountError = amountText.isEmpty
+    // En una tarjeta, sin compras sin registrar = $0.
+    final cents = amountText.isEmpty && _isCard ? 0 : parseMoney(amountText);
+    final amountError = amountText.isEmpty && !_isCard
         ? 'Escribe el monto'
-        : cents == null || (cents == 0 && _type != DebtType.card)
+        : cents == null || (cents == 0 && !_isCard)
         ? 'Monto no válido'
         : null;
+    final cutText = _cutDay.text.trim();
+    final cutDay = _isCard ? _cutDayValue : null;
+    final cutError = _isCard && cutText.isNotEmpty && cutDay == null
+        ? 'Día no válido (1 a 31)'
+        : null;
+    final lastCut = _firstConfig ? _lastCut : null;
+    final lastReal = readAmountOrZero(_lastReal.text);
     final limitText = _limit.text.trim();
     final limit = limitText.isEmpty ? null : parseMoney(limitText);
     final limitError =
@@ -182,31 +241,46 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
               ? 'Escribe cuántos meses faltan'
               : 'Escribe el monto de cada pago')
         : null;
+    final lastRealError = lastCut == null ? null : lastReal.error;
     if (name.isEmpty ||
         amountError != null ||
         limitError != null ||
-        planError != null) {
+        planError != null ||
+        cutError != null ||
+        lastRealError != null) {
       setState(() {
         _nameError = name.isEmpty ? 'Escribe un nombre' : null;
         _amountError = amountError;
         _limitError = limitError;
         _planError = planError;
+        _cutError = cutError;
+        _lastRealError = lastRealError;
       });
       return;
     }
 
     final old = _old;
+    final dueDays = _dueDaysValue;
     final debt = Debt(
       id: old?.id,
       name: name,
       type: _type,
       openingCents: cents!,
-      openingDate: _openingDate,
+      // Al configurar la tarjeta, sus compras sin registrar son de este ciclo.
+      openingDate: lastCut != null ? _state.today : _openingDate,
       installments: old?.installments ?? plan?.count,
-      limitCents: _type == DebtType.card ? limit : null,
+      limitCents: _isCard ? limit : null,
       closed: old?.closed ?? false,
       note: old?.note,
+      cutDay: cutDay,
+      dueDays: dueDays,
     );
+    final CardStatement? lastStatement = lastCut == null
+        ? null
+        : (
+            due: _lastDue ?? suggestedDueDate(lastCut, dueDays),
+            realCents: lastReal.cents,
+          );
     final nav = Navigator.of(context);
     setState(() {
       _saving = true;
@@ -223,6 +297,7 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
                 firstPayment: _firstPayment,
                 payments: plan.count,
               ),
+        lastStatement: lastStatement,
       );
       nav.pop((
         message: old != null
@@ -356,44 +431,38 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
           errorText: _amountError,
           onChanged: (_) => setState(() => _amountError = null),
         ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.event_rounded),
-          title: const Text('Saldo al día'),
-          subtitle: Text(formatDateLong(_openingDate, today)),
-          onTap: () async {
-            final d = await pickDate(
-              context,
-              initial: _openingDate,
-              today: today,
-              helpText: 'Fecha del saldo',
-            );
-            if (d != null && mounted) setState(() => _openingDate = d);
-          },
-        ),
-        Text(
-          'Lo que pase desde esa fecha cambia el saldo; lo anterior ya está '
-          'incluido en él.',
-          style: muted,
-        ),
-        if (_type == DebtType.card) ...[
-          const SizedBox(height: 16),
-          TextField(
-            key: const ValueKey('debt-limit'),
-            controller: _limit,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp('[0-9.,]')),
-            ],
-            decoration: InputDecoration(
-              labelText: 'Límite de crédito (opcional)',
-              prefixText: r'$ ',
-              border: const OutlineInputBorder(),
-              errorText: _limitError,
+        if (_isCard)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'No es el saldo que muestra BBVA: solo lo que compraste en este '
+              'ciclo y no registraste en la app. No cuenta como gasto.',
+              style: muted,
             ),
-            onChanged: (_) => setState(() => _limitError = null),
+          )
+        else ...[
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.event_rounded),
+            title: const Text('Saldo al día'),
+            subtitle: Text(formatDateLong(_openingDate, today)),
+            onTap: () async {
+              final d = await pickDate(
+                context,
+                initial: _openingDate,
+                today: today,
+                helpText: 'Fecha del saldo',
+              );
+              if (d != null && mounted) setState(() => _openingDate = d);
+            },
+          ),
+          Text(
+            'Lo que pase desde esa fecha cambia el saldo; lo anterior ya está '
+            'incluido en él.',
+            style: muted,
           ),
         ],
+        if (_isCard) ..._cardFields(today, muted, colors),
         if (_showPlan) ...[
           const SizedBox(height: 8),
           SwitchListTile(
@@ -482,6 +551,121 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
         ),
       ],
     );
+  }
+
+  /// Límite, día de corte, días para pagar y, si se configura por primera
+  /// vez, el último estado de cuenta (§5h).
+  List<Widget> _cardFields(DateTime today, TextStyle? muted, AppColors colors) {
+    final lastCut = _firstConfig ? _lastCut : null;
+    final suggested = lastCut == null
+        ? null
+        : suggestedDueDate(lastCut, _dueDaysValue);
+    final lastDue = _lastDue ?? suggested;
+    void refresh(String _) => setState(() {
+      _cutError = null;
+      // Si cambia el corte, la fecha límite vuelve a la sugerida.
+      _lastDue = null;
+    });
+    return [
+      const SizedBox(height: 16),
+      TextField(
+        key: const ValueKey('debt-limit'),
+        controller: _limit,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))],
+        decoration: InputDecoration(
+          labelText: 'Límite de crédito (opcional)',
+          prefixText: r'$ ',
+          border: const OutlineInputBorder(),
+          errorText: _limitError,
+        ),
+        onChanged: (_) => setState(() => _limitError = null),
+      ),
+      const SizedBox(height: 12),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: TextField(
+              key: const ValueKey('card-cut-day'),
+              controller: _cutDay,
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(2),
+              ],
+              decoration: InputDecoration(
+                labelText: 'Día de corte',
+                border: const OutlineInputBorder(),
+                errorText: _cutError,
+              ),
+              onChanged: refresh,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: TextField(
+              key: const ValueKey('card-due-days'),
+              controller: _dueDays,
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(2),
+              ],
+              decoration: const InputDecoration(
+                labelText: 'Días para pagar',
+                border: OutlineInputBorder(),
+              ),
+              onChanged: refresh,
+            ),
+          ),
+        ],
+      ),
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          'Si el día no existe en un mes (31), se usa el último. La fecha '
+          'límite se sugiere con esos días y la puedes cambiar en cada corte.',
+          style: muted,
+        ),
+      ),
+      if (lastCut != null && lastDue != null) ...[
+        SectionLabel(
+          'Último estado de cuenta (corte del '
+          '${formatDateLong(lastCut, today)})',
+        ),
+        AmountField(
+          key: const ValueKey('card-last-real'),
+          controller: _lastReal,
+          color: colors.expense,
+          errorText: _lastRealError,
+          onChanged: (_) => setState(() => _lastRealError = null),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'El pago para no generar intereses de la app de BBVA; \$0.00 si '
+            'ya está pagado. Si lo dejas vacío, lo capturas después.',
+            style: muted,
+          ),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.event_rounded),
+          title: const Text('Fecha límite'),
+          subtitle: Text(formatDateLong(lastDue, today)),
+          onTap: () async {
+            final d = await pickDate(
+              context,
+              initial: lastDue,
+              today: today,
+              helpText: 'Fecha límite de pago',
+            );
+            if (d != null && mounted) setState(() => _lastDue = d);
+          },
+        ),
+      ],
+    ];
   }
 }
 
