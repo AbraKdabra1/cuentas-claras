@@ -862,8 +862,8 @@ Puerta de cada fase: `flutter analyze` sin errores ni warnings y `flutter test` 
    si se pierde, la siguiente actualización obliga a desinstalar.
 3. Subir `versionCode` en cada entrega (`version: 1.0.0+N` en `pubspec.yaml`) y `kAppVersion` en
    `lib/core/app_info.dart`.
-4. **Compilar en GitHub (forma normal, decidido el 19-oct-2026):** repo privado `cuentas-claras` en la
-   cuenta de Abraham. `.github/workflows/apk.yml` corre al subir una etiqueta `vX.Y.Z` (debe coincidir
+4. **Compilar en GitHub (forma normal, decidido el 19-oct-2026):** repo `cuentas-claras` en la
+   cuenta de Abraham (público desde el 1-dic-2026, §5i). `.github/workflows/apk.yml` corre al subir una etiqueta `vX.Y.Z` (debe coincidir
    con `pubspec.yaml`): analiza, prueba, firma con la llave de los Secrets
    (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, subidos con
    `tool\subir_llave_github.ps1`) y publica `CuentasClaras-X.Y.Z.apk` en Releases. Entregar =
@@ -874,8 +874,8 @@ Puerta de cada fase: `flutter analyze` sin errores ni warnings y `flutter test` 
    Compilar en la PC también sirve: `flutter build apk --release` → renombrar
    `build/app/outputs/flutter-apk/app-release.apk` a `CuentasClaras-<versión>.apk`.
 5. Instalar: desde la 1.4.0, Ajustes > Buscar actualización (§5i). A mano: descargar el APK del
-   Release desde el navegador del teléfono (repo público, sin iniciar sesión) y abrirlo; o, por USB con depuración activada, `adb install -r <apk>` (el `-r`
-   conserva datos). En Huawei puede hacer falta permitir "instalar apps desconocidas" o desactivar
+   Release desde el navegador del teléfono (repo público, sin iniciar sesión) y abrirlo; o, por
+   USB con depuración activada, `adb install -r <apk>` (el `-r` conserva datos). En Huawei puede hacer falta permitir "instalar apps desconocidas" o desactivar
    el Modo Puro temporalmente.
 6. Ícono: moneda blanca con palomita sobre `#0F766E` (clásico, adaptable y monocromo). Los PNG
    se generan con `flutter test tool/generate_icon_test.dart --update-goldens` y luego
