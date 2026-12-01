@@ -8,10 +8,12 @@ import '../../data/auto_backup_gateway.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../backup_actions.dart';
+import '../reset_actions.dart';
+import '../update_actions.dart';
 import 'categories_screen.dart';
 
-/// Ajustes: categorías, meta de ahorro, respaldo, exportación a Excel y
-/// "acerca de".
+/// Ajustes: categorías, meta de ahorro, avisos, respaldo, exportación a
+/// Excel, versión y actualizaciones y, hasta abajo, borrar datos.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -57,6 +59,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final savingCats = activeOf(TxnKind.saving);
     final year = state.today.year;
     final last = state.lastBackup;
+    final update = state.availableUpdate;
 
     Widget header(String text) => Padding(
       padding: const EdgeInsets.fromLTRB(16, 24, 16, 4),
@@ -73,7 +76,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         AppBar(title: const Text('Ajustes')),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.only(bottom: 32),
+            padding: const EdgeInsets.only(bottom: 48),
             children: [
               header('Categorías'),
               ListTile(
@@ -215,7 +218,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 title: const Text('Todos los movimientos (.csv)'),
                 onTap: () => unawaited(exportCsv(context)),
               ),
-              header('Acerca de'),
+              header('Versión y actualizaciones'),
               ListTile(
                 leading: const Icon(Icons.info_outline_rounded),
                 title: Text('$kAppName $kAppVersion'),
@@ -224,6 +227,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   'respaldo de vez en cuando.',
                 ),
               ),
+              if (state.canUpdate) ...[
+                ListTile(
+                  key: const ValueKey('update-tile'),
+                  leading: Icon(
+                    update == null
+                        ? Icons.system_update_outlined
+                        : Icons.system_update_rounded,
+                    color: update == null ? null : theme.colorScheme.primary,
+                  ),
+                  title: Text(
+                    update == null
+                        ? 'Buscar actualización'
+                        : 'Actualizar a la ${update.version}',
+                  ),
+                  subtitle: Text(
+                    state.checkingUpdate
+                        ? 'Buscando…'
+                        : state.downloadingUpdate
+                        ? 'Descargando…'
+                        : lastUpdateCheckText(
+                            state.lastUpdateCheck,
+                            state.today,
+                          ),
+                  ),
+                  onTap: state.checkingUpdate || state.downloadingUpdate
+                      ? null
+                      : () => unawaited(
+                          update == null
+                              ? checkForUpdates(context)
+                              : startUpdate(context),
+                        ),
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.travel_explore_rounded),
+                  title: const Text('Buscar al abrir la app'),
+                  subtitle: const Text(
+                    'Si hay una versión nueva te avisa en Inicio.',
+                  ),
+                  value: state.autoUpdateCheck,
+                  onChanged: (v) => unawaited(state.setAutoUpdateCheck(v)),
+                ),
+              ],
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Text(
@@ -232,6 +277,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   '${state.debts.length} deudas',
                   style: muted,
                 ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 32, 16, 4),
+                child: Text(
+                  'Borrar datos',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  'Antes de borrar se guarda un respaldo en '
+                  '$kAutoBackupFolder.',
+                  style: muted,
+                ),
+              ),
+              ListTile(
+                leading: Icon(
+                  Icons.delete_sweep_outlined,
+                  color: theme.colorScheme.error,
+                ),
+                title: const Text('Borrar movimientos de un mes'),
+                subtitle: const Text(
+                  'Eliges el mes y ves qué se borra antes de confirmar.',
+                ),
+                onTap: () => unawaited(deleteMonthData(context)),
+              ),
+              ListTile(
+                leading: Icon(
+                  Icons.delete_forever_outlined,
+                  color: theme.colorScheme.error,
+                ),
+                title: Text(
+                  'Borrar todos los datos',
+                  style: TextStyle(color: theme.colorScheme.error),
+                ),
+                subtitle: const Text(
+                  'Deja la app como recién instalada. Pide escribir '
+                  '$kResetWord.',
+                ),
+                onTap: () => unawaited(deleteAllData(context)),
               ),
             ],
           ),

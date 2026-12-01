@@ -10,6 +10,7 @@ import '../../state/card_stats.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/form_fields.dart';
+import '../widgets/glass.dart';
 
 /// Lee un monto que puede ser $0.00 (el pago para no generar intereses).
 /// Vacío = `(cents: null, error: null)`.
@@ -30,11 +31,8 @@ Future<void> showCardCycleSheet(
   required CycleStatus cycle,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
-  final saved = await showModalBottomSheet<bool>(
+  final saved = await showGlassSheet<bool>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
     builder: (_) => CardCycleSheet(card: card, cycle: cycle),
   );
   if (saved != true) return;

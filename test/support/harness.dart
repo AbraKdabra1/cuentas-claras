@@ -1,5 +1,7 @@
 import 'package:cuentas_claras/app.dart';
+import 'package:cuentas_claras/data/auto_backup_gateway.dart';
 import 'package:cuentas_claras/data/models.dart';
+import 'package:cuentas_claras/data/update_gateway.dart';
 import 'package:cuentas_claras/state/app_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,12 +14,18 @@ Future<AppState> pumpApp(
   WidgetTester tester, {
   Future<void> Function(AppState state)? seed,
   DateTime Function() clock = testNow,
+  UpdateGateway? updates,
+  AutoBackupGateway? autoBackup,
 }) async {
   tester.view.physicalSize = const Size(1080, 2340);
   tester.view.devicePixelRatio = 2.75;
   addTearDown(tester.view.reset);
   final state = (await tester.runAsync(() async {
-    final s = await openTestState(clock: clock);
+    final s = await openTestState(
+      clock: clock,
+      updates: updates,
+      autoBackup: autoBackup,
+    );
     if (seed != null) await seed(s);
     return s;
   }))!;

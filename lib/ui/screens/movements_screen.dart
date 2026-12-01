@@ -15,6 +15,7 @@ import '../sheets/txn_editor.dart';
 import '../theme.dart';
 import '../widgets/category_avatar.dart';
 import '../widgets/common.dart';
+import '../widgets/glass.dart';
 import '../widgets/period_switcher.dart';
 import '../widgets/txn_tile.dart';
 
@@ -49,11 +50,8 @@ class _MovementsScreenState extends State<MovementsScreen> {
       for (final c in state.categories)
         if (filter.kind == null || c.kind == filter.kind!.categoryKind) c,
     ];
-    final picked = await showModalBottomSheet<({int? id})>(
+    final picked = await showGlassSheet<({int? id})>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
       builder: (_) =>
           _CategoryPicker(categories: cats, selectedId: filter.categoryId),
     );

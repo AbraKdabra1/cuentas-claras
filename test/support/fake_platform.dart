@@ -1,7 +1,9 @@
 import 'dart:typed_data';
 
+import 'package:cuentas_claras/core/updates.dart';
 import 'package:cuentas_claras/data/auto_backup_gateway.dart';
 import 'package:cuentas_claras/data/reminder_scheduler.dart';
+import 'package:cuentas_claras/data/update_gateway.dart';
 import 'package:cuentas_claras/state/reminders.dart';
 
 /// Doble de los avisos: guarda lo que se programó.
@@ -40,5 +42,72 @@ class FakeAutoBackup implements AutoBackupGateway {
     if (error case final e?) throw e;
     saved.add((fileName: fileName, bytes: bytes, keep: keep));
     return '$kAutoBackupFolder/$fileName';
+  }
+}
+
+/// Versión publicada de prueba.
+ReleaseInfo fakeRelease(String version, {int size = 25 * 1024 * 1024}) =>
+    ReleaseInfo(
+      version: version,
+      apkName: 'CuentasClaras-$version.apk',
+      apkUrl:
+          'https://github.com/AbraKdabra1/cuentas-claras/releases/download/'
+          'v$version/CuentasClaras-$version.apk',
+      sizeBytes: size,
+    );
+
+/// Doble de las actualizaciones: responde lo que se le diga y anota qué se
+/// descargó e instaló.
+class FakeUpdates implements UpdateGateway {
+  ReleaseInfo? release;
+  Object? error;
+  Object? downloadError;
+  bool allowed = true;
+  int checks = 0;
+  int settingsOpened = 0;
+  int cleanUps = 0;
+  final downloads = <ReleaseInfo>[];
+  final installed = <String>[];
+
+  /// Avances que reportó la descarga, en orden.
+  final progress = <double?>[];
+
+  @override
+  Future<ReleaseInfo?> latest() async {
+    checks++;
+    if (error case final e?) throw e;
+    return release;
+  }
+
+  @override
+  Future<String> download(
+    ReleaseInfo release, {
+    void Function(double? progress)? onProgress,
+  }) async {
+    downloads.add(release);
+    if (downloadError case final e?) throw e;
+    for (final p in [0.0, 0.5, 1.0]) {
+      progress.add(p);
+      onProgress?.call(p);
+    }
+    return '/cache/updates/${release.apkName}';
+  }
+
+  @override
+  Future<bool> canInstall() async => allowed;
+
+  @override
+  Future<void> openInstallSettings() async {
+    settingsOpened++;
+  }
+
+  @override
+  Future<void> install(String path) async {
+    installed.add(path);
+  }
+
+  @override
+  Future<void> cleanUp() async {
+    cleanUps++;
   }
 }

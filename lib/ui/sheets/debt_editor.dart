@@ -13,17 +13,15 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
+import '../widgets/glass.dart';
 import 'card_cycle_sheet.dart' show readAmountOrZero;
 
 /// Abre el editor de una deuda (nueva o existente). Devuelve `true` si se
 /// eliminó, para que quien la abrió (el detalle) se cierre.
 Future<bool> showDebtEditor(BuildContext context, {Debt? debt}) async {
   final messenger = ScaffoldMessenger.of(context);
-  final result = await showModalBottomSheet<({String message, bool deleted})>(
+  final result = await showGlassSheet<({String message, bool deleted})>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
     builder: (_) => DebtEditorSheet(debt: debt),
   );
   if (result == null) return false;

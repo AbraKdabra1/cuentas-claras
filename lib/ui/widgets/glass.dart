@@ -1,7 +1,7 @@
-/// Efecto de cristal esmerilado, como en iOS (CLAUDE.md §5g): una tarjeta
-/// translúcida que difumina lo que tiene detrás. Necesita un fondo con color
-/// detrás ([GlassBackground]); sobre un fondo liso se ve como una tarjeta
-/// clara.
+/// Cristal esmerilado tipo iOS en toda la app (CLAUDE.md §5g y §5k): un
+/// fondo con manchas de color suaves ([GlassBackground], [GlassScaffold]) y,
+/// encima, paneles translúcidos con borde claro ([GlassCard]) y hojas con
+/// desenfoque ([showGlassSheet]). Los colores salen de `theme.dart`.
 library;
 
 import 'dart:ui' show ImageFilter;
@@ -10,11 +10,12 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-const double _kGlassRadius = 24;
-
 /// Fondo con manchas de color suaves para que el cristal tenga qué difuminar.
+/// `child` va encima (p. ej. un `Scaffold` transparente).
 class GlassBackground extends StatelessWidget {
-  const GlassBackground({super.key});
+  const GlassBackground({super.key, this.child});
+
+  final Widget? child;
 
   @override
   Widget build(BuildContext context) {
@@ -22,29 +23,34 @@ class GlassBackground extends StatelessWidget {
     final colors = context.appColors;
     final dark = scheme.brightness == Brightness.dark;
 
-    Widget blob(Alignment at, double size, Color color) => Align(
-      alignment: at,
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(
-            colors: [
-              color.withValues(alpha: dark ? 0.32 : 0.30),
-              color.withValues(alpha: 0),
-            ],
+    Widget blob(Alignment at, double size, Color color, [double scale = 1]) =>
+        Align(
+          alignment: at,
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                colors: [
+                  color.withValues(alpha: (dark ? 0.32 : 0.30) * scale),
+                  color.withValues(alpha: 0),
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
-    );
+        );
 
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [scheme.surface, scheme.surfaceContainerLow],
+          // En claro, un fondo apenas más oscuro que el blanco de los paneles
+          // para que se distingan.
+          colors: dark
+              ? [scheme.surface, scheme.surfaceContainerLow]
+              : [scheme.surfaceContainerLow, scheme.surfaceContainer],
         ),
       ),
       child: Stack(
@@ -54,13 +60,45 @@ class GlassBackground extends StatelessWidget {
           blob(const Alignment(-1.3, -0.95), 380, colors.saving),
           blob(const Alignment(1.5, -0.3), 340, colors.fixed),
           blob(const Alignment(-1.1, 0.8), 360, colors.oneTime),
+          blob(const Alignment(1.4, 1.15), 320, colors.saving, 0.8),
+          ?child,
         ],
       ),
     );
   }
 }
 
+/// `Scaffold` transparente sobre [GlassBackground]: así cada pantalla pinta
+/// su propio fondo y las transiciones entre pantallas se ven limpias.
+class GlassScaffold extends StatelessWidget {
+  const GlassScaffold({
+    super.key,
+    this.appBar,
+    required this.body,
+    this.floatingActionButton,
+    this.bottomNavigationBar,
+  });
+
+  final PreferredSizeWidget? appBar;
+  final Widget body;
+  final Widget? floatingActionButton;
+  final Widget? bottomNavigationBar;
+
+  @override
+  Widget build(BuildContext context) => GlassBackground(
+    child: Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: appBar,
+      body: body,
+      floatingActionButton: floatingActionButton,
+      bottomNavigationBar: bottomNavigationBar,
+    ),
+  );
+}
+
 /// Tarjeta de cristal. `tint` le da un toque de color (p. ej. un aviso).
+/// `blur` difumina lo que hay detrás (cuesta más: solo en las tarjetas
+/// principales de Inicio y en las bandas que se piden así).
 class GlassCard extends StatelessWidget {
   const GlassCard({
     super.key,
@@ -69,6 +107,7 @@ class GlassCard extends StatelessWidget {
     this.padding = const EdgeInsets.all(16),
     this.tint,
     this.onTap,
+    this.blur = true,
   });
 
   final Widget child;
@@ -76,42 +115,45 @@ class GlassCard extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   final Color? tint;
   final VoidCallback? onTap;
+  final bool blur;
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final brightness = Theme.of(context).brightness;
+    final dark = brightness == Brightness.dark;
     final base = tint ?? Colors.white;
-    final radius = BorderRadius.circular(_kGlassRadius);
+    final radius = BorderRadius.circular(kGlassRadius);
+    final panel = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            base.withValues(alpha: dark ? 0.16 : 0.62),
+            base.withValues(alpha: dark ? 0.06 : 0.34),
+          ],
+        ),
+        border: Border.all(color: glassBorder(brightness)),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(padding: padding, child: child),
+        ),
+      ),
+    );
     return Padding(
       padding: margin,
       child: ClipRRect(
         borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  base.withValues(alpha: dark ? 0.16 : 0.62),
-                  base.withValues(alpha: dark ? 0.06 : 0.34),
-                ],
-              ),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: dark ? 0.16 : 0.75),
-              ),
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                onTap: onTap,
-                child: Padding(padding: padding, child: child),
-              ),
-            ),
-          ),
-        ),
+        child: blur
+            ? BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                child: panel,
+              )
+            : panel,
       ),
     );
   }
@@ -145,10 +187,81 @@ class GlassButton extends StatelessWidget {
           const SizedBox(width: 8),
           Text(
             label,
-            style: Theme.of(context).textTheme.labelLarge
-                ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              color: scheme.primary,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Hoja inferior de cristal: difumina la pantalla de atrás. Todas las hojas
+/// de la app (captura, editores, cobro…) se abren con esta función, que
+/// también la hace de alto variable, respeta la barra de estado y dibuja su
+/// asa.
+Future<T?> showGlassSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+}) => showModalBottomSheet<T>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  backgroundColor: Colors.transparent,
+  elevation: 0,
+  builder: (ctx) => _GlassSheet(child: builder(ctx)),
+);
+
+class _GlassSheet extends StatelessWidget {
+  const _GlassSheet({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    const radius = BorderRadius.vertical(top: Radius.circular(28));
+    final fill = dark
+        ? scheme.surfaceContainerHigh
+        : scheme.surfaceContainerLowest;
+    return ClipRRect(
+      borderRadius: radius,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+        // Sin borderRadius aquí: un borde solo arriba no admite esquinas
+        // redondas; ya las recorta el ClipRRect.
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: fill.withValues(alpha: dark ? 0.82 : 0.84),
+            border: Border(
+              top: BorderSide(color: glassBorder(theme.brightness)),
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Asa, como la de Material pero más baja.
+              SizedBox(
+                height: 28,
+                child: Center(
+                  child: Container(
+                    width: 32,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: scheme.onSurfaceVariant.withValues(alpha: 0.4),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+              ),
+              Flexible(child: child),
+            ],
+          ),
+        ),
       ),
     );
   }

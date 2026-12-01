@@ -2,15 +2,20 @@ package mx.abrakdabra.cuentas_claras
 
 import android.content.ContentUris
 import android.content.ContentValues
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.Settings
 import androidx.annotation.RequiresApi
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
@@ -46,7 +51,69 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
+
+        // Actualizaciones (CLAUDE.md §5i): lib/data/update_gateway.dart. La
+        // descarga la hace Dart en cacheDir/updates; aquí solo se abre el
+        // instalador de Android con un FileProvider.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATES_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "updatesDir" -> {
+                        val dir = File(cacheDir, UPDATES_DIR)
+                        dir.mkdirs()
+                        result.success(dir.absolutePath)
+                    }
+                    "canInstall" -> result.success(canInstallPackages())
+                    "openInstallSettings" -> {
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                startActivity(
+                                    Intent(
+                                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                        Uri.parse("package:$packageName"),
+                                    ),
+                                )
+                            }
+                            result.success(null)
+                        } catch (e: Exception) {
+                            result.error("settings", e.message, null)
+                        }
+                    }
+                    "install" -> {
+                        val path = call.argument<String>("path")
+                        if (path == null) {
+                            result.error("args", "Falta la ruta del APK", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val uri = FileProvider.getUriForFile(
+                                this,
+                                "$packageName.updates",
+                                File(path),
+                            )
+                            val intent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, "application/vnd.android.package-archive")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(intent)
+                            result.success(null)
+                        } catch (e: Exception) {
+                            result.error("install", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
+
+    /** Android 8+ pide permiso por app para instalar APKs ("apps desconocidas"). */
+    private fun canInstallPackages(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
 
     /** Escribe en Download/Cuentas Claras sin permisos y deja solo los `keep`
      *  respaldos automáticos más recientes que creó la app. */
@@ -99,5 +166,7 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL = "cuentas_claras/backups"
         private const val FOLDER = "Cuentas Claras"
         private const val PREFIX = "cuentas-claras-auto-"
+        private const val UPDATES_CHANNEL = "cuentas_claras/updates"
+        private const val UPDATES_DIR = "updates"
     }
 }

@@ -6,6 +6,7 @@ import '../core/periods.dart';
 import '../core/recurrence.dart';
 import 'database.dart';
 import 'models.dart';
+import 'seed.dart';
 
 /// Claves de la tabla `settings`.
 abstract final class SettingKeys {
@@ -26,6 +27,12 @@ abstract final class SettingKeys {
 
   /// Fase 13 (§5h): avisos de la tarjeta ('0'/'1', encendido si falta).
   static const remindersCard = 'reminders_card';
+
+  /// Fase 14 (§5i): buscar actualizaciones al abrir ('0'/'1', encendido si
+  /// falta), día de la última revisión y versión cuyo aviso se cerró.
+  static const autoUpdateCheck = 'auto_update_check';
+  static const lastUpdateCheck = 'last_update_check';
+  static const updateDismissed = 'update_dismissed';
 }
 
 class BackupException implements Exception {
@@ -550,6 +557,40 @@ class Repository {
     'key': key,
     'value': value,
   }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  // ------------------------------------------------------------ borrar (§5j)
+
+  /// Borra los movimientos y los pagos o cambios de deudas fechados entre
+  /// `from` y `to` (inclusivos). Los periodos de los cobros borrados se quitan
+  /// al recalcular. Fijos, deudas, categorías y ajustes no cambian; los pagos
+  /// fijos borrados no se vuelven a registrar (su `generated_until` sigue).
+  Future<({int txns, int debtMoves})> deleteBetween(
+    DateTime from,
+    DateTime to,
+  ) => db.transaction((tx) async {
+    final args = [toYmd(from), toYmd(to)];
+    const where = 'date >= ? AND date <= ?';
+    final txns = await tx.delete('txns', where: where, whereArgs: args);
+    final moves = await tx.delete('debt_moves', where: where, whereArgs: args);
+    await _recalcPeriods(tx);
+    return (txns: txns, debtMoves: moves);
+  });
+
+  /// Deja la app como recién instalada: sin movimientos, fijos, deudas,
+  /// periodos, palomitas ni ciclos, y con las categorías de fábrica (más
+  /// "Ahorro"). Los ajustes (meta de ahorro, avisos, respaldo automático) se
+  /// conservan.
+  Future<void> resetAll() => db.transaction((tx) async {
+    for (final t in _tables) {
+      if (t != 'settings') await tx.delete(t);
+    }
+    final batch = tx.batch();
+    for (final c in seedCategories()) {
+      batch.insert('categories', c.toMap());
+    }
+    await batch.commit(noResult: true);
+    await tx.execute(kEnsureSavingCategorySql);
+  });
 
   // ----------------------------------------------------------------- respaldo
 

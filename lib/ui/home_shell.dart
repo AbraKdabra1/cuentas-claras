@@ -12,6 +12,8 @@ import 'screens/settings_screen.dart';
 import 'screens/summary_screen.dart';
 import 'sheets/recurring_editor.dart';
 import 'sheets/txn_editor.dart';
+import 'theme.dart';
+import 'widgets/glass.dart';
 
 /// Barra inferior con las 5 pestañas (CLAUDE.md §5g): Inicio, Movimientos,
 /// Fijos, Análisis y Ajustes. Se pasa de una a otra tocando la barra o
@@ -126,7 +128,9 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    // Un solo fondo de cristal detrás de las 5 pestañas: queda quieto al
+    // deslizar entre ellas (CLAUDE.md §5k).
+    return GlassScaffold(
       body: PageView(
         controller: _pages,
         onPageChanged: (i) => setState(() => _index = i),
@@ -157,10 +161,18 @@ class _HomeShellState extends State<HomeShell> {
         ),
         _ => null,
       },
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: _goTo,
-        destinations: _destinations,
+      // Barra translúcida con una línea clara arriba, como en iOS.
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(color: glassBorder(Theme.of(context).brightness)),
+          ),
+        ),
+        child: NavigationBar(
+          selectedIndex: _index,
+          onDestinationSelected: _goTo,
+          destinations: _destinations,
+        ),
       ),
     );
   }

@@ -8,6 +8,7 @@ import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/form_fields.dart';
+import '../widgets/glass.dart';
 
 /// Qué se registra en una deuda desde su detalle.
 enum DebtAction {
@@ -33,11 +34,8 @@ Future<void> showDebtMoveSheet(
 }) async {
   assert((action == null) != (move == null), 'action o move, no ambos');
   final messenger = ScaffoldMessenger.of(context);
-  final message = await showModalBottomSheet<String>(
+  final message = await showGlassSheet<String>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
     builder: (_) => DebtMoveSheet(
       debt: debt,
       action:

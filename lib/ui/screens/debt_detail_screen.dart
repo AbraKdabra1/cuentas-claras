@@ -14,6 +14,7 @@ import '../sheets/txn_editor.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
+import '../widgets/glass.dart';
 
 /// Detalle de una deuda: lo que falta, su avance, acciones (pagar, comprar
 /// con la tarjeta, me prestó más, actualizar saldo) e historial.
@@ -50,7 +51,7 @@ class DebtDetailScreen extends StatelessWidget {
     final state = AppScope.of(context);
     final debt = state.debtById(debtId);
     if (debt == null) {
-      return Scaffold(
+      return GlassScaffold(
         appBar: AppBar(),
         body: const EmptyState(
           icon: Icons.delete_outline_rounded,
@@ -61,7 +62,7 @@ class DebtDetailScreen extends StatelessWidget {
     final s = state.statusOf(debt);
     final today = state.today;
 
-    return Scaffold(
+    return GlassScaffold(
       appBar: AppBar(
         title: Text(debt.name),
         actions: [

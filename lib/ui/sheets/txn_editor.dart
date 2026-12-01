@@ -13,6 +13,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
+import '../widgets/glass.dart';
 
 /// Abre la hoja de captura: movimiento nuevo (gasto, salvo otro
 /// `initialKind`) o, con `txn`, edición. `initialDebtId` liga el gasto nuevo
@@ -26,11 +27,8 @@ Future<void> showTxnEditor(
 }) async {
   final state = AppScope.read(context);
   final messenger = ScaffoldMessenger.of(context);
-  final result = await showModalBottomSheet<_EditorResult>(
+  final result = await showGlassSheet<_EditorResult>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
     builder: (_) => TxnEditorSheet(
       txn: txn,
       initialKind: initialKind,

@@ -8,6 +8,7 @@ import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../widgets/category_avatar.dart';
 import '../widgets/common.dart';
+import '../widgets/glass.dart';
 
 /// Colores para elegir (ARGB). Incluye los de las categorías sembradas.
 const List<int> kCategoryPalette = [
@@ -40,11 +41,8 @@ Future<void> showCategoryEditor(
   required TxnKind kind,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
-  final message = await showModalBottomSheet<String>(
+  final message = await showGlassSheet<String>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
     builder: (_) => CategoryEditorSheet(category: category, kind: kind),
   );
   if (message == null) return;

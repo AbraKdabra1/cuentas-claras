@@ -2,6 +2,7 @@ import 'package:cuentas_claras/data/auto_backup_gateway.dart';
 import 'package:cuentas_claras/data/models.dart';
 import 'package:cuentas_claras/data/reminder_scheduler.dart';
 import 'package:cuentas_claras/data/repository.dart';
+import 'package:cuentas_claras/data/update_gateway.dart';
 import 'package:cuentas_claras/state/app_state.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -16,6 +17,8 @@ Future<AppState> openTestState({
   DateTime Function() clock = testNow,
   ReminderScheduler? reminders,
   AutoBackupGateway? autoBackup,
+  UpdateGateway? updates,
+  String currentVersion = '1.4.0',
 }) async {
   sqfliteFfiInit();
   final repo = await Repository.open(
@@ -28,6 +31,8 @@ Future<AppState> openTestState({
     clock: clock,
     reminders: reminders,
     autoBackup: autoBackup,
+    updates: updates,
+    currentVersion: currentVersion,
   );
   await state.init();
   return state;

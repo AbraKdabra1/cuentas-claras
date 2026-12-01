@@ -85,6 +85,15 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
     real del estado de cuenta, pagos que no son gasto, aviso al cobrar y recordatorios. Tarjeta de
     Abraham: BBVA Azul, corte día 12; el corte del 12-oct-2026 (límite 3-nov) ya está pagado ($0.00).
     Reglas en §5h.
+14. **Actualizaciones dentro de la app** (pedido el 1-dic-2026, fase 14): Ajustes busca en GitHub
+    si hay versión nueva, la descarga y abre el instalador de Android, que la instala encima
+    como actualización (mismos datos). También revisa sola al abrir y avisa en Inicio. Reglas en §5i.
+15. **Borrar datos** (pedido el 1-dic-2026, fase 14): en Ajustes, hasta abajo, borrar los
+    movimientos de un mes o todos los datos, con confirmación fuerte y respaldo de seguridad
+    antes. Reglas en §5j.
+16. **Cristal tipo iOS en toda la app** (pedido en noviembre y confirmado el 1-dic-2026, fase 14):
+    lo que en la fase 12 era solo de Inicio pasa a todas las pantallas, hojas y diálogos. Reglas
+    en §5k.
 
 Fuera de v1 (ideas para después, no las hagas sin que las pida): bloqueo con PIN/huella,
 recordatorio diario para registrar gastos, widget de pantalla de inicio, exportar .xlsx real,
@@ -107,10 +116,13 @@ crédito sí se siguen, como deudas).
 | applicationId | `mx.abrakdabra.cuentas_claras` | **No cambiarlo nunca** después de instalar |
 | Firma | Keystore propio y fijo (ver §9) | Si cambia la firma, actualizar exige desinstalar = **se pierden los datos** |
 | Tema | Material 3, semilla `#0F766E` (verde azulado), claro/oscuro según el sistema | — |
+| Actualizaciones | GitHub Releases del repo **público**; descarga con `dart:io` y se instala con `FileProvider` + `ACTION_VIEW` (canal propio) | Sin tienda ni GMS; Android verifica que la firma sea la misma |
 
 Dependencias: `sqflite`, `path`, `fl_chart`, `file_picker`, `flutter_localizations`,
 `flutter_local_notifications` (avisos locales con alarmas de Android, sin GMS; pide
 desugaring en Gradle) y `timezone` (lo exige su API para programar).
+En Gradle, `androidx.core:core` (el `FileProvider` de las actualizaciones). Permisos:
+`INTERNET` y `REQUEST_INSTALL_PACKAGES` (fase 14), además de los de avisos.
 Dev: `flutter_test`, `flutter_lints`, `sqflite_common_ffi` (pruebas de BD en la PC),
 `flutter_launcher_icons`. Verifica en pub.dev las versiones actuales compatibles con el Flutter
 instalado antes de fijarlas, y no agregues otras sin justificarlo.
@@ -494,7 +506,8 @@ Inicio, + en Movimientos y "Nuevo fijo" en Fijos.
 
 **Cristal** (`lib/ui/widgets/glass.dart`): `GlassBackground` (manchas suaves de los colores del tema
 detrás de Inicio) y `GlassCard` / `GlassButton` (`BackdropFilter` con desenfoque 20, relleno blanco
-translúcido, borde blanco fino, esquinas de 24). Solo en Inicio.
+translúcido, borde blanco fino, esquinas de 24). En la fase 12 solo en Inicio; desde la fase 14 en
+toda la app (§5k).
 
 **Bandas plegables** (`CollapsibleSection`): el encabezado pliega o despliega con animación y se
 recuerda en `settings` (`collapsed_sections`, claves separadas por comas; ver `Sections` en
@@ -601,6 +614,76 @@ estado de cuenta y captura el pago para no generar intereses"; del ciclo cortado
 antes del límite "Paga $X de tu tarjeta antes del 3 nov" y el día del límite (solo si sigue
 pendiente). Se reprograman con cada cambio. Tocar uno abre Tarjeta.
 
+## 5i. Actualizaciones dentro de la app (fase 14; pedido el 1-dic-2026)
+
+Abraham quería instalar cada versión nueva encima de la anterior sin buscar el APK a mano. Ya
+se podía (mismo `applicationId`, misma llave, `versionCode` mayor); lo nuevo es que la app lo haga.
+
+- **De dónde:** `GET https://api.github.com/repos/AbraKdabra1/cuentas-claras/releases/latest`, sin
+  token: el repo es **público** desde el 1-dic-2026 (lo cambió Abraham; el código no tiene
+  secretos, la llave vive en los Secrets). Borradores y versiones previas no cuentan. Se toma el
+  archivo `CuentasClaras-X.Y.Z.apk` cuya versión coincide con la etiqueta `vX.Y.Z`, solo con
+  enlace `https`. Funciones puras en `lib/core/updates.dart` (`parseVersion`, `compareVersions`,
+  `isNewerVersion`, `releaseFromGitHubJson`, `formatBytes`).
+- **Hay versión nueva** si la publicada es mayor que `kAppVersion` (número por número: 1.10.0 >
+  1.9.9).
+- **Revisión automática** (interruptor "Buscar al abrir la app" en Ajustes, encendido por defecto,
+  `auto_update_check`): siempre al abrir la app y, al volver a ella, una vez al día
+  (`last_update_check`). Si falla (sin internet) no avisa nada. Si hay versión nueva, Inicio
+  muestra un aviso de cristal "Versión X disponible. Actualiza sin perder tus datos." con
+  "Actualizar" y "Ahora no" (cierra el aviso solo para esa versión: `update_dismissed`).
+- **Ajustes > Versión y actualizaciones:** la versión instalada; "Buscar actualización" (o
+  "Actualizar a la X" si ya se encontró) con "Revisada hoy / ayer / hace N días"; el interruptor.
+  Al revisar a mano: "Ya tienes la versión más reciente (X)" o el error.
+- **Actualizar:** diálogo con la versión y el tamaño. Si Android aún no permite que la app
+  instale ("apps desconocidas", Android 8+), explica y abre ese ajuste; Abraham regresa y vuelve a
+  tocar Actualizar. Si sí, descarga con avance (no se puede cerrar) a `cacheDir/updates` y abre el
+  instalador de Android (`FileProvider` con autoridad `${applicationId}.updates`), que pide
+  confirmar. Si la descarga queda incompleta (tamaño distinto al de GitHub) no se instala. Al abrir
+  la app se borran los APK descargados antes.
+- Android solo instala encima si la firma es la misma: una versión "(prueba)" (`.prueba`, llave de
+  depuración) nunca reemplaza a la real, a propósito.
+- Lo de Android va detrás de `UpdateGateway` (`lib/data/update_gateway.dart`; canal
+  `cuentas_claras/updates` en `MainActivity.kt`) para probarlo con un doble.
+
+## 5j. Borrar datos (fase 14; pedido el 1-dic-2026)
+
+En Ajustes, **hasta abajo** y en rojo ("Borrar datos"), para que no se toque por error:
+
+- **Borrar movimientos de un mes:** se elige el mes (selector de mes y año) y un diálogo dice qué
+  se borra: N movimientos (gastos, ingresos y apartados), cuántos son cobros ("su periodo también se
+  quita") y N pagos o cambios de deudas y tarjeta (`debt_moves` de ese mes). Botón rojo "Borrar N".
+  Fijos, deudas, categorías, palomitas, ciclos de tarjeta y ajustes no se tocan; los pagos fijos
+  borrados **no** se vuelven a registrar solos (`generated_until` no cambia). Los periodos se
+  recalculan (`Repository.deleteBetween`). Mes vacío: solo "No hay movimientos en …".
+- **Borrar todos los datos:** hay que escribir **BORRAR** (sin importar mayúsculas) para que se
+  active "Borrar todo". Deja la app como recién instalada (`Repository.resetAll`): sin movimientos,
+  fijos, deudas, periodos, palomitas ni ciclos, y con las categorías de fábrica más "Ahorro". Se
+  conservan los ajustes (meta de ahorro, avisos, respaldo automático, bandas plegadas).
+- **Respaldo de seguridad** antes de borrar, en los dos casos: `cuentas-claras-antes-de-borrar-
+  yyyy-MM-dd-HHmm.json` en Descargas/Cuentas Claras con el mismo canal del respaldo automático,
+  pero fuera de su rotación (otro prefijo). Si no se puede guardar, **no se borra nada** y se avisa.
+  El mensaje final dice dónde quedó; con él se recupera todo en "Restaurar respaldo".
+
+## 5k. Cristal tipo iOS en toda la app (fase 14)
+
+Centralizado en `lib/ui/theme.dart` (`glassFill`, `glassBorder`, `kGlassRadius`) y
+`lib/ui/widgets/glass.dart`:
+
+- **Fondo:** `GlassBackground` (degradado suave + manchas de color de la app) detrás de todas las
+  pantallas. Las pestañas comparten uno (en `HomeShell`, queda quieto al deslizar); cada pantalla
+  que se abre encima usa `GlassScaffold` (su propio fondo, para transiciones limpias). En claro el
+  fondo es apenas más oscuro que el blanco de los paneles para que se distingan.
+- **Barras:** `AppBar` transparentes (íconos de la barra de estado según el tema); barra inferior
+  translúcida con una línea clara arriba.
+- **Tarjetas:** todas las `Card` salen translúcidas con borde claro y esquinas de 24 (por el tema);
+  las bandas plegables son `GlassCard`. El desenfoque real (`BackdropFilter`) solo en las tarjetas
+  de Inicio, las hojas y donde se pida, porque cuesta y sobre el fondo de manchas casi no se nota.
+- **Hojas inferiores:** todas se abren con `showGlassSheet` (desenfoque 30, relleno translúcido,
+  asa propia). No uses `showModalBottomSheet` directo.
+- **Diálogos:** casi opacos (94 %) con borde claro, para que se lean bien.
+- Contraste: el texto usa los colores del esquema; revisar claro y oscuro.
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 12 (§5g):
@@ -655,10 +738,11 @@ el año en curso). Tabla compacta mes por mes. Tooltips táctiles con montos com
 
 **Ajustes (pestaña):** Categorías (pestañas Gastos/Ingresos/Ahorro; crear, editar, borrar; si
 tiene movimientos se **archiva** en lugar de borrar), meta de ahorro (deslizador 0–50 %), avisos
-("¿Ya te pagaron?" y "Un día antes de cada pago"), Guardar respaldo (.json),
+("¿Ya te pagaron?", "Un día antes de cada pago" y "Tarjeta de crédito"), Guardar respaldo (.json),
 Restaurar respaldo (confirmar: reemplaza todo), Exportar a Excel (.csv del año o de todo, UTF-8
-con BOM para que Excel respete acentos), "Último respaldo: hace N días", versión y la nota "Tus
-datos se guardan solo en este teléfono".
+con BOM para que Excel respete acentos), "Último respaldo: hace N días", **Versión y
+actualizaciones** (§5i, con la nota "Tus datos se guardan solo en este teléfono") y, hasta abajo,
+**Borrar datos** (§5j).
 
 Diseño: limpio, números grandes y legibles, colores fijos por significado (ingreso verde, gasto
 rojo, fijo azul, variable ámbar, único morado) en claro y oscuro. Pensado para una mano en un
@@ -671,12 +755,14 @@ lib/
   main.dart                 abre BD, AppState.init(), runApp
   app.dart                  MaterialApp, tema, localización, AppScope (InheritedNotifier)
   core/      dates.dart  money.dart  recurrence.dart  periods.dart  quincena.dart
-             card_cycles.dart  (puro)
+             card_cycles.dart  updates.dart  (puro)
   data/      models.dart database.dart seed.dart repository.dart backup.dart (CSV)
              reminder_scheduler.dart  auto_backup_gateway.dart  file_gateway.dart
+             update_gateway.dart
   state/     app_state.dart  stats.dart  period_stats.dart  quincena_plan.dart  debts.dart
              card_stats.dart  reminders.dart  (puros salvo app_state)
   ui/        home_shell.dart (PageView de 5 pestañas)  theme.dart
+             backup_actions.dart  update_actions.dart  reset_actions.dart
              screens/ summary (Inicio), movements, recurring (Fijos), analysis + month_view,
                       settings, debts_view (banda), savings, categories, debt_detail, card
              sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor,
@@ -739,6 +825,16 @@ varios años son pocos miles) y recarga después de cada cambio.
   capturar; compras sin registrar que no son gasto; el pago no es gasto en totales, categorías,
   año ni Libre; saldo en Deudas; aviso de Inicio dentro y fuera de los 16 días; migración v5→v6 y
   respaldo v5; pantalla Tarjeta, configuración en el editor, interruptor en la captura y pago.
+- Fase 14: versiones (x.y.z con o sin "v", número por número, ilegible = vieja); respuesta de
+  GitHub (APK de esa versión, sin tamaño, sin https, borrador, previa, etiqueta rara); revisión
+  (más nueva, igual, vieja, ninguna, error sin anotar la revisión), automática (al abrir siempre,
+  al volver una vez al día, apagada), cerrar el aviso por versión, descargar e instalar (avance,
+  falla sin instalar, estado limpio), permiso de instalar; borrar un mes (solo ese mes, cobro con
+  su periodo, pagos de deudas, fijos que no se regeneran, mes vacío), borrar todo (categorías de
+  fábrica, ajustes conservados), respaldo de seguridad (nombre, fuera de la rotación, se restaura,
+  si falla no se borra); widgets de Ajustes (buscar, instalar, al día, sin internet, sin permiso),
+  aviso de Inicio y "Ahora no", borrar un mes y borrar todo (BORRAR), y el cristal (un fondo para
+  las pestañas, hojas con desenfoque).
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las 5
   pestañas y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -771,11 +867,14 @@ Puerta de cada fase: `flutter analyze` sin errores ni warnings y `flutter test` 
    con `pubspec.yaml`): analiza, prueba, firma con la llave de los Secrets
    (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, subidos con
    `tool\subir_llave_github.ps1`) y publica `CuentasClaras-X.Y.Z.apk` en Releases. Entregar =
-   commit con la versión nueva, `git tag vX.Y.Z` y `git push origin main vX.Y.Z`.
+   commit con la versión nueva, `git tag vX.Y.Z` y `git push origin main vX.Y.Z`. Desde la 1.4.0
+   la app instalada encuentra sola el Release nuevo (§5i): **nunca** publiques un Release normal
+   con un APK que no esté listo (para probar usa la ejecución manual, que deja un artefacto, o
+   márcalo como versión previa).
    Compilar en la PC también sirve: `flutter build apk --release` → renombrar
    `build/app/outputs/flutter-apk/app-release.apk` a `CuentasClaras-<versión>.apk`.
-5. Instalar: descargar el APK del Release desde el navegador del teléfono (repo privado: iniciar
-   sesión en GitHub) y abrirlo; o, por USB con depuración activada, `adb install -r <apk>` (el `-r`
+5. Instalar: desde la 1.4.0, Ajustes > Buscar actualización (§5i). A mano: descargar el APK del
+   Release desde el navegador del teléfono (repo público, sin iniciar sesión) y abrirlo; o, por USB con depuración activada, `adb install -r <apk>` (el `-r`
    conserva datos). En Huawei puede hacer falta permitir "instalar apps desconocidas" o desactivar
    el Modo Puro temporalmente.
 6. Ícono: moneda blanca con palomita sobre `#0F766E` (clásico, adaptable y monocromo). Los PNG
@@ -806,6 +905,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 11 | Periodos de cobro a cobro (§5f): esquema v5, "Me pagaron", sobrante/faltante, cobro manual, Libre para gastar, por pagar, Inicio simple, pestaña Más, Ahorros, Análisis Mes/Año, captura plegada; quitar quincena y gasto diario | Pruebas de §8 en verde; migración v4→v5 sin pérdida de datos; APK de prueba (`flutter build apk --profile`) compilado |
 | 12 | Rediseño (§5g): 5 pestañas con deslizamiento, Inicio con barras y cristal, bandas plegables, palomitas de quincena en Fijos, Deudas como banda, borrar manteniendo presionado | Pruebas de §8 en verde; APK de prueba compilado; Abraham lo aprueba en el teléfono |
 | 13 | Tarjeta de crédito (§5h): esquema v6, ciclos de corte y fecha límite, monto real, pagos que no son gasto (con adelantos y arrastre), pantalla Tarjeta, interruptor en la captura, aviso en Inicio, recordatorios | Pruebas de §8 en verde; migración v5→v6 sin pérdida; release publicado |
+| 14 | Actualizaciones dentro de la app (§5i), borrar datos (§5j) y cristal en toda la app (§5k); repo público | Pruebas de §8 en verde; release 1.4.0 publicado; desde ella, la app se actualiza sola |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.

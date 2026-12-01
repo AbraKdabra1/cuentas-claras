@@ -15,6 +15,7 @@ import '../../state/stats.dart';
 import '../backup_actions.dart';
 import '../sheets/payday_sheet.dart';
 import '../theme.dart';
+import '../update_actions.dart';
 import '../widgets/charts.dart';
 import '../widgets/collapsible_section.dart';
 import '../widgets/glass.dart';
@@ -40,61 +41,64 @@ class SummaryScreen extends StatelessWidget {
     final expected = state.nextExpectedPayday;
     final isNewUser = state.txns.isEmpty && state.recurring.isEmpty;
 
-    return Stack(
+    // El fondo de cristal lo pone HomeShell, detrás de todas las pestañas.
+    return Column(
       children: [
-        const Positioned.fill(child: GlassBackground()),
-        Column(
-          children: [
-            AppBar(
-              title: const Text(kAppName),
-              backgroundColor: Colors.transparent,
-            ),
-            Expanded(
-              child: ListView(
-                // Espacio para que el botón "+ Gasto" no tape lo último.
-                padding: const EdgeInsets.only(bottom: 96),
-                children: [
-                  if (isNewUser) const _FirstSteps(),
-                  if (state.backupReminderDue)
-                    _Notice(
-                      icon: Icons.warning_amber_rounded,
-                      tint: Theme.of(context).colorScheme.error,
-                      text:
-                          'Respalda tus datos: viven solo en este teléfono. '
-                          '${lastBackupText(state.lastBackup, today)}.',
-                      action: 'Guardar respaldo',
-                      onAction: () => saveBackup(context),
-                    ),
-                  if (state.paydayDue && expected != null)
-                    _Notice(
-                      icon: Icons.payments_rounded,
-                      tint: Theme.of(context).colorScheme.tertiary,
-                      title: '¿Ya te pagaron?',
-                      text: expectedPaydayText(expected, today),
-                      action: 'Registrar cobro',
-                      onAction: () => unawaited(showPaydaySheet(context)),
-                    ),
-                  if (state.cardNotice case final card?)
-                    _CardNotice(status: card, today: today),
-                  if (summary == null)
-                    const _NoPeriodCard()
-                  else ...[
-                    _RemainingCard(summary: summary, today: today),
-                    _SavingsCard(
-                      summary: summary,
-                      goalPercent: state.savingsGoalPercent,
-                    ),
-                  ],
-                  CollapsibleSection(
-                    id: Sections.upcoming,
-                    title: 'Próximos pagos',
-                    glass: true,
-                    child: _UpcomingList(state: state, today: today),
-                  ),
-                ],
+        AppBar(title: const Text(kAppName)),
+        Expanded(
+          child: ListView(
+            // Espacio para que el botón "+ Gasto" no tape lo último.
+            padding: const EdgeInsets.only(bottom: 96),
+            children: [
+              if (isNewUser) const _FirstSteps(),
+              if (state.backupReminderDue)
+                _Notice(
+                  icon: Icons.warning_amber_rounded,
+                  tint: Theme.of(context).colorScheme.error,
+                  text:
+                      'Respalda tus datos: viven solo en este teléfono. '
+                      '${lastBackupText(state.lastBackup, today)}.',
+                  action: 'Guardar respaldo',
+                  onAction: () => saveBackup(context),
+                ),
+              if (state.updateNotice case final update?)
+                _Notice(
+                  icon: Icons.system_update_rounded,
+                  tint: Theme.of(context).colorScheme.primary,
+                  title: 'Versión ${update.version} disponible.',
+                  text: 'Actualiza sin perder tus datos.',
+                  action: 'Actualizar',
+                  onAction: () => unawaited(startUpdate(context)),
+                  onDismiss: () => unawaited(state.dismissUpdateNotice()),
+                ),
+              if (state.paydayDue && expected != null)
+                _Notice(
+                  icon: Icons.payments_rounded,
+                  tint: Theme.of(context).colorScheme.tertiary,
+                  title: '¿Ya te pagaron?',
+                  text: expectedPaydayText(expected, today),
+                  action: 'Registrar cobro',
+                  onAction: () => unawaited(showPaydaySheet(context)),
+                ),
+              if (state.cardNotice case final card?)
+                _CardNotice(status: card, today: today),
+              if (summary == null)
+                const _NoPeriodCard()
+              else ...[
+                _RemainingCard(summary: summary, today: today),
+                _SavingsCard(
+                  summary: summary,
+                  goalPercent: state.savingsGoalPercent,
+                ),
+              ],
+              CollapsibleSection(
+                id: Sections.upcoming,
+                title: 'Próximos pagos',
+                glass: true,
+                child: _UpcomingList(state: state, today: today),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );
@@ -135,6 +139,7 @@ class _Notice extends StatelessWidget {
     required this.action,
     required this.onAction,
     this.title,
+    this.onDismiss,
   });
 
   final IconData icon;
@@ -143,6 +148,9 @@ class _Notice extends StatelessWidget {
   final String text;
   final String action;
   final VoidCallback onAction;
+
+  /// Si se da, sale "Ahora no" junto al botón.
+  final VoidCallback? onDismiss;
 
   @override
   Widget build(BuildContext context) {
@@ -175,9 +183,13 @@ class _Notice extends StatelessWidget {
               ),
             ],
           ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(onPressed: onAction, child: Text(action)),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              if (onDismiss != null)
+                TextButton(onPressed: onDismiss, child: const Text('Ahora no')),
+              TextButton(onPressed: onAction, child: Text(action)),
+            ],
           ),
         ],
       ),

@@ -10,6 +10,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
+import '../widgets/glass.dart';
 
 /// Abre el editor de un fijo (nuevo o, con `recurring`, existente) y muestra
 /// el aviso al cerrarse.
@@ -18,11 +19,8 @@ Future<void> showRecurringEditor(
   Recurring? recurring,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
-  final message = await showModalBottomSheet<String>(
+  final message = await showGlassSheet<String>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
     builder: (_) => RecurringEditorSheet(recurring: recurring),
   );
   if (message == null) return;

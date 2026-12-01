@@ -5,6 +5,7 @@ import '../../core/money.dart';
 import '../../data/models.dart';
 import '../sheets/category_editor.dart';
 import '../widgets/category_avatar.dart';
+import '../widgets/glass.dart';
 
 /// Categorías de gastos e ingresos: crear, editar, borrar (o archivar si
 /// tienen movimientos). Las archivadas van al final, atenuadas.
@@ -32,7 +33,7 @@ class _CategoriesScreenState extends State<CategoriesScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return GlassScaffold(
       appBar: AppBar(
         title: const Text('Categorías'),
         bottom: TabBar(

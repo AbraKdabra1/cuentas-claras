@@ -12,6 +12,7 @@ import '../sheets/debt_editor.dart';
 import '../sheets/debt_move_sheet.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/glass.dart';
 import 'debt_detail_screen.dart';
 
 /// "El corte del 12 oct no se pagó a tiempo: ese saldo generó intereses".
@@ -32,7 +33,7 @@ class CardScreen extends StatelessWidget {
     final state = AppScope.of(context);
     final card = state.debtById(debtId);
     if (card == null) {
-      return Scaffold(
+      return GlassScaffold(
         appBar: AppBar(),
         body: const EmptyState(
           icon: Icons.credit_card_off_rounded,
@@ -45,7 +46,7 @@ class CardScreen extends StatelessWidget {
     final open = s.open;
     final days = s.daysToPayFrom(today);
 
-    return Scaffold(
+    return GlassScaffold(
       appBar: AppBar(
         title: Text(card.name),
         actions: [

@@ -3,17 +3,20 @@ import 'dart:async';
 import 'package:flutter/foundation.dart'
     show ChangeNotifier, ValueNotifier, listEquals;
 
+import '../core/app_info.dart';
 import '../core/card_cycles.dart';
 import '../core/dates.dart';
 import '../core/quincena.dart';
 import '../core/recurrence.dart';
+import '../core/updates.dart';
 import '../data/auto_backup_gateway.dart';
 import '../data/backup.dart';
 import '../data/models.dart';
 import '../data/reminder_scheduler.dart';
 import '../data/repository.dart';
-import 'debts.dart';
+import '../data/update_gateway.dart';
 import 'card_stats.dart';
+import 'debts.dart';
 import 'period_stats.dart';
 import 'quincena_plan.dart';
 import 'reminders.dart';
@@ -29,6 +32,8 @@ class AppState extends ChangeNotifier {
     DateTime Function()? clock,
     this.reminders,
     this.autoBackup,
+    this.updates,
+    this.currentVersion = kAppVersion,
   }) : clock = clock ?? DateTime.now {
     final t = today;
     _month = DateTime.utc(t.year, t.month);
@@ -44,6 +49,12 @@ class AppState extends ChangeNotifier {
 
   /// Respaldo automático; `null` = sin respaldo automático.
   final AutoBackupGateway? autoBackup;
+
+  /// Actualizaciones desde GitHub; `null` = sin actualizaciones (pruebas).
+  final UpdateGateway? updates;
+
+  /// Versión instalada (la de `app_info.dart`; las pruebas la cambian).
+  final String currentVersion;
 
   List<Category> _categories = const [];
   Map<int, Category> _categoryById = const {};
@@ -265,6 +276,7 @@ class AppState extends ChangeNotifier {
     await repo.generateDue(today);
     await reload();
     await runAutoBackupIfDue();
+    unawaited(checkForUpdateIfDue());
   }
 
   /// Movimientos ya registrados por un fijo.
@@ -710,6 +722,175 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  // ------------------------------------------------- actualizaciones (§5i)
+
+  ReleaseInfo? _update;
+  bool _checkingUpdate = false;
+  bool _downloadingUpdate = false;
+
+  /// Avance de la descarga (0 a 1, `null` si no se sabe o no hay descarga).
+  /// Va aparte para no reconstruir toda la app en cada pedazo.
+  final ValueNotifier<double?> updateProgress = ValueNotifier(null);
+
+  /// Hay de dónde actualizar (en las pruebas sin doble, no).
+  bool get canUpdate => updates != null;
+
+  /// Versión más nueva que la instalada, si la última revisión encontró una.
+  ReleaseInfo? get availableUpdate => _update;
+
+  bool get checkingUpdate => _checkingUpdate;
+  bool get downloadingUpdate => _downloadingUpdate;
+
+  /// Buscar actualizaciones al abrir la app (encendido por defecto).
+  bool get autoUpdateCheck => _flag(SettingKeys.autoUpdateCheck);
+
+  Future<void> setAutoUpdateCheck(bool on) =>
+      _setFlag(SettingKeys.autoUpdateCheck, on);
+
+  /// Día de la última revisión que sí llegó a GitHub.
+  DateTime? get lastUpdateCheck =>
+      tryParseYmd(_settings[SettingKeys.lastUpdateCheck]);
+
+  /// La versión nueva para el aviso de Inicio, salvo que se haya cerrado ese
+  /// aviso para esa versión.
+  ReleaseInfo? get updateNotice {
+    final u = _update;
+    if (u == null || _settings[SettingKeys.updateDismissed] == u.version) {
+      return null;
+    }
+    return u;
+  }
+
+  /// Revisa GitHub. Devuelve la versión nueva, o `null` si ya está al día.
+  /// Lanza [UpdateException] (u otro error) si no pudo revisar.
+  Future<ReleaseInfo?> checkForUpdate() async {
+    final gateway = updates;
+    if (gateway == null || _checkingUpdate) return _update;
+    _checkingUpdate = true;
+    notifyListeners();
+    try {
+      final latest = await gateway.latest();
+      _update = latest != null && isNewerVersion(latest.version, currentVersion)
+          ? latest
+          : null;
+      await repo.setSetting(SettingKeys.lastUpdateCheck, toYmd(today));
+    } finally {
+      _checkingUpdate = false;
+      await reload();
+    }
+    return _update;
+  }
+
+  /// Revisión automática, sin avisar si falla (sin internet se intenta
+  /// después): siempre al abrir la app y, al volver a ella, una vez al día.
+  Future<void> checkForUpdateIfDue({bool onStart = false}) async {
+    if (updates == null || !autoUpdateCheck) return;
+    final last = lastUpdateCheck;
+    if (!onStart && last != null && !last.isBefore(today)) return;
+    try {
+      await checkForUpdate();
+    } catch (_) {}
+  }
+
+  /// Cierra el aviso de Inicio para esta versión (sigue en Ajustes).
+  Future<void> dismissUpdateNotice() async {
+    final u = _update;
+    if (u == null) return;
+    await repo.setSetting(SettingKeys.updateDismissed, u.version);
+    await reload();
+  }
+
+  /// ¿Android ya deja que la app instale actualizaciones?
+  Future<bool> canInstallUpdates() async {
+    try {
+      return await updates?.canInstall() ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Abre el ajuste del teléfono para permitirlo.
+  Future<void> openInstallSettings() async {
+    await updates?.openInstallSettings();
+  }
+
+  /// Descarga la versión nueva y abre el instalador de Android, que pide
+  /// confirmar. Lanza si falla la descarga o el instalador.
+  Future<void> downloadAndInstallUpdate() async {
+    final gateway = updates;
+    final release = _update;
+    if (gateway == null || release == null || _downloadingUpdate) return;
+    _downloadingUpdate = true;
+    updateProgress.value = 0;
+    notifyListeners();
+    try {
+      final path = await gateway.download(
+        release,
+        onProgress: (p) => updateProgress.value = p,
+      );
+      await gateway.install(path);
+    } finally {
+      _downloadingUpdate = false;
+      updateProgress.value = null;
+      notifyListeners();
+    }
+  }
+
+  // --------------------------------------------------- borrar datos (§5j)
+
+  /// Lo que se borraría de un mes: movimientos, cuántos de ellos son cobros
+  /// (abrieron un periodo) y pagos o cambios de deudas.
+  ({int txns, int paydays, int debtMoves}) countInMonth(DateTime month) {
+    bool inMonth(DateTime d) => d.year == month.year && d.month == month.month;
+    final txns = [
+      for (final t in _txns)
+        if (inMonth(t.date)) t,
+    ];
+    return (
+      txns: txns.length,
+      paydays: txns.where((t) => periodOpenedBy(t.id!) != null).length,
+      debtMoves: _debtMoves.where((m) => inMonth(m.date)).length,
+    );
+  }
+
+  /// Respaldo de seguridad en Descargas/Cuentas Claras antes de borrar
+  /// (fuera de la rotación de los automáticos). Devuelve dónde quedó, o
+  /// `null` si no hay dónde guardarlo (pruebas). Lanza si falla.
+  Future<String?> saveSafetyBackup() async {
+    final gateway = autoBackup;
+    if (gateway == null) return null;
+    final now = clock();
+    final time =
+        '${now.hour.toString().padLeft(2, '0')}'
+        '${now.minute.toString().padLeft(2, '0')}';
+    final bytes = await Backup.toJsonBytes(repo);
+    return gateway.save(
+      'cuentas-claras-antes-de-borrar-${toYmd(now)}-$time.json',
+      bytes,
+    );
+  }
+
+  /// Borra los movimientos y los pagos de deudas del mes. Devuelve cuántos
+  /// registros borró.
+  Future<int> deleteMonth(DateTime month) async {
+    final r = await repo.deleteBetween(
+      DateTime.utc(month.year, month.month),
+      DateTime.utc(month.year, month.month + 1, 0),
+    );
+    _deletedPeriods.clear();
+    await reload();
+    return r.txns + r.debtMoves;
+  }
+
+  /// Borra todos los datos (ver [Repository.resetAll]).
+  Future<void> resetAll() async {
+    await repo.resetAll();
+    _deletedPeriods.clear();
+    _quincenaKey = null;
+    _filter = const TxnFilter();
+    await reload();
+  }
+
   // ----------------------------------------------------------------- deudas
 
   /// Abiertas primero, luego liquidadas; por nombre.
@@ -1025,6 +1206,17 @@ String lastAutoBackupText(DateTime? last, DateTime today) {
     <= 0 => 'Último: hoy',
     1 => 'Último: ayer',
     final days => 'Último: hace $days días',
+  };
+}
+
+/// "Revisada hoy", "Revisada ayer", "Revisada hace 3 días" o "Aún no se ha
+/// revisado" (actualizaciones, §5i).
+String lastUpdateCheckText(DateTime? last, DateTime today) {
+  if (last == null) return 'Aún no se ha revisado';
+  return switch (daysBetween(last, today)) {
+    <= 0 => 'Revisada hoy',
+    1 => 'Revisada ayer',
+    final days => 'Revisada hace $days días',
   };
 }
 

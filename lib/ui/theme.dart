@@ -1,22 +1,76 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import '../data/models.dart';
 
 const Color kSeedColor = Color(0xFF0F766E);
 
+/// Radio de las tarjetas de cristal.
+const double kGlassRadius = 24;
+
+/// Relleno translúcido de los paneles de cristal (CLAUDE.md §5k): blanco
+/// lechoso en claro, un velo apenas claro en oscuro.
+Color glassFill(Brightness b) => Colors.white.withValues(
+  alpha: b == Brightness.dark ? 0.08 : 0.55,
+);
+
+/// Borde fino y claro de los paneles de cristal.
+Color glassBorder(Brightness b) => Colors.white.withValues(
+  alpha: b == Brightness.dark ? 0.14 : 0.80,
+);
+
+/// Tema de la app. El cristal tipo iOS (§5k) sale de aquí y de
+/// `widgets/glass.dart`: barras y fondos transparentes sobre
+/// `GlassBackground`, tarjetas translúcidas con borde claro, diálogos casi
+/// opacos (para leerse bien) y hojas con desenfoque (`showGlassSheet`).
 ThemeData buildTheme(Brightness brightness) {
   final scheme = ColorScheme.fromSeed(
     seedColor: kSeedColor,
     brightness: brightness,
   );
+  final dark = brightness == Brightness.dark;
+  final border = BorderSide(color: glassBorder(brightness));
   return ThemeData(
     colorScheme: scheme,
-    extensions: [
-      brightness == Brightness.light ? AppColors.light : AppColors.dark,
-    ],
-    // Cada pestaña tiene su propia barra; que no cambie de color al
-    // desplazarse otra lista.
-    appBarTheme: const AppBarTheme(scrolledUnderElevation: 0),
+    extensions: [dark ? AppColors.dark : AppColors.light],
+    // Barras transparentes sobre el fondo de cristal; que no cambien de color
+    // al desplazarse la lista. Íconos de la barra de estado según el tema
+    // (con fondo transparente Flutter los pondría blancos en claro).
+    appBarTheme: AppBarTheme(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      systemOverlayStyle: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarBrightness: brightness,
+        statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+      ),
+    ),
+    cardTheme: CardThemeData(
+      color: glassFill(brightness),
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(kGlassRadius),
+        side: border,
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: scheme.surfaceContainerHigh.withValues(alpha: 0.94),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(28),
+        side: border,
+      ),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: scheme.surface.withValues(alpha: dark ? 0.55 : 0.50),
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      indicatorColor: scheme.primary.withValues(alpha: dark ? 0.28 : 0.16),
+    ),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
   );
 }

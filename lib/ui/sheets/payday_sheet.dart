@@ -9,6 +9,7 @@ import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/form_fields.dart';
+import '../widgets/glass.dart';
 
 typedef _Registered = ({Period opened, Period? closed});
 
@@ -25,11 +26,8 @@ Future<void> showPaydaySheet(BuildContext context) async {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text)));
 
-  final result = await showModalBottomSheet<_Registered>(
+  final result = await showGlassSheet<_Registered>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
     builder: (_) => const PaydaySheet(),
   );
   if (result == null) return;

@@ -7,6 +7,7 @@ import '../../state/stats.dart';
 import '../sheets/txn_editor.dart';
 import '../theme.dart';
 import '../widgets/category_avatar.dart';
+import '../widgets/glass.dart';
 import '../widgets/txn_tile.dart';
 
 /// Más > Ahorros (CLAUDE.md §5f): saldo apartado total y por categoría de
@@ -40,7 +41,7 @@ class SavingsScreen extends StatelessWidget {
       ),
     );
 
-    return Scaffold(
+    return GlassScaffold(
       appBar: AppBar(title: const Text('Ahorros')),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
