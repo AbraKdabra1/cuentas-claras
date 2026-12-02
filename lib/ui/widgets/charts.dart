@@ -486,7 +486,10 @@ class StackedBar extends StatelessWidget {
     final total = parts.fold(0, (sum, p) => sum + (p.value > 0 ? p.value : 0));
     return ClipRRect(
       borderRadius: BorderRadius.circular(height / 2),
+      // Ancho completo siempre: si no, mientras crece la barra mediría lo
+      // que su relleno.
       child: SizedBox(
+        width: double.infinity,
         height: height,
         child: total == 0
             ? ColoredBox(

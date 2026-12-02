@@ -1,3 +1,4 @@
+import 'package:cuentas_claras/core/app_info.dart';
 import 'package:cuentas_claras/ui/screens/settings_screen.dart';
 import 'package:cuentas_claras/ui/screens/summary_screen.dart';
 import 'package:cuentas_claras/ui/sheets/txn_editor.dart';
@@ -95,7 +96,7 @@ void main() {
       await pumpApp(tester);
       await scrollSettingsTo(tester, 'Borrar todos los datos');
       expect(inSettings('Buscar actualización'), findsNothing);
-      expect(inSettings('Cuentas Claras 1.4.0'), findsOneWidget);
+      expect(inSettings('$kAppName $kAppVersion'), findsOneWidget);
     });
   });
 
