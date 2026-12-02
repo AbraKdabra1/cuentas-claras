@@ -94,7 +94,6 @@ class SummaryScreen extends StatelessWidget {
               CollapsibleSection(
                 id: Sections.upcoming,
                 title: 'Próximos pagos',
-                glass: true,
                 child: _UpcomingList(state: state, today: today),
               ),
             ],
@@ -338,30 +337,36 @@ class _RemainingCard extends StatelessWidget {
     final ratio = s.freeRatio;
     final until = formatDayMonthShort(s.nextPayday, today);
 
-    final String headline;
     final Color color;
     if (ratio == null) {
-      headline = 'Aún no entra nada en este periodo';
       color = theme.colorScheme.onSurfaceVariant;
     } else if (ratio < 0) {
-      headline = 'Te pasaste por ${formatMoneyShort(-s.free)}';
       color = colors.expense;
     } else {
-      headline = 'Te queda el ${formatPercent(ratio)} de tus ingresos';
       color = _remainingColor(colors, ratio);
     }
+    final style = theme.textTheme.titleLarge?.copyWith(
+      fontWeight: FontWeight.w600,
+      color: ratio != null && ratio < 0 ? color : null,
+    );
 
     return GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            headline,
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w600,
-              color: ratio != null && ratio < 0 ? color : null,
+          if (ratio == null)
+            Text('Aún no entra nada en este periodo', style: style)
+          else if (ratio < 0)
+            Text('Te pasaste por ${formatMoneyShort(-s.free)}', style: style)
+          else
+            // El porcentaje sube al mismo ritmo que se llena la barra (§5l).
+            CountUp(
+              value: ratio,
+              builder: (_, v) => Text(
+                'Te queda el ${formatPercent(v)} de tus ingresos',
+                style: style,
+              ),
             ),
-          ),
           const SizedBox(height: 12),
           RoundedProgress(
             value: ratio == null ? 0 : ratio.clamp(0, 1).toDouble(),
@@ -417,16 +422,18 @@ class _SavingsCard extends StatelessWidget {
               Icon(Icons.savings_rounded, color: colors.saving),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  ratio == null
-                      ? 'Ahorro'
-                      : ratio >= 1
-                      ? 'Ahorro: ¡llegaste a tu meta!'
-                      : 'Ahorro: llevas el '
-                            '${formatPercent(ratio.clamp(0, 1).toDouble())} '
-                            'de tu meta',
-                  style: theme.textTheme.titleMedium,
-                ),
+                child: ratio == null || ratio >= 1
+                    ? Text(
+                        ratio == null ? 'Ahorro' : 'Ahorro: ¡llegaste a tu meta!',
+                        style: theme.textTheme.titleMedium,
+                      )
+                    : CountUp(
+                        value: ratio.clamp(0, 1).toDouble(),
+                        builder: (_, v) => Text(
+                          'Ahorro: llevas el ${formatPercent(v)} de tu meta',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ),
               ),
               Icon(
                 Icons.chevron_right_rounded,

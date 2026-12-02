@@ -41,30 +41,35 @@ class GlassBackground extends StatelessWidget {
           ),
         );
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          // En claro, un fondo apenas más oscuro que el blanco de los paneles
-          // para que se distingan.
-          colors: dark
-              ? [scheme.surface, scheme.surfaceContainerLow]
-              : [scheme.surfaceContainerLow, scheme.surfaceContainer],
+    // El fondo va en su propia capa (RepaintBoundary): se dibuja una vez y
+    // no se vuelve a pintar al desplazar listas o deslizar pestañas (§5l).
+    final background = RepaintBoundary(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            // En claro, un fondo apenas más oscuro que el blanco de los
+            // paneles para que se distingan.
+            colors: dark
+                ? [scheme.surface, scheme.surfaceContainerLow]
+                : [scheme.surfaceContainerLow, scheme.surfaceContainer],
+          ),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Los colores de la app: verde azulado, azul y morado.
+            blob(const Alignment(-1.3, -0.95), 380, colors.saving),
+            blob(const Alignment(1.5, -0.3), 340, colors.fixed),
+            blob(const Alignment(-1.1, 0.8), 360, colors.oneTime),
+            blob(const Alignment(1.4, 1.15), 320, colors.saving, 0.8),
+          ],
         ),
       ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Los colores de la app: verde azulado, azul y morado.
-          blob(const Alignment(-1.3, -0.95), 380, colors.saving),
-          blob(const Alignment(1.5, -0.3), 340, colors.fixed),
-          blob(const Alignment(-1.1, 0.8), 360, colors.oneTime),
-          blob(const Alignment(1.4, 1.15), 320, colors.saving, 0.8),
-          ?child,
-        ],
-      ),
     );
+    if (child == null) return background;
+    return Stack(fit: StackFit.expand, children: [background, ?child]);
   }
 }
 
@@ -96,9 +101,11 @@ class GlassScaffold extends StatelessWidget {
   );
 }
 
-/// Tarjeta de cristal. `tint` le da un toque de color (p. ej. un aviso).
-/// `blur` difumina lo que hay detrás (cuesta más: solo en las tarjetas
-/// principales de Inicio y en las bandas que se piden así).
+/// Tarjeta de cristal: relleno translúcido con degradado y borde claro.
+/// `tint` le da un toque de color (p. ej. un aviso). `blur` difumina de verdad
+/// lo que hay detrás con un `BackdropFilter`; está apagado porque se recalcula
+/// en cada cuadro al desplazar y trababa Inicio, y sobre el fondo de manchas
+/// casi no se nota (§5l). Úsalo solo en algo fijo que no se desplace.
 class GlassCard extends StatelessWidget {
   const GlassCard({
     super.key,
@@ -107,7 +114,7 @@ class GlassCard extends StatelessWidget {
     this.padding = const EdgeInsets.all(16),
     this.tint,
     this.onTap,
-    this.blur = true,
+    this.blur = false,
   });
 
   final Widget child;

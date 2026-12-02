@@ -122,6 +122,28 @@ class AppState extends ChangeNotifier {
   /// Carga todo de la BD. Antes recalcula los periodos (cualquier cambio en
   /// un cobro o en un movimiento de un periodo cerrado los mueve, §5f) y
   /// agrega los ciclos de tarjeta que falten (§5h).
+  // ------------------------------------------------- cálculos guardados (§5l)
+
+  /// Cálculos que Inicio pide varias veces por cuadro (el periodo, el aviso
+  /// de la tarjeta). Se guardan hasta el siguiente cambio de datos (cada
+  /// cambio avisa con [notifyListeners], que los borra) o de día.
+  final Map<String, (DateTime, Object?)> _memo = {};
+
+  T _cached<T>(String key, T Function() compute) {
+    final day = today;
+    final hit = _memo[key];
+    if (hit != null && hit.$1 == day) return hit.$2 as T;
+    final value = compute();
+    _memo[key] = (day, value);
+    return value;
+  }
+
+  @override
+  void notifyListeners() {
+    _memo.clear();
+    super.notifyListeners();
+  }
+
   Future<void> reload() async {
     await repo.recalcPeriods();
     await repo.ensureCardCycles(today);
@@ -452,7 +474,7 @@ class AppState extends ChangeNotifier {
   }
 
   /// "Libre para gastar" del periodo abierto; `null` sin periodos.
-  PeriodSummary? get periodNow {
+  PeriodSummary? get periodNow => _cached('periodNow', () {
     final open = openPeriod;
     if (open == null) return null;
     return periodSummary(
@@ -462,7 +484,7 @@ class AppState extends ChangeNotifier {
       recurring: _recurring,
       today: today,
     );
-  }
+  });
 
   /// El fijo de cobro manual que marca la fecha habitual (si hay).
   Recurring? get paydaySource => paydaySourceOf(_recurring);
@@ -710,8 +732,9 @@ class AppState extends ChangeNotifier {
         bytes,
       );
       _autoBackupError = null;
-      await repo.setSetting(SettingKeys.lastAutoBackup, toYmd(today));
-      await reload();
+      // Solo cambia ese ajuste: sin recargar toda la BD (§5l).
+      await _putSetting(SettingKeys.lastAutoBackup, toYmd(today));
+      notifyListeners();
       return where;
     } catch (e) {
       _autoBackupError = '$e';
@@ -761,22 +784,31 @@ class AppState extends ChangeNotifier {
     return u;
   }
 
+  /// Guarda un ajuste sin recargar todo de la BD (solo cambia ese valor).
+  Future<void> _putSetting(String key, String value) async {
+    await repo.setSetting(key, value);
+    _settings = {..._settings, key: value};
+  }
+
   /// Revisa GitHub. Devuelve la versión nueva, o `null` si ya está al día.
-  /// Lanza [UpdateException] (u otro error) si no pudo revisar.
-  Future<ReleaseInfo?> checkForUpdate() async {
+  /// Lanza [UpdateException] (u otro error) si no pudo revisar. `silent`
+  /// (revisión automática): no reconstruye la app al empezar y, al terminar,
+  /// solo si encontró algo distinto; nunca recarga la BD (§5l).
+  Future<ReleaseInfo?> checkForUpdate({bool silent = false}) async {
     final gateway = updates;
     if (gateway == null || _checkingUpdate) return _update;
+    final before = _update;
     _checkingUpdate = true;
-    notifyListeners();
+    if (!silent) notifyListeners();
     try {
       final latest = await gateway.latest();
       _update = latest != null && isNewerVersion(latest.version, currentVersion)
           ? latest
           : null;
-      await repo.setSetting(SettingKeys.lastUpdateCheck, toYmd(today));
+      await _putSetting(SettingKeys.lastUpdateCheck, toYmd(today));
     } finally {
       _checkingUpdate = false;
-      await reload();
+      if (!silent || _update != before) notifyListeners();
     }
     return _update;
   }
@@ -788,7 +820,7 @@ class AppState extends ChangeNotifier {
     final last = lastUpdateCheck;
     if (!onStart && last != null && !last.isBefore(today)) return;
     try {
-      await checkForUpdate();
+      await checkForUpdate(silent: true);
     } catch (_) {}
   }
 
@@ -796,8 +828,8 @@ class AppState extends ChangeNotifier {
   Future<void> dismissUpdateNotice() async {
     final u = _update;
     if (u == null) return;
-    await repo.setSetting(SettingKeys.updateDismissed, u.version);
-    await reload();
+    await _putSetting(SettingKeys.updateDismissed, u.version);
+    notifyListeners();
   }
 
   /// ¿Android ya deja que la app instale actualizaciones?
@@ -951,7 +983,7 @@ class AppState extends ChangeNotifier {
   /// La tarjeta del aviso de Inicio: su estado de cuenta está pendiente y
   /// la fecha límite cae a más tardar 16 días después del inicio del periodo
   /// abierto (o ya pasó). `null` si no toca.
-  CardStatus? get cardNotice {
+  CardStatus? get cardNotice => _cached('cardNotice', () {
     final open = openPeriod;
     if (open == null) return null;
     final limit = addDays(open.startDate, kCardNoticeDays);
@@ -961,7 +993,7 @@ class AppState extends ChangeNotifier {
       if (s.paymentDue && st != null && !st.dueDate.isAfter(limit)) return s;
     }
     return null;
-  }
+  });
 
   /// Guarda la fecha límite y el monto real de un ciclo.
   Future<void> saveCardCycle(CardCycle c) async {

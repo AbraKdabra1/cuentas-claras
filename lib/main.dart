@@ -28,8 +28,17 @@ Future<void> main() async {
   } catch (_) {}
   await state.init();
   runApp(CuentasClarasApp(state: state));
-  unawaited(state.runAutoBackupIfDue());
-  // Si la app viene de actualizarse, el APK descargado ya no sirve.
-  unawaited(updates.cleanUp());
-  unawaited(state.checkForUpdateIfDue(onStart: true));
+  // Lo que no urge espera a que Inicio ya se dibujó y se asentó, para no
+  // competir con los primeros cuadros (§5l): respaldo automático, limpiar el
+  // APK de una actualización ya instalada y buscar versión nueva.
+  unawaited(
+    Future<void>.delayed(kStartupWorkDelay, () async {
+      await state.runAutoBackupIfDue();
+      await updates.cleanUp();
+      await state.checkForUpdateIfDue(onStart: true);
+    }),
+  );
 }
+
+/// Espera antes de las tareas de fondo al abrir la app.
+const Duration kStartupWorkDelay = Duration(seconds: 3);

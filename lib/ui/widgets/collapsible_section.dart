@@ -15,7 +15,6 @@ class CollapsibleSection extends StatelessWidget {
     required this.title,
     required this.child,
     this.trailing,
-    this.glass = false,
     this.padChild = true,
   });
 
@@ -25,10 +24,6 @@ class CollapsibleSection extends StatelessWidget {
 
   /// Botones junto al título (p. ej. ‹ › o +).
   final Widget? trailing;
-
-  /// Con desenfoque de fondo (en Inicio). Sin él también es de cristal:
-  /// translúcida y con borde claro.
-  final bool glass;
 
   /// Los ListTile ya traen su margen; el resto se alinea a 16.
   final bool padChild;
@@ -89,8 +84,7 @@ class CollapsibleSection extends StatelessWidget {
       children: [header, body],
     );
 
-    // Siempre de cristal (§5k); el desenfoque solo donde se pide, porque
-    // cuesta más y sobre el fondo de manchas casi no se nota.
-    return GlassCard(padding: EdgeInsets.zero, blur: glass, child: content);
+    // Siempre de cristal (§5k), sin desenfoque real (§5l).
+    return GlassCard(padding: EdgeInsets.zero, child: content);
   }
 }

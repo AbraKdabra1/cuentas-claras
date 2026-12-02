@@ -492,25 +492,87 @@ class StackedBar extends StatelessWidget {
             ? ColoredBox(
                 color: Theme.of(context).colorScheme.surfaceContainerHighest,
               )
-            : Row(
-                // Sin stretch, cada ColoredBox (sin hijo) mediría 0 de alto.
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final p in parts)
-                    if (p.value > 0)
-                      Expanded(
-                        // Escala a 1000 para que partes chicas no desaparezcan.
-                        flex: (p.value * 1000 / total).round().clamp(1, 1000),
-                        child: ColoredBox(color: p.color),
-                      ),
-                ],
+            // Al aparecer, la barra crece de izquierda a derecha con sus
+            // partes en proporción (§5l). El fondo es un DecoratedBox para no
+            // sumar un ColoredBox más a las partes.
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                ),
+                child: _Fill(
+                  target: 1,
+                  builder: (t) => FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: t,
+                    child: Row(
+                      // Sin stretch, cada ColoredBox (sin hijo) mediría 0 de
+                      // alto.
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final p in parts)
+                          if (p.value > 0)
+                            Expanded(
+                              // Escala a 1000 para que partes chicas no
+                              // desaparezcan.
+                              flex: (p.value * 1000 / total).round().clamp(
+                                1,
+                                1000,
+                              ),
+                              child: ColoredBox(color: p.color),
+                            ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
       ),
     );
   }
 }
 
-/// Barra de avance redondeada con fondo del mismo color, más tenue.
+/// Duración y curva de los llenados animados de barras y porcentajes (§5l).
+const Duration kFillDuration = Duration(milliseconds: 900);
+const Curve kFillCurve = Curves.easeOutCubic;
+
+/// Sin animación si el teléfono pide reducir animaciones.
+Duration fillDurationOf(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context) ? Duration.zero : kFillDuration;
+
+/// Anima un valor desde 0 hasta `target` al aparecer y de un valor a otro
+/// cuando cambia (los llenados de §5l).
+class _Fill extends StatelessWidget {
+  const _Fill({required this.target, required this.builder});
+
+  final double target;
+  final Widget Function(double value) builder;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: target),
+    duration: fillDurationOf(context),
+    curve: kFillCurve,
+    builder: (context, value, _) => builder(value),
+  );
+}
+
+/// Número que sube desde 0 al aparecer, al mismo ritmo que las barras (p. ej.
+/// "Te queda el 62 %"). `builder` recibe el valor de ese momento.
+class CountUp extends StatelessWidget {
+  const CountUp({super.key, required this.value, required this.builder});
+
+  final double value;
+  final Widget Function(BuildContext context, double value) builder;
+
+  @override
+  Widget build(BuildContext context) =>
+      _Fill(target: value, builder: (v) => builder(context, v));
+}
+
+/// Barra de avance redondeada con fondo del mismo color, más tenue. Se llena
+/// con una animación al aparecer y se desliza al cambiar (§5l); el relleno
+/// lleva un degradado y un brillo arriba, como de vidrio.
 class RoundedProgress extends StatelessWidget {
   const RoundedProgress({
     super.key,
@@ -526,13 +588,51 @@ class RoundedProgress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(height / 2),
-      child: LinearProgressIndicator(
-        value: value.clamp(0.0, 1.0),
-        minHeight: height,
-        color: color,
-        backgroundColor: color.withValues(alpha: 0.15),
+    final radius = BorderRadius.circular(height / 2);
+    final target = value.isNaN ? 0.0 : value.clamp(0.0, 1.0);
+    return Semantics(
+      value: '${(target * 100).round()} %',
+      child: ClipRRect(
+        borderRadius: radius,
+        child: SizedBox(
+          width: double.infinity,
+          height: height,
+          child: ColoredBox(
+            color: color.withValues(alpha: 0.15),
+            child: _Fill(
+              target: target,
+              builder: (v) => FractionallySizedBox(
+                key: const ValueKey('progress-fill'),
+                alignment: Alignment.centerLeft,
+                widthFactor: v.clamp(0.0, 1.0),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    gradient: LinearGradient(
+                      colors: [
+                        Color.lerp(color, Colors.white, 0.25)!,
+                        color,
+                      ],
+                    ),
+                  ),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: radius,
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.white.withValues(alpha: 0.30),
+                          Colors.white.withValues(alpha: 0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

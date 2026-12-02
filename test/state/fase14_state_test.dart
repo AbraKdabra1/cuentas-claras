@@ -201,6 +201,50 @@ void main() {
     });
   });
 
+  group('rendimiento (§5l)', () {
+    test('la revisión automática no reconstruye si no hay nada nuevo', () async {
+      final updates = FakeUpdates()..release = fakeRelease('1.4.0');
+      final state = await openTestState(updates: updates);
+      addTearDown(state.repo.close);
+      var notified = 0;
+      state.addListener(() => notified++);
+
+      await state.checkForUpdateIfDue(onStart: true);
+      expect(notified, 0);
+      expect(state.lastUpdateCheck, d(2026, 10, 19));
+
+      updates.release = fakeRelease('1.5.0');
+      await state.checkForUpdateIfDue(onStart: true);
+      expect(notified, 1);
+      expect(state.updateNotice?.version, '1.5.0');
+
+      // Si falla, tampoco.
+      updates.error = UpdateException('Sin conexión a internet.');
+      await state.checkForUpdateIfDue(onStart: true);
+      expect(notified, 1);
+    });
+
+    test('el periodo de Inicio se calcula una vez hasta que algo cambia', () async {
+      var now = testNow();
+      final state = await openTestState(clock: () => now);
+      addTearDown(state.repo.close);
+      await state.registerPayday(cents: 1000000, date: d(2026, 10, 15));
+      final a = state.periodNow!;
+      expect(identical(a, state.periodNow), isTrue);
+
+      await state.saveTxn(
+        txn(state, date: d(2026, 10, 18), cents: 5000, category: 'Comida fuera'),
+      );
+      final b = state.periodNow!;
+      expect(identical(a, b), isFalse);
+      expect(b.expense, a.expense + 5000);
+
+      // Otro día: se vuelve a calcular.
+      now = now.add(const Duration(days: 1));
+      expect(identical(b, state.periodNow), isFalse);
+    });
+  });
+
   group('borrar datos (§5j)', () {
     test('borrar un mes: solo sus movimientos y pagos de deudas', () async {
       final state = await seedTwoMonths(await openTestState());

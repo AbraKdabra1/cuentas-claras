@@ -94,6 +94,9 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
 16. **Cristal tipo iOS en toda la app** (pedido en noviembre y confirmado el 1-dic-2026, fase 14):
     lo que en la fase 12 era solo de Inicio pasa a todas las pantallas, hojas y diálogos. Reglas
     en §5k.
+17. **Fluidez y barras animadas** (pedido el 1-dic-2026 al probar la 1.4.0, fase 15): Inicio se
+    sentía lento y trabado; quitarlo. Todas las barras de porcentaje se llenan con una animación.
+    Reglas en §5l.
 
 Fuera de v1 (ideas para después, no las hagas sin que las pida): bloqueo con PIN/huella,
 recordatorio diario para registrar gastos, widget de pantalla de inicio, exportar .xlsx real,
@@ -677,12 +680,38 @@ Centralizado en `lib/ui/theme.dart` (`glassFill`, `glassBorder`, `kGlassRadius`)
 - **Barras:** `AppBar` transparentes (íconos de la barra de estado según el tema); barra inferior
   translúcida con una línea clara arriba.
 - **Tarjetas:** todas las `Card` salen translúcidas con borde claro y esquinas de 24 (por el tema);
-  las bandas plegables son `GlassCard`. El desenfoque real (`BackdropFilter`) solo en las tarjetas
-  de Inicio, las hojas y donde se pida, porque cuesta y sobre el fondo de manchas casi no se nota.
+  las bandas plegables son `GlassCard`. El desenfoque real (`BackdropFilter`) **solo en las hojas**
+  (desde la fase 15, §5l: en las tarjetas de Inicio trababa al desplazar).
 - **Hojas inferiores:** todas se abren con `showGlassSheet` (desenfoque 30, relleno translúcido,
   asa propia). No uses `showModalBottomSheet` directo.
 - **Diálogos:** casi opacos (94 %) con borde claro, para que se lean bien.
 - Contraste: el texto usa los colores del esquema; revisar claro y oscuro.
+
+## 5l. Fluidez y barras animadas (fase 15; pedido el 1-dic-2026)
+
+Con la 1.4.0 Abraham notó Inicio lento y trabado. Causas y reglas:
+
+- **Sin `BackdropFilter` en tarjetas** ni en nada que se desplace o esté en las pestañas: se
+  recalcula en cada cuadro al desplazar o deslizar y sobre el fondo de manchas no se nota.
+  `GlassCard` viene sin desenfoque (`blur: false`); el cristal sale del relleno translúcido con
+  degradado y el borde claro. El desenfoque real solo en las hojas (`showGlassSheet`), que no se
+  desplazan con el fondo. Prueba: Inicio sin `BackdropFilter`.
+- **Fondo en su propia capa:** `GlassBackground` pinta degradado y manchas dentro de un
+  `RepaintBoundary`, para no repintarlos al desplazar.
+- **Cálculos guardados:** `periodNow` y `cardNotice` se calculan una vez por cambio de datos o de
+  día (`_cached` en `AppState`; `notifyListeners` los borra). Antes Inicio calculaba el periodo
+  tres veces por cuadro.
+- **Arranque ligero:** el respaldo automático, la limpieza de APK y la revisión de actualización
+  esperan 3 s después de abrir (`kStartupWorkDelay` en `main.dart`). La revisión automática no
+  reconstruye la app al empezar, al terminar solo si encontró algo distinto, y nunca recarga la BD
+  (guarda el ajuste con `_putSetting`); igual el respaldo automático y "Ahora no".
+- **Barras animadas** (`lib/ui/widgets/charts.dart`): `RoundedProgress` (todas las barras de
+  avance: Inicio, presupuestos, deudas, tarjeta, quincena…) se llena desde 0 al aparecer y se
+  desliza al cambiar (900 ms, `easeOutCubic`), con relleno en degradado y un brillo arriba. La
+  barra apilada (`StackedBar`) crece de izquierda a derecha con sus partes en proporción. En
+  Inicio, "Te queda el X %" y "Ahorro: llevas el X %" suben al mismo ritmo (`CountUp`). Con
+  "reducir animaciones" del teléfono todo aparece de golpe. La barra de descarga de una
+  actualización no se anima (es avance real).
 
 ## 6. Pantallas
 
@@ -835,6 +864,10 @@ varios años son pocos miles) y recarga después de cada cambio.
   si falla no se borra); widgets de Ajustes (buscar, instalar, al día, sin internet, sin permiso),
   aviso de Inicio y "Ahora no", borrar un mes y borrar todo (BORRAR), y el cristal (un fondo para
   las pestañas, hojas con desenfoque).
+- Fase 15: barras que se llenan desde 0, se deslizan al cambiar, se recortan fuera de rango y
+  aparecen de golpe con "reducir animaciones"; el porcentaje que sube; la barra apilada que crece
+  en proporción; Inicio sin `BackdropFilter` y con el fondo en su capa; la revisión automática sin
+  reconstrucciones de más; el periodo calculado una vez por cambio o por día.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las 5
   pestañas y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -906,6 +939,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 12 | Rediseño (§5g): 5 pestañas con deslizamiento, Inicio con barras y cristal, bandas plegables, palomitas de quincena en Fijos, Deudas como banda, borrar manteniendo presionado | Pruebas de §8 en verde; APK de prueba compilado; Abraham lo aprueba en el teléfono |
 | 13 | Tarjeta de crédito (§5h): esquema v6, ciclos de corte y fecha límite, monto real, pagos que no son gasto (con adelantos y arrastre), pantalla Tarjeta, interruptor en la captura, aviso en Inicio, recordatorios | Pruebas de §8 en verde; migración v5→v6 sin pérdida; release publicado |
 | 14 | Actualizaciones dentro de la app (§5i), borrar datos (§5j) y cristal en toda la app (§5k); repo público | Pruebas de §8 en verde; release 1.4.0 publicado; desde ella, la app se actualiza sola |
+| 15 | Fluidez de Inicio y barras animadas (§5l) | Pruebas de §8 en verde; release 1.4.1; Abraham lo nota fluido en el teléfono |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.

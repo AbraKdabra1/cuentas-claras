@@ -4,6 +4,7 @@ import 'package:cuentas_claras/ui/screens/movements_screen.dart';
 import 'package:cuentas_claras/ui/screens/summary_screen.dart';
 import 'package:cuentas_claras/ui/sheets/payday_sheet.dart';
 import 'package:cuentas_claras/ui/sheets/txn_editor.dart';
+import 'package:cuentas_claras/ui/widgets/glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -81,12 +82,20 @@ void main() {
     for (final gone in ['Entró', 'Gastado', 'Últimos movimientos', 'Tacos']) {
       expect(inSummary(gone), findsNothing);
     }
+    // De cristal, pero sin desenfoque real: trababa al desplazar (§5l).
+    expect(
+      find.descendant(
+        of: find.byType(SummaryScreen),
+        matching: find.byType(GlassCard),
+      ),
+      findsWidgets,
+    );
     expect(
       find.descendant(
         of: find.byType(SummaryScreen),
         matching: find.byType(BackdropFilter),
       ),
-      findsWidgets,
+      findsNothing,
     );
 
     // Próximos pagos, en pequeño; tocar uno pregunta si ya se pagó.
