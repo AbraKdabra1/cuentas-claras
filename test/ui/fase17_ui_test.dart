@@ -2,6 +2,7 @@ import 'package:cuentas_claras/ui/screens/categories_screen.dart';
 import 'package:cuentas_claras/ui/screens/movements_screen.dart';
 import 'package:cuentas_claras/ui/sheets/category_editor.dart';
 import 'package:cuentas_claras/ui/sheets/txn_editor.dart';
+import 'package:cuentas_claras/ui/widgets/form_fields.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -23,8 +24,8 @@ void main() {
 
     // Primer toque: la principal abre sus subcategorías.
     await tapAndSettle(tester, inSheet('Hogar'));
-    expect(inSheet('Hogar: elige una'), findsOneWidget);
     expect(inSheet('Despensa'), findsOneWidget);
+    expect(inSheet('Restaurantes'), findsNothing);
     // Una principal no se puede guardar: pide la subcategoría.
     await tapAndSettle(tester, inSheet('Guardar'));
     expect(inSheet('Elige una subcategoría'), findsOneWidget);
@@ -33,7 +34,7 @@ void main() {
     // Abrir otra principal cambia las subcategorías a la vista.
     await tapAndSettle(tester, inSheet('Comida'));
     expect(inSheet('Despensa'), findsNothing);
-    expect(inSheet('Comida: elige una'), findsOneWidget);
+    expect(inSheet('Restaurantes'), findsOneWidget);
     await tapAndSettle(tester, inSheet('Hogar'));
 
     // Segundo toque: la subcategoría.
@@ -54,7 +55,7 @@ void main() {
     await tester.enterText(find.byKey(amountField), '80');
     await tapAndSettle(tester, inSheet('Despensa'));
     // Elegir una reciente muestra su grupo abierto.
-    expect(inSheet('Hogar: elige una'), findsOneWidget);
+    expect(inSheet('Renta'), findsOneWidget);
     expect(inSheet('Recientes'), findsNothing);
     await tapAndSettle(tester, inSheet('Guardar'));
     expect(
@@ -65,7 +66,11 @@ void main() {
     // Al editar, su grupo sale abierto con la subcategoría elegida.
     await openTab(tester, 'Movimientos');
     await tapAndSettle(tester, textIn(MovementsScreen, r'-$80.00'));
-    expect(inSheet('Hogar: elige una'), findsOneWidget);
+    expect(inSheet('Renta'), findsOneWidget);
+    final despensa = tester.widget<CategoryTile>(
+      find.widgetWithText(CategoryTile, 'Despensa'),
+    );
+    expect(despensa.selected, isTrue);
   });
 
   testWidgets('Movimientos filtra por principal con sus subcategorías y busca '

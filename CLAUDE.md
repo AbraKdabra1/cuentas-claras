@@ -792,13 +792,18 @@ v7 y "Borrar todo"; no hace nada si ya hay subcategorías):
   Movimientos, búsqueda (buscar "hogar" encuentra sus subcategorías), archivadas y el diálogo de
   pasar movimientos. En la lista de movimientos basta el nombre de la subcategoría.
 
-**Captura** (`CategoryChips`, también en el editor de fijos): las principales como chips; las que
-tienen subcategorías llevan una flecha y al tocarlas se abre debajo un panel con sus subcategorías
-("Hogar: elige una"); abrir otra principal deja la elección pendiente. Las principales sin
-subcategorías se eligen en un toque. Arriba, **Recientes**: hasta 6 subcategorías usadas hace poco
-(`recentSubcategoryIds`), a un toque; se ocultan al abrir un grupo. Guardar con un grupo abierto y
-sin subcategoría muestra "Elige una subcategoría". Al editar, el grupo de la subcategoría sale
-abierto.
+**Captura** (`CategoryChips`, también en el editor de fijos; rediseñada el 7-dic-2026 con un dibujo
+de Abraham): a la izquierda la **lista de categorías** y, al tocar una con subcategorías, **a un
+lado la lista de sus subcategorías**. Todas son rectángulos iguales (`CategoryTile`: mismo ancho
+y alto de 52, bordes redondeados de 14, ícono y nombre de hasta dos renglones; la elegida se tiñe
+con su color). Cada lista muestra 5½ y se desplaza si hay más. Las que tienen subcategorías llevan
+una flecha a la derecha; abrir otra deja la elección pendiente. Las principales sin subcategorías
+se eligen en un toque (el lado derecho dice "Sin subcategorías"; sin nada abierto, "Toca una
+categoría"). Si ninguna tiene subcategorías (ingresos, ahorro) van en dos columnas iguales.
+Arriba, **Recientes**: hasta 6 subcategorías usadas hace poco (`recentSubcategoryIds`), en una
+fila de los mismos rectángulos, a un toque; se ocultan al abrir un grupo. Guardar con un grupo
+abierto y sin subcategoría muestra "Elige una subcategoría". Al editar, el grupo de la
+subcategoría sale abierto.
 
 **Pantallas:**
 - **Categorías** (Ajustes): árbol, cada principal con sus subcategorías sangradas debajo ("7
@@ -1155,6 +1160,10 @@ Puerta de cada fase: `flutter analyze` sin errores ni warnings y `flutter test` 
 
 Antes de entregar un APK, prueba en el teléfono que actualizar sobre la versión anterior conserva
 los datos.
+
+**Cada cuándo se publica (decidido el 7-dic-2026):** Abraham prefiere **actualizaciones grandes**:
+las mejoras se juntan en `main` y se publica una versión solo cuando él lo pide, no después de
+cada fase o arreglo. La 1.7.0 junta la fase 18 y el rediseño del selector de categorías.
 
 ## 10. Plan por fases
 

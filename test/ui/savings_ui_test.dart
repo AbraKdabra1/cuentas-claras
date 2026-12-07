@@ -5,6 +5,7 @@ import 'package:cuentas_claras/ui/screens/recurring_screen.dart';
 import 'package:cuentas_claras/ui/screens/savings_screen.dart';
 import 'package:cuentas_claras/ui/screens/summary_screen.dart';
 import 'package:cuentas_claras/ui/sheets/txn_editor.dart';
+import 'package:cuentas_claras/ui/widgets/form_fields.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -31,7 +32,7 @@ void main() {
     expect(inSheet('Apartar'), findsOneWidget);
     expect(inSheet('Apartar para tu ahorro'), findsOneWidget);
     await tester.enterText(find.byKey(amountField), '2,000');
-    await tapAndSettle(tester, find.widgetWithText(ChoiceChip, 'Ahorro'));
+    await tapAndSettle(tester, find.widgetWithText(CategoryTile, 'Ahorro'));
     await tapAndSettle(tester, inSheet('Fijo'));
     expect(inSheet('Apartas lo mismo cada quincena o cada mes.'), findsOne);
     await tapAndSettle(tester, inSheet('Mensual'));
@@ -72,7 +73,7 @@ void main() {
     expect(inSheet('Tipo'), findsNothing);
     expect(inSheet('Repetir automáticamente'), findsNothing);
     await tester.enterText(find.byKey(amountField), '500');
-    await tapAndSettle(tester, find.widgetWithText(ChoiceChip, 'Ahorro'));
+    await tapAndSettle(tester, find.widgetWithText(CategoryTile, 'Ahorro'));
     await tapAndSettle(tester, inSheet('Guardar'));
     final retiro = state.txns.firstWhere((t) => t.kind == TxnKind.withdrawal);
     expect((retiro.amountCents, retiro.nature), (50000, Nature.oneTime));

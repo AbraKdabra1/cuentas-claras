@@ -2,6 +2,7 @@ import 'package:cuentas_claras/core/recurrence.dart';
 import 'package:cuentas_claras/data/models.dart';
 import 'package:cuentas_claras/state/app_state.dart';
 import 'package:cuentas_claras/ui/screens/recurring_screen.dart';
+import 'package:cuentas_claras/ui/widgets/form_fields.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -48,7 +49,7 @@ void main() {
     await tester.enterText(find.byKey(nameField), 'Sueldo');
     await tapAndSettle(tester, find.text('Ingreso'));
     await tester.enterText(find.byKey(recAmountField), '12,500');
-    await tapAndSettle(tester, find.widgetWithText(ChoiceChip, 'Sueldo'));
+    await tapAndSettle(tester, find.widgetWithText(CategoryTile, 'Sueldo'));
     await tapAndSettle(tester, find.text('Mensual'));
     await tapAndSettle(tester, find.text('Quincenal').last);
     expect(
