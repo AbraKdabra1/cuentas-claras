@@ -1302,7 +1302,8 @@ los datos.
 
 **Cada cuándo se publica (decidido el 7-dic-2026):** Abraham prefiere **actualizaciones grandes**:
 las mejoras se juntan en `main` y se publica una versión solo cuando él lo pide, no después de
-cada fase o arreglo. La 1.7.0 junta la fase 18 y el rediseño del selector de categorías.
+cada fase o arreglo. La 1.7.0 (aún sin publicar) junta la fase 18, el rediseño del selector de
+categorías y la fase 19.
 
 ## 10. Plan por fases
 
