@@ -110,6 +110,9 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
     tarjeta ("3 de 12") y compras a abonos en la tienda; compras por ciclo con su estado; pago
     mínimo, intereses y comisiones (gasto) y estimado de intereses con la tasa; "Pagado con" como
     lista desplegable en la captura. Reglas en §5p.
+22. **Calculadora de AFORE** (pedido el 7-dic-2026, fase 20): saldo del estado de cuenta, sueldo,
+    edad y aportaciones del IMSS (con las de la reforma de 2020 hasta 2030), proyección al retiro
+    en pesos de hoy, pensión estimada y "¿y si aporto más?". Reglas en §5q.
 
 Fuera de v1 (ideas para después, no las hagas sin que las pida): bloqueo con PIN/huella,
 recordatorio diario para registrar gastos, widget de pantalla de inicio, exportar .xlsx real,
@@ -1055,6 +1058,77 @@ nota de que Liverpool y Palacio van como tarjeta de crédito.
 desligados); "Borrar todo" las borra; el respaldo JSON incluye `plans` (uno v8 sin ellas se
 restaura igual); el CSV no cambia (las mensualidades y abonos son gastos).
 
+## 5q. Calculadora de AFORE (fase 20; pedido el 7-dic-2026)
+
+Respuestas de Abraham (7-dic-2026): cotiza en el **IMSS** (Ley 97, cuenta individual); el saldo de
+la AFORE va **aparte** (se ve en Dinero, pero no suma a Tienes, Debes, neto ni "Tienes ahorrado":
+no se puede usar hasta el retiro); la proyección usa **4 % real** al año por defecto; el sueldo se
+captura como **sueldo mensual bruto** y la app estima el salario base de cotización. Todo se
+calcula en **pesos de hoy** (rendimiento real; sueldo, UMA y salario mínimo crecen con la
+inflación). Fuera de alcance: ISSSTE, Ley 73, subcuenta de vivienda (Infonavit), pensión
+garantizada y semanas cotizadas (solo una nota).
+
+**Datos vigentes en 2026** (verificados el 7-dic-2026; constantes en `lib/core/afore.dart`, hay que
+actualizarlas cada año):
+- UMA diaria **$117.31** (INEGI, desde el 1-feb-2026); salario mínimo general **$315.04** diarios
+  (CONASAMI); tope del salario base de cotización: 25 UMA = $2,932.75 diarios.
+- **Tú** (cesantía y vejez): **1.125 %** del salario base de cotización. **Tu patrón:** retiro
+  **2 %** más cesantía y vejez según el salario y el año (reforma del 16-dic-2020; desde 2030 se
+  queda en lo de 2030):
+
+| Salario base de cotización | 2023 | 2024 | 2025 | 2026 | 2027 | 2028 | 2029 | 2030 |
+|---|---|---|---|---|---|---|---|---|
+| 1.00 SM | 3.150 | 3.150 | 3.150 | 3.150 | 3.150 | 3.150 | 3.150 | 3.150 |
+| 1.01 SM a 1.50 UMA | 3.281 | 3.413 | 3.544 | 3.676 | 3.807 | 3.939 | 4.070 | 4.202 |
+| 1.51 a 2.00 UMA | 3.575 | 4.000 | 4.426 | 4.851 | 5.276 | 5.701 | 6.126 | 6.552 |
+| 2.01 a 2.50 UMA | 3.751 | 4.353 | 4.954 | 5.556 | 6.157 | 6.759 | 7.360 | 7.962 |
+| 2.51 a 3.00 UMA | 3.869 | 4.588 | 5.307 | 6.026 | 6.745 | 7.464 | 8.183 | 8.902 |
+| 3.01 a 3.50 UMA | 3.953 | 4.756 | 5.559 | 6.361 | 7.164 | 7.967 | 8.770 | 9.573 |
+| 3.51 a 4.00 UMA | 4.016 | 4.882 | 5.747 | 6.613 | 7.479 | 8.345 | 9.211 | 10.077 |
+| 4.01 UMA en adelante | 4.241 | 5.331 | 6.422 | 7.513 | 8.603 | 9.694 | 10.784 | 11.875 |
+
+  El renglón sale del salario base de cotización: hasta 1 SM el primero; si no, según cuántas UMA
+  son (con el salario mínimo de 2026, todo el que gana más del mínimo cae arriba de 2.5 UMA).
+- **Gobierno** (cuota social): solo hasta 4 UMA, por día cotizado: $10.75, $10.00, $9.25,
+  $8.50, $7.75, $7.00 y $6.25 por renglón (montos de la ley; se actualizan con la inflación, así
+  que la estimación queda un poco corta). Arriba de 4 UMA, nada.
+
+**Cálculo** (puro, `lib/core/afore.dart`):
+- Salario base de cotización diario ≈ sueldo mensual bruto × 12 ÷ 365 × 1.0493 (aguinaldo de 15
+  días y prima vacacional del 25 % sobre 12 días de vacaciones, lo mínimo de ley), topado a 25 UMA.
+- Aportación obligatoria de un mes = salario base × 365 ÷ 12 × (2 % + cesantía del patrón de ese
+  año + 1.125 %) + cuota social × 365 ÷ 12. Más la aportación voluntaria mensual que capture.
+- **Proyección** mes a mes desde hoy hasta el mes en que cumple la edad de retiro (65 por defecto;
+  60 también se puede, cesantía): saldo = saldo × (1 + r) + aportaciones del mes, con r = (1 +
+  rendimiento real anual)^(1/12) − 1. Si ya pasó esa edad, el saldo de hoy.
+- **Pensión estimada** = el saldo al retiro repartido en pagos mensuales hasta los 85 años con el
+  mismo rendimiento (fórmula de anualidad: saldo × r ÷ (1 − (1 + r)^−n)). Es aproximada: no es la
+  renta vitalicia ni el retiro programado que calcula la aseguradora o la AFORE.
+- **¿Y si aportas más?:** la misma proyección con $500, $1,000 o $2,000 más al mes (o otro
+  monto): saldo y pensión, y cuánto más.
+
+**Datos guardados** en `settings` (sin cambio de esquema; entran al respaldo como todos los
+ajustes): `afore_balance` (centavos), `afore_balance_date`, `afore_salary` (sueldo mensual bruto
+en centavos), `afore_birth` (fecha de nacimiento), `afore_retire_age` (60 o 65), `afore_return_bp`
+(rendimiento real en centésimas de punto, 400 por defecto) y `afore_voluntary` (aportación
+voluntaria mensual en centavos). Sin sueldo o sin fecha de nacimiento no hay proyección. "Borrar
+todo" los borra (son datos, no ajustes).
+
+**Pantallas:**
+- **Dinero:** banda **AFORE** después de Ahorro e inversión. Sin datos: "Calcula cuánto tendrías
+  para tu retiro" con el botón "Calcular". Con datos: el saldo ("al 30 nov") y "A los 65: ≈ $X al
+  mes". Tocarla abre la pantalla AFORE.
+- **AFORE** (`AforeScreen`): arriba "A los 65 tendrías ≈ $X" y "≈ $Y al mes hasta los 85" (pesos
+  de hoy); banda **Cada mes entra** (tu patrón, tú, el gobierno si aplica y lo voluntario, con
+  "En 2030 tu patrón aportará el 11.875 %" si aún no llega); banda **¿Y si aportas más?** (chips
+  +$500, +$1,000, +$2,000 y "Otro"); banda **Tus datos** (saldo y su fecha, sueldo, edad, edad de
+  retiro, rendimiento, voluntaria) con "Editar"; al pie, la nota de qué no incluye, que se
+  necesitan 60 años y semanas cotizadas (875 en 2026, suben cada año) y que conviene revisar el
+  estado de cuenta.
+- **Editor** (`AforeEditorSheet`): saldo y su fecha (del estado de cuenta), sueldo mensual bruto,
+  fecha de nacimiento, edad de retiro (60 | 65), rendimiento real (%, 4 por defecto) y aportación
+  voluntaria al mes (opcional).
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18
@@ -1096,8 +1170,8 @@ liquidar). En la captura, un gasto se puede ligar a una deuda ("Abono a…" / "C
 **Ahorros (se abre desde la barra de ahorro de Inicio y desde Dinero):** ver §5f; con cuentas,
 "Tienes ahorrado" y sus cuentas de ahorro (§5o).
 
-**Dinero (fase 18, §5o):** neto, Cuentas, Ahorro e inversión, Deudas y tarjetas, archivadas;
-pantalla de cada cuenta con su historial, Transferir y Actualizar saldo.
+**Dinero (fase 18, §5o):** neto, Cuentas, Ahorro e inversión, AFORE (§5q), Deudas y tarjetas,
+archivadas; pantalla de cada cuenta con su historial, Transferir y Actualizar saldo.
 
 **Análisis > Mes (mes seleccionado, ‹ octubre 2026 ›, tocar el mes abre un selector de mes/año;
 lo que antes estaba en Inicio):**
@@ -1132,7 +1206,7 @@ lib/
   main.dart                 abre BD, AppState.init(), runApp
   app.dart                  MaterialApp, tema, localización, AppScope (InheritedNotifier)
   core/      dates.dart  money.dart  recurrence.dart  periods.dart  quincena.dart
-             card_cycles.dart  updates.dart  (puro)
+             card_cycles.dart  updates.dart  afore.dart  (puro)
   data/      models.dart database.dart seed.dart repository.dart backup.dart (CSV)
              reminder_scheduler.dart  auto_backup_gateway.dart  file_gateway.dart
              update_gateway.dart
@@ -1142,9 +1216,10 @@ lib/
              backup_actions.dart  update_actions.dart  reset_actions.dart
              screens/ summary ($), movements_hub (Movimientos | Fijos), movements, recurring,
                       money (Dinero), account, analysis + month_view, settings, debts_view
-                      (banda), savings, categories, debt_detail, card
+                      (banda), savings, categories, debt_detail, card, afore
              sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor,
-                      card_cycle_sheet, account_editor, transfer_sheet, plan_sheet
+                      card_cycle_sheet, account_editor, transfer_sheet, plan_sheet,
+                      afore_editor
              widgets/ glass, collapsible_section, period_switcher, category_avatar, txn_tile,
                       charts, common, payment_source_field
 test/
@@ -1250,6 +1325,12 @@ varios años son pocos miles) y recarga después de cada cambio.
   migración v8→v9. Widgets: "Pagado con" (cuenta, tarjeta, sin cuenta, editar), compra a meses y
   a abonos desde la captura, Entra a y De/A, pantalla Tarjeta con compras y A meses, hoja del
   ciclo con mínimo e intereses, tienda con sus compras, tasa y CAT en el editor.
+- Fase 20: renglón de la tabla (hasta 1 SM, por UMA, arriba de 4 UMA), cesantía del patrón por
+  año (2026, 2029 y después de 2030), salario base estimado y su tope, cuota social solo hasta 4
+  UMA, aportación del mes, proyección (sin rendimiento = suma; con rendimiento; voluntaria; edad
+  ya cumplida), pensión con la fórmula de anualidad, "¿y si aportas más?"; datos en ajustes,
+  "Borrar todo" los borra y no suman a Tienes ni a Ahorro. Widgets: la banda en Dinero sin y con
+  datos, el editor y la pantalla AFORE con sus cifras.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -1303,7 +1384,7 @@ los datos.
 **Cada cuándo se publica (decidido el 7-dic-2026):** Abraham prefiere **actualizaciones grandes**:
 las mejoras se juntan en `main` y se publica una versión solo cuando él lo pide, no después de
 cada fase o arreglo. La 1.7.0 (aún sin publicar) junta la fase 18, el rediseño del selector de
-categorías y la fase 19.
+categorías y las fases 19 y 20.
 
 ## 10. Plan por fases
 
@@ -1332,7 +1413,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 17 | Categorías y subcategorías (§5n): esquema v7, captura en 2 toques con recientes, presupuesto por subcategoría, árbol en Categorías, Movimientos y Análisis, CSV | Pruebas de §8 en verde; migración v6→v7 sin perder movimientos; release 1.6.0 |
 | 18 | Cuentas y Dinero (§5o): esquema v8, cuentas manuales con principal, saldo, transferencias (apartado, retiro o neutra), actualizar saldo y rendimiento, lo apartado sin cuenta, barra $ · Movimientos · Dinero · Análisis, Fijos dentro de Movimientos | Pruebas de §8 en verde; migración v7→v8 sin pérdida; release 1.7.0 |
 | 19 | Tarjetas completas (§5p): esquema v9, varias tarjetas y créditos de tienda, compras a meses (una mensualidad por corte) y a abonos, compras por ciclo, mínimo, intereses como gasto y su estimado, "Pagado con" desplegable, un aviso por tarjeta | Pruebas de §8 en verde; migración v8→v9 sin pérdida; va en la siguiente versión grande |
-| 20 | Ver el plan de §11 | — |
+| 20 | Calculadora de AFORE (§5q): datos del IMSS 2026 y de la reforma hasta 2030, salario base estimado, proyección en pesos de hoy, pensión estimada, "¿y si aportas más?", banda en Dinero y pantalla AFORE | Pruebas de §8 en verde; va en la siguiente versión grande |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.
@@ -1377,4 +1458,5 @@ desde el 1-dic-2026.
 - 19: contestadas (todas las tarjetas, aunque por ahora solo tiene la BBVA Azul; "Pagado con"
   desplegable; mínimo capturado; intereses como gasto). Ver §5p. Sus datos de tasa y CAT los
   captura él en el editor.
+- 20: contestadas (IMSS; saldo aparte; 4 % real; sueldo mensual bruto). Ver §5q.
 

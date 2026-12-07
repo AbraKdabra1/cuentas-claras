@@ -13,6 +13,7 @@ import '../widgets/account_widgets.dart';
 import '../widgets/collapsible_section.dart';
 import '../widgets/glass.dart';
 import 'account_screen.dart';
+import 'afore_screen.dart';
 import 'debts_view.dart';
 import 'savings_screen.dart';
 
@@ -158,6 +159,13 @@ class MoneyScreen extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+              // Aparte: no suma a Tienes ni a Ahorro (§5q).
+              const CollapsibleSection(
+                id: Sections.moneyAfore,
+                title: 'AFORE',
+                padChild: false,
+                child: AforeBand(),
               ),
               const CollapsibleSection(
                 id: Sections.debts,

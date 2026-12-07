@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart'
     show ChangeNotifier, ValueNotifier, listEquals;
 
+import '../core/afore.dart';
 import '../core/app_info.dart';
 import '../core/card_cycles.dart';
 import '../core/dates.dart';
@@ -1533,6 +1534,55 @@ class AppState extends ChangeNotifier {
   /// Ahorro: cuentas de ahorro e inversión más lo apartado sin cuenta.
   int get savingsTotal => _sumBalances(savingAccounts) + unassignedSavedCents;
 
+  // ------------------------------------------------------------ AFORE (§5q)
+
+  /// Datos de la calculadora, o `null` si falta el sueldo o la fecha de
+  /// nacimiento. No suman a Tienes, Debes, neto ni Ahorro.
+  AforeInput? get afore {
+    final salary = int.tryParse(_settings[SettingKeys.aforeSalary] ?? '');
+    final birth = DateTime.tryParse(_settings[SettingKeys.aforeBirth] ?? '');
+    if (salary == null || birth == null) return null;
+    final balanceDate = DateTime.tryParse(
+      _settings[SettingKeys.aforeBalanceDate] ?? '',
+    );
+    return AforeInput(
+      balanceCents: int.tryParse(_settings[SettingKeys.aforeBalance] ?? '') ?? 0,
+      balanceDate: balanceDate == null ? today : dateOnly(balanceDate),
+      monthlySalaryCents: salary,
+      birth: dateOnly(birth),
+      retireAge:
+          int.tryParse(_settings[SettingKeys.aforeRetireAge] ?? '') ??
+          kDefaultRetireAge,
+      returnBp:
+          int.tryParse(_settings[SettingKeys.aforeReturnBp] ?? '') ??
+          kDefaultAforeReturnBp,
+      voluntaryCents:
+          int.tryParse(_settings[SettingKeys.aforeVoluntary] ?? '') ?? 0,
+    );
+  }
+
+  /// Proyección al retiro (una vez por cambio de datos o de día), o `null`.
+  AforeProjection? get aforeProjection => _cached('afore', () {
+    final input = afore;
+    return input == null ? null : projectAfore(input, today);
+  });
+
+  /// Guarda los datos de la calculadora.
+  Future<void> saveAfore(AforeInput a) async {
+    for (final (key, value) in [
+      (SettingKeys.aforeBalance, '${a.balanceCents}'),
+      (SettingKeys.aforeBalanceDate, toYmd(a.balanceDate)),
+      (SettingKeys.aforeSalary, '${a.monthlySalaryCents}'),
+      (SettingKeys.aforeBirth, toYmd(a.birth)),
+      (SettingKeys.aforeRetireAge, '${a.retireAge}'),
+      (SettingKeys.aforeReturnBp, '${a.returnBp}'),
+      (SettingKeys.aforeVoluntary, '${a.voluntaryCents}'),
+    ]) {
+      await repo.setSetting(key, value);
+    }
+    await reload();
+  }
+
   /// Cuentas que usa un movimiento nuevo de ese tipo si no se elige otra
   /// (§5o): la principal y la primera de ahorro. Un gasto con tarjeta no
   /// lleva cuenta.
@@ -1691,6 +1741,10 @@ abstract final class Sections {
   static const moneyAccounts = 'dinero_cuentas';
   static const moneySavings = 'dinero_ahorro';
   static const moneyArchived = 'dinero_archivadas';
+  static const moneyAfore = 'dinero_afore';
+  static const aforeMonthly = 'afore_mes';
+  static const aforeWhatIf = 'afore_mas';
+  static const aforeData = 'afore_datos';
   static const monthByNature = 'mes_tipo';
   static const monthByCategory = 'mes_categorias';
   static const cardPurchases = 'tarjeta_compras';

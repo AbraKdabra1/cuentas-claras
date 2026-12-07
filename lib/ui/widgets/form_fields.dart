@@ -504,11 +504,12 @@ Future<DateTime?> pickDate(
   required DateTime initial,
   required DateTime today,
   String? helpText,
+  DateTime? firstDate,
 }) async {
   final picked = await showDatePicker(
     context: context,
     initialDate: DateTime(initial.year, initial.month, initial.day),
-    firstDate: DateTime(2000),
+    firstDate: firstDate ?? DateTime(2000),
     lastDate: DateTime(today.year + 10, 12, 31),
     helpText: helpText,
   );

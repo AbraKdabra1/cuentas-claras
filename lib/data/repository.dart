@@ -37,6 +37,25 @@ abstract final class SettingKeys {
   /// Fase 18 (§5o): cuánto de lo apartado sin cuenta ya se pasó a una cuenta
   /// de ahorro (centavos).
   static const savingsAbsorbed = 'savings_absorbed';
+
+  /// Fase 20 (§5q): datos de la calculadora de AFORE.
+  static const aforeBalance = 'afore_balance';
+  static const aforeBalanceDate = 'afore_balance_date';
+  static const aforeSalary = 'afore_salary';
+  static const aforeBirth = 'afore_birth';
+  static const aforeRetireAge = 'afore_retire_age';
+  static const aforeReturnBp = 'afore_return_bp';
+  static const aforeVoluntary = 'afore_voluntary';
+
+  static const afore = [
+    aforeBalance,
+    aforeBalanceDate,
+    aforeSalary,
+    aforeBirth,
+    aforeRetireAge,
+    aforeReturnBp,
+    aforeVoluntary,
+  ];
 }
 
 /// Cuentas que se usan cuando un movimiento no dice cuál (§5o): la principal
@@ -1019,12 +1038,11 @@ class Repository {
     await batch.commit(noResult: true);
     await tx.execute(kEnsureSavingCategorySql);
     await applyCategoryGroupsV7(tx);
-    // Sin cuentas, nada de lo apartado está pasado a una (§5o).
-    await tx.delete(
-      'settings',
-      where: 'key = ?',
-      whereArgs: [SettingKeys.savingsAbsorbed],
-    );
+    // Sin cuentas, nada de lo apartado está pasado a una (§5o); los datos
+    // de la AFORE son datos, no ajustes (§5q).
+    for (final key in [SettingKeys.savingsAbsorbed, ...SettingKeys.afore]) {
+      await tx.delete('settings', where: 'key = ?', whereArgs: [key]);
+    }
   });
 
   // ----------------------------------------------------------------- respaldo
