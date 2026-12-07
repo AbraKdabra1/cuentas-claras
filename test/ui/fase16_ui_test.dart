@@ -1,6 +1,7 @@
 import 'package:cuentas_claras/ui/screens/settings_screen.dart';
 import 'package:cuentas_claras/ui/screens/summary_screen.dart';
 import 'package:cuentas_claras/ui/sheets/txn_editor.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
