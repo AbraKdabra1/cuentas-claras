@@ -78,9 +78,11 @@ class Repository {
   Future<void> updateCategory(Category c) =>
       db.update('categories', c.toMap(), where: 'id = ?', whereArgs: [c.id]);
 
-  Future<bool> categoryInUse(int id) async {
+  Future<bool> categoryInUse(int id) => _categoryInUse(db, id);
+
+  static Future<bool> _categoryInUse(DatabaseExecutor ex, int id) async {
     final n = Sqflite.firstIntValue(
-      await db.rawQuery(
+      await ex.rawQuery(
         'SELECT (SELECT COUNT(*) FROM txns WHERE category_id = ?)'
         ' + (SELECT COUNT(*) FROM recurring WHERE category_id = ?)',
         [id, id],
@@ -89,21 +91,89 @@ class Repository {
     return (n ?? 0) > 0;
   }
 
-  /// Borra la categoría, o la archiva si tiene movimientos o fijos.
-  /// Devuelve `true` si se archivó.
-  Future<bool> deleteOrArchiveCategory(int id) async {
-    if (await categoryInUse(id)) {
-      await db.update(
+  /// Borra la categoría, o la archiva si tiene movimientos o fijos. Una
+  /// principal se lleva a sus subcategorías: cada una se borra o se archiva
+  /// igual, y la principal se archiva si alguna se archivó (§5n). Devuelve
+  /// `true` si algo se archivó.
+  Future<bool> deleteOrArchiveCategory(int id) => db.transaction((tx) async {
+    final children = [
+      for (final row in await tx.query(
         'categories',
-        {'archived': 1},
-        where: 'id = ?',
+        columns: ['id'],
+        where: 'parent_id = ?',
         whereArgs: [id],
-      );
-      return true;
+      ))
+        row['id']! as int,
+    ];
+    var archived = false;
+    for (final c in [...children, id]) {
+      if (await _categoryInUse(tx, c) || (c == id && archived)) {
+        await tx.update(
+          'categories',
+          {'archived': 1},
+          where: 'id = ?',
+          whereArgs: [c],
+        );
+        archived = true;
+      } else {
+        await tx.delete('categories', where: 'id = ?', whereArgs: [c]);
+      }
     }
-    await db.delete('categories', where: 'id = ?', whereArgs: [id]);
-    return false;
-  }
+    return archived;
+  });
+
+  /// Pasa los movimientos y fijos de una categoría a otra (p. ej. antes de
+  /// archivar una vieja, §5n). Devuelve cuántos movimientos pasó.
+  Future<int> moveCategoryUsage(int fromId, int toId) =>
+      db.transaction((tx) async {
+        final n = await tx.update(
+          'txns',
+          {'category_id': toId},
+          where: 'category_id = ?',
+          whereArgs: [fromId],
+        );
+        await tx.update(
+          'recurring',
+          {'category_id': toId},
+          where: 'category_id = ?',
+          whereArgs: [fromId],
+        );
+        return n;
+      });
+
+  /// Una principal con subcategorías no tiene movimientos propios (§5n): si
+  /// `parentId` tenía movimientos, fijos o presupuesto (era una categoría sin
+  /// subcategorías), pasan a su nueva subcategoría `childId`.
+  Future<void> moveParentUsageTo(int parentId, int childId) =>
+      db.transaction((tx) async {
+        for (final table in ['txns', 'recurring']) {
+          await tx.update(
+            table,
+            {'category_id': childId},
+            where: 'category_id = ?',
+            whereArgs: [parentId],
+          );
+        }
+        final rows = await tx.query(
+          'categories',
+          columns: ['budget_cents'],
+          where: 'id = ?',
+          whereArgs: [parentId],
+        );
+        final budget = rows.isEmpty ? null : rows.first['budget_cents'];
+        if (budget == null) return;
+        await tx.rawUpdate(
+          'UPDATE categories SET budget_cents = COALESCE(budget_cents, ?) '
+          'WHERE id = ?',
+          [budget, childId],
+        );
+        await tx.update(
+          'categories',
+          {'budget_cents': null},
+          where: 'id = ?',
+          whereArgs: [parentId],
+        );
+      });
 
   // -------------------------------------------------------------- movimientos
 
@@ -590,6 +660,7 @@ class Repository {
     }
     await batch.commit(noResult: true);
     await tx.execute(kEnsureSavingCategorySql);
+    await applyCategoryGroupsV7(tx);
   });
 
   // ----------------------------------------------------------------- respaldo
@@ -675,6 +746,8 @@ class Repository {
       // Uno anterior a la v5 se pone al día como en la migración: cobro
       // manual y primer periodo.
       if (dbVersion < 5) await applyPeriodsV5(tx, _now());
+      // Uno anterior a la v7 agrupa sus categorías como en la migración.
+      if (dbVersion < 7) await applyCategoryGroupsV7(tx);
       // Lo que hay ahora es justo lo de ese respaldo: cuenta como respaldado
       // ese día (si no, el aviso de respaldo saldría en cuanto se restaura).
       final exported = DateTime.tryParse('${snap['exported_at']}');

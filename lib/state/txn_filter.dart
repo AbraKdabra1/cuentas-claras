@@ -5,34 +5,42 @@ import '../core/money.dart';
 import '../core/text.dart';
 import '../data/models.dart';
 
-/// Filtro por tipo (gasto/ingreso) y categoría. `null` = sin filtro.
+/// Filtro por tipo (gasto/ingreso) y categoría. `null` = sin filtro. Con una
+/// categoría principal, `includeIds` trae sus subcategorías para que también
+/// cuenten (§5n); lo arma `AppState.categoryFilter`.
 class TxnFilter {
-  const TxnFilter({this.kind, this.categoryId});
+  const TxnFilter({this.kind, this.categoryId, this.includeIds = const {}});
 
   final TxnKind? kind;
   final int? categoryId;
+  final Set<int> includeIds;
 
   bool get isEmpty => kind == null && categoryId == null;
 
   TxnFilter withKind(TxnKind? kind) =>
-      TxnFilter(kind: kind, categoryId: categoryId);
+      TxnFilter(kind: kind, categoryId: categoryId, includeIds: includeIds);
 
+  /// Sin subcategorías: para una principal usa `AppState.categoryFilter`.
   TxnFilter withCategory(int? categoryId) =>
       TxnFilter(kind: kind, categoryId: categoryId);
 
   /// El filtro "Ahorro" (`TxnKind.saving`) incluye también los retiros.
   bool matches(Txn t) =>
       (kind == null || t.kind == kind || t.kind.categoryKind == kind) &&
-      (categoryId == null || t.categoryId == categoryId);
+      (categoryId == null ||
+          t.categoryId == categoryId ||
+          includeIds.contains(t.categoryId));
 
   @override
   bool operator ==(Object other) =>
       other is TxnFilter &&
       other.kind == kind &&
-      other.categoryId == categoryId;
+      other.categoryId == categoryId &&
+      other.includeIds.length == includeIds.length &&
+      other.includeIds.containsAll(includeIds);
 
   @override
-  int get hashCode => Object.hash(kind, categoryId);
+  int get hashCode => Object.hash(kind, categoryId, includeIds.length);
 }
 
 Iterable<Txn> txnsInMonth(Iterable<Txn> txns, int year, int month) =>

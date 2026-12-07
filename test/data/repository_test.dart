@@ -29,7 +29,11 @@ void main() {
   test('siembra las categorías iniciales sin "Ahorro" como gasto', () async {
     final cats = await repo.getCategories();
     final expense = cats.where((c) => c.kind == TxnKind.expense);
-    expect(expense, hasLength(kSeedExpenseCategories.length));
+    // Los grupos de la v7 con sus subcategorías y las 4 sin subcategorías
+    // (Mascotas, Regalos, Deudas y tarjetas y Otros); detalle en
+    // categories_v7_test.dart.
+    final subs = kCategoryGroupsV7.fold(0, (n, g) => n + g.subs.length);
+    expect(expense, hasLength(kCategoryGroupsV7.length + subs + 4));
     expect(
       cats.where((c) => c.kind == TxnKind.income),
       hasLength(kSeedIncomeCategories.length),

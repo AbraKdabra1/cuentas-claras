@@ -56,7 +56,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
               ? const _YearView()
               : MonthView(
                   onShowCategory: (id) {
-                    state.setFilter(TxnFilter(categoryId: id));
+                    state.setFilter(state.categoryFilter(id));
                     widget.onShowMovements();
                   },
                 ),
@@ -133,8 +133,12 @@ class _YearViewState extends State<_YearView> {
                       child: s.expense == 0
                           ? const _Muted('Sin gastos este año.')
                           : CategoryDonut(
+                              // Por categoría principal (§5n).
                               slices: topCategories(
-                                s.expenseByCategory,
+                                rollUpToTopCategories(
+                                  s.expenseByCategory,
+                                  state.categoryById,
+                                ),
                                 state.categoryById,
                               ),
                               total: s.expense,

@@ -54,8 +54,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       color: theme.colorScheme.onSurfaceVariant,
     );
     final goal = _goal ?? state.savingsGoalPercent.toDouble();
-    int activeOf(TxnKind kind) =>
-        state.categories.where((c) => c.kind == kind && !c.archived).length;
+    // Solo las principales; las subcategorías van aparte (§5n).
+    int activeOf(TxnKind kind) => state.categories
+        .where((c) => c.kind == kind && !c.archived && c.parentId == null)
+        .length;
+    final subcats = state.categories
+        .where((c) => !c.archived && c.parentId != null)
+        .length;
     final expenseCats = activeOf(TxnKind.expense);
     final incomeCats = activeOf(TxnKind.income);
     final savingCats = activeOf(TxnKind.saving);
@@ -85,8 +90,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             leading: const Icon(Icons.category_rounded),
             title: const Text('Categorías'),
             subtitle: Text(
-              '$expenseCats de gastos · $incomeCats de ingresos · '
-              '$savingCats de ahorro',
+              '$expenseCats de gastos ($subcats subcategorías) · '
+              '$incomeCats de ingresos · $savingCats de ahorro',
             ),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => Navigator.of(context).push(

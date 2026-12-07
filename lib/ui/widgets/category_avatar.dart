@@ -47,6 +47,21 @@ const Map<String, IconData> kCategoryIcons = {
   'payments': Icons.payments_rounded,
   'money': Icons.attach_money_rounded,
   'more': Icons.more_horiz_rounded,
+  // Subcategorías de la v7 (§5n).
+  'fire': Icons.local_fire_department_rounded,
+  'cleaning': Icons.cleaning_services_rounded,
+  'delivery': Icons.delivery_dining_rounded,
+  'taxi': Icons.local_taxi_rounded,
+  'parking': Icons.local_parking_rounded,
+  'shield': Icons.shield_rounded,
+  'document': Icons.description_rounded,
+  'insurance': Icons.health_and_safety_rounded,
+  'book': Icons.menu_book_rounded,
+  'course': Icons.cast_for_education_rounded,
+  'tv': Icons.live_tv_rounded,
+  'apps': Icons.apps_rounded,
+  'membership': Icons.card_membership_rounded,
+  'person': Icons.person_rounded,
 };
 
 IconData categoryIcon(String key) => kCategoryIcons[key] ?? Icons.label_rounded;

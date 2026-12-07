@@ -329,6 +329,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
         CategoryChips(
           categories: state.categoriesFor(_kind, including: _categoryId),
           selectedId: _categoryId,
+          recentIds: state.recentSubcategoryIds(_kind),
           showError: _showCategoryError,
           onSelected: (id) => setState(() {
             _categoryId = id;

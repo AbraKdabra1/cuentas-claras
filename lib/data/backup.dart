@@ -49,6 +49,7 @@ abstract final class CsvExport {
     'Tipo',
     'Naturaleza',
     'Categoría',
+    'Subcategoría',
     'Concepto',
     'Monto',
     'Monto con signo',
@@ -65,7 +66,15 @@ abstract final class CsvExport {
     required Iterable<Debt> debts,
     int? year,
   }) {
-    final catName = {for (final c in categories) c.id: c.name};
+    // Categoría principal y subcategoría por separado (§5n): en Excel se
+    // puede filtrar o sumar por cualquiera de las dos.
+    final byId = {for (final c in categories) c.id: c};
+    (String, String) catNames(int id) {
+      final c = byId[id];
+      if (c == null) return ('', '');
+      final parent = c.parentId == null ? null : byId[c.parentId];
+      return parent == null ? (c.name, '') : (parent.name, c.name);
+    }
     final recName = {for (final r in recurring) r.id: r.name};
     final debtName = {for (final d in debts) d.id: d.name};
     bool inYear(DateTime d) => year == null || d.year == year;
@@ -80,7 +89,8 @@ abstract final class CsvExport {
               toYmd(t.date),
               t.kind.label,
               t.nature.label,
-              catName[t.categoryId] ?? '',
+              catNames(t.categoryId).$1,
+              catNames(t.categoryId).$2,
               t.note ?? '',
               _decimal(t.amountCents),
               // Apartados y retiros no son ingreso ni gasto (CLAUDE.md §5c).
@@ -98,6 +108,7 @@ abstract final class CsvExport {
               toYmd(m.date),
               'Deuda',
               m.kind.label,
+              '',
               '',
               m.note ?? '',
               _decimal(m.amountCents.abs()),

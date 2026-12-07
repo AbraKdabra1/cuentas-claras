@@ -52,7 +52,7 @@ void main() {
           Recurring(
             name: 'Netflix',
             kind: TxnKind.expense,
-            categoryId: categoryId(s, 'Suscripciones'),
+            categoryId: categoryId(s, 'Streaming'),
             amountCents: 21900,
             frequency: Frequency.monthly,
             day: 25,
@@ -65,7 +65,7 @@ void main() {
             s,
             date: d(2026, 10, 16),
             cents: 45000,
-            category: 'Comida fuera',
+            category: 'Restaurantes',
             note: 'Tacos',
           ),
         );

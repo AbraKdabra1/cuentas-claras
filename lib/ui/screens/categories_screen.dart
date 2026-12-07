@@ -8,7 +8,8 @@ import '../widgets/category_avatar.dart';
 import '../widgets/glass.dart';
 
 /// Categorías de gastos e ingresos: crear, editar, borrar (o archivar si
-/// tienen movimientos). Las archivadas van al final, atenuadas.
+/// tienen movimientos). Cada principal con sus subcategorías debajo (§5n);
+/// las archivadas van al final, atenuadas.
 class CategoriesScreen extends StatefulWidget {
   const CategoriesScreen({super.key});
 
@@ -72,26 +73,54 @@ class _CategoryList extends StatelessWidget {
       for (final c in state.categories)
         if (c.kind == kind) c,
     ];
-    final active = [
+    final ids = {for (final c in all) c.id};
+    bool isTop(Category c) => c.parentId == null || !ids.contains(c.parentId);
+    final activeTops = [
       for (final c in all)
-        if (!c.archived) c,
+        if (!c.archived && isTop(c)) c,
     ];
     final archived = [
       for (final c in all)
         if (c.archived) c,
     ];
 
-    Widget tile(Category c) {
+    Widget tile(Category c, {bool sub = false}) {
       final budget = c.budgetCents;
+      final subs = state.subcategoriesOf(c.id!);
+      final subsBudget = subs.fold(0, (sum, s) => sum + (s.budgetCents ?? 0));
+      final String? subtitle;
+      if (c.archived) {
+        subtitle = 'Archivada';
+      } else if (subs.isNotEmpty) {
+        subtitle =
+            '${subs.length} ${subs.length == 1 ? 'subcategoría' : 'subcategorías'}'
+            '${subsBudget > 0 ? ' · presupuesto ${formatMoney(subsBudget)} al mes' : ''}';
+      } else if (budget != null) {
+        subtitle = 'Presupuesto: ${formatMoney(budget)} al mes';
+      } else {
+        subtitle = null;
+      }
       final t = ListTile(
-        leading: CategoryAvatar(category: c),
-        title: Text(c.name),
-        subtitle: c.archived
-            ? const Text('Archivada')
-            : budget == null
-            ? null
-            : Text('Presupuesto: ${formatMoney(budget)} al mes'),
-        trailing: const Icon(Icons.chevron_right_rounded),
+        contentPadding: EdgeInsetsDirectional.only(
+          start: sub ? 48 : 16,
+          end: 8,
+        ),
+        leading: CategoryAvatar(category: c, size: sub ? 32 : 40),
+        title: Text(
+          c.archived && c.parentId != null
+              ? state.categoryLabel(c.id!)
+              : c.name,
+        ),
+        subtitle: subtitle == null ? null : Text(subtitle),
+        trailing: sub || c.archived
+            ? const Icon(Icons.chevron_right_rounded)
+            // Agregar una subcategoría directo a esta principal (§5n).
+            : IconButton(
+                tooltip: 'Agregar subcategoría a ${c.name}',
+                icon: const Icon(Icons.add_circle_outline_rounded),
+                onPressed: () =>
+                    showCategoryEditor(context, kind: kind, parentId: c.id),
+              ),
         onTap: () => showCategoryEditor(context, category: c, kind: kind),
       );
       return c.archived ? Opacity(opacity: 0.6, child: t) : t;
@@ -101,7 +130,11 @@ class _CategoryList extends StatelessWidget {
       // Espacio para que el botón + no tape la última.
       padding: const EdgeInsets.only(top: 8, bottom: 96),
       children: [
-        for (final c in active) tile(c),
+        // Cada principal y, debajo, sus subcategorías (§5n).
+        for (final c in activeTops) ...[
+          tile(c),
+          for (final s in state.subcategoriesOf(c.id!)) tile(s, sub: true),
+        ],
         if (archived.isNotEmpty) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),

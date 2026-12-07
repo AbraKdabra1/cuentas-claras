@@ -87,7 +87,7 @@ void main() {
             s,
             date: d(2026, 10, 20),
             cents: 45000,
-            category: 'Comida fuera',
+            category: 'Restaurantes',
             note: 'Tacos',
           ),
         );
@@ -96,7 +96,8 @@ void main() {
 
     await openCapture(tester);
     await tester.enterText(find.byKey(amountField), '1,200');
-    await tapAndSettle(tester, inSheet('Súper y despensa'));
+    await tapAndSettle(tester, inSheet('Hogar'));
+    await tapAndSettle(tester, inSheet('Despensa'));
     expect(inSheet('Pagado con tarjeta'), findsOneWidget);
     await tapAndSettle(tester, inSheet('Pagado con tarjeta'));
     expect(inSheet('Entra al corte del 12 nov'), findsOneWidget);

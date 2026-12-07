@@ -14,7 +14,7 @@ Future<AppState> seedTwoMonths(AppState s) async {
     Recurring(
       name: 'Netflix',
       kind: TxnKind.expense,
-      categoryId: categoryId(s, 'Suscripciones'),
+      categoryId: categoryId(s, 'Streaming'),
       amountCents: 21900,
       frequency: Frequency.monthly,
       day: 5,
@@ -22,10 +22,10 @@ Future<AppState> seedTwoMonths(AppState s) async {
     ),
   );
   await s.saveTxn(
-    txn(s, date: d(2026, 9, 20), cents: 10000, category: 'Comida fuera'),
+    txn(s, date: d(2026, 9, 20), cents: 10000, category: 'Restaurantes'),
   );
   await s.saveTxn(
-    txn(s, date: d(2026, 10, 3), cents: 5000, category: 'Comida fuera'),
+    txn(s, date: d(2026, 10, 3), cents: 5000, category: 'Restaurantes'),
   );
   await s.registerPayday(cents: 1500000, date: d(2026, 9, 30));
   await s.registerPayday(cents: 1500000, date: d(2026, 10, 15));
@@ -233,7 +233,7 @@ void main() {
       expect(identical(a, state.periodNow), isTrue);
 
       await state.saveTxn(
-        txn(state, date: d(2026, 10, 18), cents: 5000, category: 'Comida fuera'),
+        txn(state, date: d(2026, 10, 18), cents: 5000, category: 'Restaurantes'),
       );
       final b = state.periodNow!;
       expect(identical(a, b), isFalse);

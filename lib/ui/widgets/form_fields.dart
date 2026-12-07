@@ -67,51 +67,218 @@ class AmountField extends StatelessWidget {
   }
 }
 
-/// Chips de categorías con ícono para elegir una.
-class CategoryChips extends StatelessWidget {
+/// Chips para elegir la categoría de un movimiento o un fijo (§5n), en dos
+/// toques: la categoría principal y luego su subcategoría (solo se puede
+/// elegir una subcategoría, o una principal que no tiene). Con `recentIds`,
+/// arriba van las subcategorías usadas hace poco, para elegirlas en un toque;
+/// se ocultan mientras hay una principal abierta (así ningún nombre sale dos
+/// veces). `onSelected(null)` = se abrió otra principal y aún no se elige.
+class CategoryChips extends StatefulWidget {
   const CategoryChips({
     super.key,
     required this.categories,
     required this.selectedId,
     required this.onSelected,
     this.showError = false,
+    this.recentIds = const [],
   });
 
+  /// Las de un tipo, principales y subcategorías mezcladas.
   final List<Category> categories;
   final int? selectedId;
-  final ValueChanged<int> onSelected;
+  final ValueChanged<int?> onSelected;
   final bool showError;
+  final List<int> recentIds;
+
+  @override
+  State<CategoryChips> createState() => _CategoryChipsState();
+}
+
+class _CategoryChipsState extends State<CategoryChips> {
+  /// Principal abierta (con sus subcategorías a la vista).
+  int? _open;
+
+  Map<int, Category> get _byId => {
+    for (final c in widget.categories) c.id!: c,
+  };
+
+  /// La principal de una subcategoría (si está en la lista).
+  int? _parentOf(int? id) {
+    final parent = id == null ? null : _byId[id]?.parentId;
+    return parent != null && _byId.containsKey(parent) ? parent : null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _open = _parentOf(widget.selectedId);
+  }
+
+  @override
+  void didUpdateWidget(CategoryChips old) {
+    super.didUpdateWidget(old);
+    final parent = _parentOf(widget.selectedId);
+    if (widget.selectedId != old.selectedId && parent != null) _open = parent;
+  }
+
+  Widget _chip(
+    BuildContext context,
+    Category c, {
+    required bool selected,
+    required VoidCallback onTap,
+    bool expandable = false,
+  }) => ChoiceChip(
+    avatar: Icon(categoryIcon(c.icon), color: categoryColor(context, c)),
+    label: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: Text(c.name, overflow: TextOverflow.ellipsis)),
+        if (expandable)
+          Icon(
+            selected
+                ? Icons.expand_less_rounded
+                : Icons.expand_more_rounded,
+            size: 18,
+          ),
+      ],
+    ),
+    selected: selected,
+    showCheckmark: false,
+    visualDensity: VisualDensity.compact,
+    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    onSelected: (_) => onTap(),
+  );
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final byId = _byId;
+    final children = <int, List<Category>>{};
+    final tops = <Category>[];
+    for (final c in widget.categories) {
+      final parent = c.parentId;
+      if (parent != null && byId.containsKey(parent)) {
+        (children[parent] ??= []).add(c);
+      } else {
+        tops.add(c);
+      }
+    }
+    final open = _open;
+    final openSubs = open == null ? null : children[open];
+    final recents = [
+      if (open == null)
+        for (final id in widget.recentIds)
+          if (byId[id] case final c? when _parentOf(id) != null) c,
+    ];
+    final label = theme.textTheme.labelMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (recents.isNotEmpty) ...[
+          Text('Recientes', style: label),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final c in recents)
+                _chip(
+                  context,
+                  c,
+                  selected: c.id == widget.selectedId,
+                  onTap: () {
+                    setState(() => _open = c.parentId);
+                    widget.onSelected(c.id);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final c in categories)
-              ChoiceChip(
-                avatar: Icon(
-                  categoryIcon(c.icon),
-                  color: categoryColor(context, c),
+            for (final c in tops)
+              if (children[c.id] != null)
+                _chip(
+                  context,
+                  c,
+                  expandable: true,
+                  // Abierta, o la de la subcategoría elegida.
+                  selected:
+                      open == c.id || _parentOf(widget.selectedId) == c.id,
+                  onTap: () {
+                    final opening = open != c.id;
+                    setState(() => _open = opening ? c.id : null);
+                    // Abrir otra principal deja la elección pendiente.
+                    if (opening && _parentOf(widget.selectedId) != c.id) {
+                      widget.onSelected(null);
+                    }
+                  },
+                )
+              else
+                _chip(
+                  context,
+                  c,
+                  selected: c.id == widget.selectedId,
+                  onTap: () {
+                    setState(() => _open = null);
+                    widget.onSelected(c.id);
+                  },
                 ),
-                label: Text(c.name, overflow: TextOverflow.ellipsis),
-                selected: c.id == selectedId,
-                showCheckmark: false,
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                onSelected: (_) => onSelected(c.id!),
-              ),
           ],
         ),
-        if (showError)
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: openSubs == null
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: categoryColor(
+                        context,
+                        byId[open]!,
+                      ).withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text('${byId[open]!.name}: elige una', style: label),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final c in openSubs)
+                                _chip(
+                                  context,
+                                  c,
+                                  selected: c.id == widget.selectedId,
+                                  onTap: () => widget.onSelected(c.id),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+        if (widget.showError)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              'Elige una categoría',
+              openSubs != null ? 'Elige una subcategoría' : 'Elige una categoría',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.error,
               ),

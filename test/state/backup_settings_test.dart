@@ -17,7 +17,7 @@ Future<void> seedEverything(AppState s) async {
     Recurring(
       name: 'Renta',
       kind: TxnKind.expense,
-      categoryId: categoryId(s, 'Vivienda'),
+      categoryId: categoryId(s, 'Renta'),
       amountCents: 850000,
       frequency: Frequency.monthly,
       day: 1,
@@ -28,7 +28,7 @@ Future<void> seedEverything(AppState s) async {
     Recurring(
       name: 'Gym',
       kind: TxnKind.expense,
-      categoryId: categoryId(s, 'Salud'),
+      categoryId: categoryId(s, 'Consultas'),
       amountCents: 59900,
       frequency: Frequency.monthly,
       day: 5,
@@ -47,8 +47,8 @@ Future<void> seedEverything(AppState s) async {
   );
   for (final (day, cents, cat, note) in [
     (3, 12000, 'Café', 'Café con "leche", grande'),
-    (12, 45000, 'Comida fuera', 'Tacos'),
-    (18, 124530, 'Súper y despensa', null),
+    (12, 45000, 'Restaurantes', 'Tacos'),
+    (18, 124530, 'Despensa', null),
   ]) {
     await s.saveTxn(
       txn(s, date: d(2026, 10, day), cents: cents, category: cat, note: note),
@@ -212,25 +212,25 @@ void main() {
       final lines = utf8.decode(bytes.skip(3).toList()).split('\r\n');
       expect(
         lines.first,
-        'Fecha,Tipo,Naturaleza,Categoría,Concepto,Monto,Monto con signo,'
-        'Fijo,Deuda',
+        'Fecha,Tipo,Naturaleza,Categoría,Subcategoría,Concepto,Monto,'
+        'Monto con signo,Fijo,Deuda',
       );
       expect(
         lines,
         contains(
-          '2026-08-01,Gasto,Fijo,Vivienda,Renta,8500.00,-8500.00,'
+          '2026-08-01,Gasto,Fijo,Hogar,Renta,Renta,8500.00,-8500.00,'
           'Renta,',
         ),
       );
       expect(
         lines,
         contains(
-          '2026-10-03,Gasto,Variable,Café,"Café con ""leche"", '
+          '2026-10-03,Gasto,Variable,Café,,"Café con ""leche"", '
           'grande",120.00,-120.00,,',
         ),
       );
       // Pago de tarjeta: no es gasto, sin monto con signo.
-      expect(lines, contains('2026-10-10,Deuda,Pago,,,1000.00,,,BBVA'));
+      expect(lines, contains('2026-10-10,Deuda,Pago,,,,1000.00,,,BBVA'));
       // En orden de fecha.
       final dates = [
         for (final l in lines.skip(1))

@@ -84,7 +84,7 @@ class MonthView extends StatelessWidget {
                 id: Sections.monthByCategory,
                 title: 'Por categoría',
                 child: _CategoryList(
-                  rows: categorySpending(summary, state.categories),
+                  rows: categoryGroupSpending(summary, state.categories),
                   onTap: onShowCategory,
                 ),
               ),
@@ -336,7 +336,7 @@ class _NatureBreakdown extends StatelessWidget {
 class _CategoryList extends StatelessWidget {
   const _CategoryList({required this.rows, required this.onTap});
 
-  final List<CategorySpend> rows;
+  final List<CategoryGroupSpend> rows;
   final ValueChanged<int> onTap;
 
   @override
@@ -345,86 +345,132 @@ class _CategoryList extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = context.appColors;
     final muted = theme.colorScheme.onSurfaceVariant;
+    Widget row(
+      Category c,
+      int spent,
+      int? budget, {
+      required bool sub,
+      bool group = false,
+    }) => InkWell(
+      onTap: () => onTap(c.id!),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: EdgeInsets.only(top: sub ? 4 : 8, bottom: sub ? 4 : 8),
+        child: _categoryRow(
+          c,
+          spent,
+          budget,
+          theme,
+          colors,
+          muted,
+          sub: sub,
+          group: group,
+        ),
+      ),
+    );
+    // Cada principal con su total (y la suma de los presupuestos de sus
+    // subcategorías) y, debajo, sus subcategorías (§5n).
     return Column(
       children: [
-        for (final r in rows)
-          InkWell(
-            onTap: () => onTap(r.category.id!),
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: _categoryRow(r, theme, colors, muted),
-            ),
+        for (final g in rows) ...[
+          row(
+            g.category,
+            g.spent,
+            g.budget,
+            sub: false,
+            group: g.subs.isNotEmpty,
           ),
+          for (final r in g.subs)
+            row(r.category, r.spent, r.category.budgetCents, sub: true),
+        ],
       ],
     );
   }
 
   Widget _categoryRow(
-    CategorySpend r,
+    Category category,
+    int spent,
+    int? budget,
     ThemeData theme,
     AppColors colors,
-    Color muted,
-  ) {
-    final budget = r.category.budgetCents;
-    final level = budget == null ? null : budgetLevel(r.spent, budget);
+    Color muted, {
+    required bool sub,
+    bool group = false,
+  }) {
+    final level = budget == null ? null : budgetLevel(spent, budget);
     final barColor = switch (level) {
       BudgetLevel.over => colors.expense,
       BudgetLevel.warning => colors.variable,
       _ => colors.income,
     };
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            CategoryAvatar(category: r.category, size: 32),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                r.category.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text.rich(
-              TextSpan(
-                text: formatMoney(r.spent),
-                style: const TextStyle(fontFeatures: kTabularFigures),
-                children: [
-                  if (budget != null)
-                    TextSpan(
-                      text: ' de ${formatMoney(budget, withCents: false)}',
-                      style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        if (budget != null) ...[
-          const SizedBox(height: 6),
-          Padding(
-            padding: const EdgeInsets.only(left: 44),
-            child: RoundedProgress(
-              value: budget == 0 ? 1 : r.spent / budget,
-              color: barColor,
-              height: 6,
-            ),
-          ),
-          if (level == BudgetLevel.over)
-            Padding(
-              padding: const EdgeInsets.only(left: 44, top: 4),
-              child: Text(
-                'Te pasaste por ${formatMoney(r.spent - budget)}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.expense,
+    // Las subcategorías van sangradas y un poco más chicas.
+    final indent = sub ? 44.0 : 0.0;
+    final avatar = sub ? 24.0 : 32.0;
+    // Las barras empiezan donde empieza el nombre.
+    final barIndent = avatar + 12;
+    return Padding(
+      padding: EdgeInsets.only(left: indent),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CategoryAvatar(category: category, size: avatar),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  category.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: sub ? theme.textTheme.bodyMedium : null,
                 ),
               ),
+              const SizedBox(width: 8),
+              Text.rich(
+                TextSpan(
+                  text: formatMoney(spent),
+                  style: TextStyle(
+                    fontFeatures: kTabularFigures,
+                    fontSize: sub ? theme.textTheme.bodyMedium?.fontSize : null,
+                  ),
+                  children: [
+                    if (budget != null)
+                      TextSpan(
+                        text: ' de ${formatMoney(budget, withCents: false)}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: muted,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (budget != null) ...[
+            const SizedBox(height: 6),
+            Padding(
+              padding: EdgeInsets.only(left: barIndent),
+              child: RoundedProgress(
+                value: budget == 0 ? 1 : spent / budget,
+                color: barColor,
+                height: sub ? 4 : 6,
+              ),
             ),
+            // "Te pasaste" en la subcategoría que se pasó; el grupo solo pinta
+            // su barra de rojo (menos cifras).
+            if (level == BudgetLevel.over && !group)
+              Padding(
+                padding: EdgeInsets.only(left: barIndent, top: 4),
+                child: Text(
+                  'Te pasaste por ${formatMoney(spent - budget)}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.expense,
+                  ),
+                ),
+              ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }

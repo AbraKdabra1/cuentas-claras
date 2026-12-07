@@ -84,7 +84,8 @@ void main() {
 
     await openCapture(tester);
     await tester.enterText(find.byKey(amountField), '1,234.5');
-    await tapAndSettle(tester, find.text('Comida fuera'));
+    await tapAndSettle(tester, find.text('Comida'));
+    await tapAndSettle(tester, find.text('Restaurantes'));
     await openMoreOptions(tester);
     await tester.enterText(find.byKey(noteField), 'Tacos');
     await tapAndSettle(tester, find.text('Guardar'));
@@ -129,7 +130,8 @@ void main() {
     final state = await pumpApp(tester);
     await openCapture(tester);
     await tester.enterText(find.byKey(amountField), '8500');
-    await tapAndSettle(tester, find.text('Vivienda'));
+    await tapAndSettle(tester, find.text('Hogar'));
+    await tapAndSettle(tester, find.text('Renta'));
     await openMoreOptions(tester);
     await tapAndSettle(tester, find.text('Fijo'));
     expect(
@@ -143,7 +145,7 @@ void main() {
       findsOneWidget,
     );
     expect(state.recurring.single.frequency, Frequency.monthly);
-    expect(state.recurring.single.name, 'Vivienda');
+    expect(state.recurring.single.name, 'Renta');
     expect(state.txns.single.recurringId, state.recurring.single.id);
     expect(state.txns.single.nature, Nature.fixed);
   });
@@ -169,7 +171,7 @@ void main() {
               s,
               date: d(2026, 10, 18),
               cents: 4500,
-              category: 'Comida fuera',
+              category: 'Restaurantes',
               note: 'Café de olla',
             ),
           );
@@ -178,7 +180,7 @@ void main() {
               s,
               date: d(2026, 10, 19),
               cents: 85000,
-              category: 'Transporte',
+              category: 'Transporte público',
               note: 'Gasolina',
             ),
           );
@@ -187,7 +189,7 @@ void main() {
               s,
               date: d(2026, 9, 30),
               cents: 9900,
-              category: 'Comida fuera',
+              category: 'Restaurantes',
               note: 'Septiembre',
             ),
           );
@@ -210,8 +212,8 @@ void main() {
 
       // Por categoría.
       await tapAndSettle(tester, find.byTooltip('Filtrar por categoría'));
-      await tapAndSettle(tester, find.text('Transporte'));
-      expect(state.filter.categoryId, categoryId(state, 'Transporte'));
+      await tapAndSettle(tester, find.text('Transporte público'));
+      expect(state.filter.categoryId, categoryId(state, 'Transporte público'));
       expect(find.text('Gasolina'), findsOneWidget);
       expect(find.text('Café de olla'), findsNothing);
       // Cambiar a Ingresos quita la categoría de gastos.

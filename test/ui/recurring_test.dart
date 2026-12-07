@@ -133,8 +133,8 @@ void main() {
       tester,
       seed: (s) async {
         for (final (name, cat, cents, day) in [
-          ('Renta', 'Vivienda', 850000, 1),
-          ('Canva', 'Suscripciones', 15000, 3),
+          ('Renta', 'Renta', 850000, 1),
+          ('Canva', 'Streaming', 15000, 3),
         ]) {
           await s.saveRecurring(
             Recurring(
@@ -174,7 +174,7 @@ void main() {
         Recurring(
           name: 'Renta',
           kind: TxnKind.expense,
-          categoryId: categoryId(s, 'Vivienda'),
+          categoryId: categoryId(s, 'Renta'),
           amountCents: 850000,
           frequency: Frequency.monthly,
           day: 15,
@@ -211,7 +211,7 @@ void main() {
         Recurring(
           name: 'Netflix',
           kind: TxnKind.expense,
-          categoryId: categoryId(s, 'Suscripciones'),
+          categoryId: categoryId(s, 'Streaming'),
           amountCents: 21900,
           frequency: Frequency.monthly,
           day: 20,

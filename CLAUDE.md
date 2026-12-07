@@ -99,6 +99,9 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
     Reglas en §5l.
 18. **Ajustes en un engrane y cambios de pantalla tipo iPhone** (pedido el 7-dic-2026, fase 16).
     Reglas en §5m. Es la primera fase del plan de §11 (fases 16 a 20).
+19. **Subcategorías** (pedido el 7-dic-2026, fase 17): "Hogar › Despensa". La captura elige la
+    categoría y luego la subcategoría (2 toques; las recientes, 1). Presupuesto por subcategoría.
+    Reglas en §5n.
 
 Fuera de v1 (ideas para después, no las hagas sin que las pida): bloqueo con PIN/huella,
 recordatorio diario para registrar gastos, widget de pantalla de inicio, exportar .xlsx real,
@@ -147,8 +150,9 @@ CREATE TABLE categories(
   icon TEXT NOT NULL,              -- clave del mapa de íconos
   color INTEGER NOT NULL,          -- ARGB
   budget_cents INTEGER,            -- presupuesto MENSUAL, solo gastos, opcional
-  sort INTEGER NOT NULL DEFAULT 0,
-  archived INTEGER NOT NULL DEFAULT 0
+  sort INTEGER NOT NULL DEFAULT 0,    -- orden entre hermanas
+  archived INTEGER NOT NULL DEFAULT 0,
+  parent_id INTEGER                  -- v7: su principal; NULL = principal (§5n)
 );
 CREATE TABLE recurring(            -- "Fijos"
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -189,6 +193,9 @@ Mascotas, Regalos, Deudas y tarjetas, Otros.
 
 Ingresos: Sueldo, Honorarios / freelance, Bonos y aguinaldo, Ventas, Rendimientos,
 Regalos recibidos, Reembolsos, Otros ingresos.
+
+Desde la v7 (§5n) las de gastos se agrupan con subcategorías (`kCategoryGroupsV7`); la siembra de
+la v1 no cambia porque la v7 reconoce las viejas por nombre.
 
 Sin presupuestos precargados. **No** incluyas "Ahorro" como categoría de gasto: lo que no se gasta
 es el ahorro y así el % de ahorro sale correcto. El ahorro apartado usa categorías de tipo
@@ -731,6 +738,80 @@ Con la 1.4.0 Abraham notó Inicio lento y trabado. Causas y reglas:
 - Pruebas: `openTab(tester, 'Ajustes')` del arnés toca el engrane; `closeScreens` cierra lo que
   esté encima antes de cambiar de pestaña.
 
+## 5n. Categorías y subcategorías (fase 17; pedido el 7-dic-2026)
+
+Abraham contestó: **presupuesto por subcategoría** y **cada movimiento se guarda en una
+subcategoría** (una principal sin subcategorías cuenta como una más).
+
+**Esquema v7** (migración en `onUpgrade`, sin borrar movimientos):
+`ALTER TABLE categories ADD COLUMN parent_id INTEGER` (NULL = principal). Un solo nivel: una
+subcategoría no tiene subcategorías.
+
+**Lista** (`kCategoryGroupsV7` en `seed.dart`; los grupos van primero, en este orden, y las
+subcategorías toman el color de su grupo):
+
+| Grupo | Subcategorías (de cuál de la v1 sale) |
+|---|---|
+| Hogar | Renta (Vivienda), Despensa (Súper y despensa), Luz, Agua, Gas, Internet y teléfono, Limpieza y mantenimiento |
+| Comida | Restaurantes (Comida fuera), Antojos y café, A domicilio |
+| Transporte | Transporte público, Gasolina, Taxi y apps, Casetas y estacionamiento |
+| Vehículo | Mantenimiento y refacciones, Seguro, Trámites |
+| Salud | Consultas, Medicinas, Seguro médico |
+| Educación | Colegiatura, Libros y material, Cursos |
+| Suscripciones | Streaming, Apps y software, Membresías |
+| Personal | Ropa, Cuidado personal, Gimnasio |
+| Ocio | Salidas, Viajes, Hobbies |
+
+Mascotas, Regalos, Deudas y tarjetas y Otros siguen como principales sin subcategorías, después de
+los grupos (y las que haya creado Abraham, después de esas). Las de ingresos y ahorro no cambian.
+
+**Migración** (`applyCategoryGroupsV7`; la usan la migración, restaurar un respaldo de antes de la
+v7 y "Borrar todo"; no hace nada si ya hay subcategorías):
+- Las que se vuelven subcategoría (Vivienda, Súper y despensa, Comida fuera) se renombran y
+  conservan id, movimientos, fijos y presupuesto.
+- Las generales que se reparten (Servicios, Transporte, Vehículo, Salud, Escuela, Suscripciones,
+  Ropa y cuidado personal, Entretenimiento): si tienen movimientos, fijos o presupuesto se quedan
+  como una subcategoría más de su grupo, al final, con `keptSubcategoryName`: sin lo de los
+  paréntesis y "Otros" si se llama como el grupo ("Salud › Otros", "Hogar › Servicios",
+  "Educación › Escuela"). Si no se usan, se borran.
+- Ningún movimiento cambia de categoría; Abraham los reacomoda con "Pasar sus movimientos a…".
+
+**Reglas:**
+- Una principal **con** subcategorías activas no recibe movimientos ni fijos ni tiene presupuesto
+  propio: su presupuesto es la suma de los de sus subcategorías.
+- Agregar la primera subcategoría a una principal que tenía movimientos, fijos o presupuesto se los
+  pasa a esa subcategoría (`moveParentUsageTo`), y el editor lo avisa antes de guardar.
+- Borrar una principal se lleva a sus subcategorías: cada una se borra o, si tiene movimientos, se
+  archiva; la principal se archiva si alguna se archivó. Reactivar una subcategoría reactiva a su
+  principal.
+- Sin nombres repetidos entre hermanas (sin importar acentos ni mayúsculas).
+- Etiqueta completa "Hogar › Despensa" (`categoryLabel`) donde hace falta saber el grupo: filtro de
+  Movimientos, búsqueda (buscar "hogar" encuentra sus subcategorías), archivadas y el diálogo de
+  pasar movimientos. En la lista de movimientos basta el nombre de la subcategoría.
+
+**Captura** (`CategoryChips`, también en el editor de fijos): las principales como chips; las que
+tienen subcategorías llevan una flecha y al tocarlas se abre debajo un panel con sus subcategorías
+("Hogar: elige una"); abrir otra principal deja la elección pendiente. Las principales sin
+subcategorías se eligen en un toque. Arriba, **Recientes**: hasta 6 subcategorías usadas hace poco
+(`recentSubcategoryIds`), a un toque; se ocultan al abrir un grupo. Guardar con un grupo abierto y
+sin subcategoría muestra "Elige una subcategoría". Al editar, el grupo de la subcategoría sale
+abierto.
+
+**Pantallas:**
+- **Categorías** (Ajustes): árbol, cada principal con sus subcategorías sangradas debajo ("7
+  subcategorías · presupuesto $X al mes"); en cada principal un botón "Agregar subcategoría a …".
+  El editor tiene "Dentro de" (principal o "Ninguna"), sin presupuesto en una principal con
+  subcategorías, y "Pasar sus N movimientos a…" (pasa también sus fijos).
+- **Movimientos:** el filtro muestra el árbol; elegir una principal incluye a sus subcategorías
+  (`categoryFilter`, `TxnFilter.includeIds`).
+- **Análisis > Mes:** cada principal con su gasto y la suma de los presupuestos de sus
+  subcategorías y, debajo, sus subcategorías (`categoryGroupSpending`). "Te pasaste por $X" solo en
+  la subcategoría (o principal sin subcategorías) que se pasó; el grupo solo pinta su barra.
+  Tocar una fila abre Movimientos filtrado.
+- **Análisis > Año:** la dona suma por principal (`rollUpToTopCategories`).
+- **CSV:** columnas "Categoría" (la principal) y "Subcategoría".
+- **Ajustes:** "N de gastos (M subcategorías) · N de ingresos · N de ahorro".
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 16
@@ -889,6 +970,15 @@ varios años son pocos miles) y recarga después de cada cambio.
   reconstrucciones de más; el periodo calculado una vez por cambio o por día.
 - Fase 16: Ajustes con el engrane y Atrás, 4 pestañas, engrane solo en Inicio, transiciones tipo
   iPhone, la hoja sin desenfoque mientras sube y con desenfoque al terminar.
+- Fase 17: instalación nueva con los grupos y sus subcategorías; migración v6→v7 con datos
+  (renombradas que conservan id y presupuesto, generales usadas que quedan como "Otros" o sin
+  paréntesis, no usadas borradas, propias al final, movimientos y fijos intactos); respaldo v6 que
+  se agrupa al restaurar; "Borrar todo" deja la lista nueva; etiqueta y recientes; filtro de una
+  principal con sus subcategorías; presupuesto por subcategoría y total por grupo; dona por
+  principal; primera subcategoría que se lleva los movimientos y el presupuesto; pasar
+  movimientos; borrar o archivar un grupo; CSV con subcategoría. Widgets: captura en 2 toques
+  (error sin subcategoría, recientes, editar), filtro y búsqueda por grupo, Categorías (árbol,
+  agregar subcategoría, pasar movimientos, grupo sin presupuesto propio).
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las 5
   pestañas y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -961,8 +1051,9 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 13 | Tarjeta de crédito (§5h): esquema v6, ciclos de corte y fecha límite, monto real, pagos que no son gasto (con adelantos y arrastre), pantalla Tarjeta, interruptor en la captura, aviso en Inicio, recordatorios | Pruebas de §8 en verde; migración v5→v6 sin pérdida; release publicado |
 | 14 | Actualizaciones dentro de la app (§5i), borrar datos (§5j) y cristal en toda la app (§5k); repo público | Pruebas de §8 en verde; release 1.4.0 publicado; desde ella, la app se actualiza sola |
 | 15 | Fluidez de Inicio y barras animadas (§5l) | Pruebas de §8 en verde (la 1.4.1 no se publicó; va dentro de la 1.5.0) |
-| 16 | Ajustes en un engrane, 4 pestañas, transiciones tipo iPhone, hojas más ligeras (§5m) | Pruebas de §8 en verde; release 1.5.0 |
-| 17–20 | Ver el plan de §11 | — |
+| 16 | Ajustes en un engrane, 4 pestañas, transiciones tipo iPhone, hojas más ligeras (§5m) | Pruebas de §8 en verde; release 1.5.0 (publicado el 7-dic-2026) |
+| 17 | Categorías y subcategorías (§5n): esquema v7, captura en 2 toques con recientes, presupuesto por subcategoría, árbol en Categorías, Movimientos y Análisis, CSV | Pruebas de §8 en verde; migración v6→v7 sin perder movimientos; release 1.6.0 |
+| 18–20 | Ver el plan de §11 | — |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.
@@ -982,8 +1073,8 @@ pregúntale lo que falte (las preguntas pendientes están abajo).
 | 20 | **Calculadora de AFORE:** saldo (capturado del estado de cuenta), salario, edad, aportaciones obligatorias (suben hasta 2030 por la reforma de 2020; verificar tasas vigentes antes de programar), voluntarias y rendimiento estimado; proyección a los 65 y "qué pasa si aporto $X más" | 5 |
 
 Lo que se mantiene en todas: la estética de cristal (§5k) y la fluidez (§5l, §5m).
-El punto 1 (descargar e instalar desde la app) ya está desde la 1.4.0 (§5i); funciona cuando el
-repo sea público (Abraham aún no lo cambia).
+El punto 1 (descargar e instalar desde la app) ya está desde la 1.4.0 (§5i); el repo es público
+desde el 1-dic-2026.
 
 **Decisiones de Abraham (7-dic-2026):**
 - **MSI:** una compra a meses cuenta como gasto **una mensualidad por corte**, no completa el día
@@ -1000,8 +1091,8 @@ repo sea público (Abraham aún no lo cambia).
   AFORE.
 
 **Preguntas pendientes** (hacerlas al empezar cada fase):
-- 17: lista de categorías y subcategorías (proponer una a partir de las actuales); ¿presupuesto por
-  categoría o por subcategoría?; ¿la subcategoría es obligatoria?
+- 17: contestadas (presupuesto por subcategoría; cada movimiento en una subcategoría). La lista de
+  §5n la propuso Claude: preguntarle si quiere cambiarla.
 - 18: qué cuentas tiene y cuál es la principal; ¿efectivo como cuenta?
 - 19: qué tarjetas tiene (además de BBVA Azul) y sus datos (corte, límite, CAT, tasa).
 

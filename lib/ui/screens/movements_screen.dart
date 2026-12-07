@@ -55,7 +55,9 @@ class _MovementsScreenState extends State<MovementsScreen> {
       builder: (_) =>
           _CategoryPicker(categories: cats, selectedId: filter.categoryId),
     );
-    if (picked != null) state.setFilter(state.filter.withCategory(picked.id));
+    if (picked == null) return;
+    // Una principal incluye a sus subcategorías (§5n).
+    state.setFilter(state.categoryFilter(picked.id, kind: filter.kind));
   }
 
   void _setKind(AppState state, TxnKind? kind) {
@@ -82,7 +84,9 @@ class _MovementsScreenState extends State<MovementsScreen> {
             matchesSearch(
               t,
               terms,
-              categoryName: state.categoryById(t.categoryId)?.name ?? '',
+              // "Hogar › Despensa": buscar "hogar" encuentra sus
+              // subcategorías.
+              categoryName: state.categoryLabel(t.categoryId),
             ))
           t,
     ];
@@ -167,7 +171,10 @@ class _MovementsScreenState extends State<MovementsScreen> {
                   categoryIcon(filterCat.icon),
                   color: categoryColor(context, filterCat),
                 ),
-                label: Text(filterCat.name, overflow: TextOverflow.ellipsis),
+                label: Text(
+                  state.categoryLabel(filterCat.id!),
+                  overflow: TextOverflow.ellipsis,
+                ),
                 onPressed: () => _pickCategory(state),
                 onDeleted: () => state.setFilter(filter.withCategory(null)),
                 deleteButtonTooltipMessage: 'Quitar filtro',
@@ -363,12 +370,22 @@ class _CategoryPicker extends StatelessWidget {
       ),
     );
 
-    Widget tile(Category c) => ListTile(
-      leading: CategoryAvatar(category: c, size: 36),
+    Widget tile(Category c, {bool sub = false}) => ListTile(
+      contentPadding: EdgeInsetsDirectional.only(start: sub ? 40 : 16, end: 16),
+      leading: CategoryAvatar(category: c, size: sub ? 28 : 36),
       title: Text(c.archived ? '${c.name} (archivada)' : c.name),
       selected: c.id == selectedId,
       onTap: () => nav.pop((id: c.id)),
     );
+
+    // Las principales y, debajo de cada una, sus subcategorías (§5n). Elegir
+    // una principal incluye a todas sus subcategorías.
+    final ids = {for (final c in categories) c.id};
+    bool isTop(Category c) => c.parentId == null || !ids.contains(c.parentId);
+    List<Category> subsOf(Category top) => [
+      for (final c in categories)
+        if (c.parentId == top.id) c,
+    ];
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -396,7 +413,10 @@ class _CategoryPicker extends StatelessWidget {
                 if (categories.any((c) => c.kind == kind)) ...[
                   if (showKindHeaders) header(categoryKindTitle(kind)),
                   for (final c in categories)
-                    if (c.kind == kind) tile(c),
+                    if (c.kind == kind && isTop(c)) ...[
+                      tile(c),
+                      for (final s in subsOf(c)) tile(s, sub: true),
+                    ],
                 ],
             ],
           ),

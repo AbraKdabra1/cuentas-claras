@@ -364,6 +364,74 @@ List<CategorySpend> categorySpending(
   return rows;
 }
 
+/// Una categoría principal en "Por categoría" del mes (§5n): lo gastado y el
+/// presupuesto suyos o, si tiene subcategorías, la suma de las de ellas; y sus
+/// subcategorías con gasto o con presupuesto.
+typedef CategoryGroupSpend = ({
+  Category category,
+  int spent,
+  int? budget,
+  List<CategorySpend> subs,
+});
+
+/// Principales de gastos con gasto en el mes o con presupuesto, de la que más
+/// gastó a la que menos, cada una con sus subcategorías.
+List<CategoryGroupSpend> categoryGroupSpending(
+  MonthSummary summary,
+  Iterable<Category> categories,
+) {
+  final expense = [
+    for (final c in categories)
+      if (c.kind == TxnKind.expense) c,
+  ];
+  final ids = {for (final c in expense) c.id};
+  final rows = <CategoryGroupSpend>[];
+  for (final top in expense) {
+    if (top.parentId != null && ids.contains(top.parentId)) continue;
+    final children = [
+      for (final c in expense)
+        if (c.parentId == top.id) c,
+    ];
+    final own = summary.expenseByCategory[top.id] ?? 0;
+    if (children.isEmpty) {
+      if (own > 0 || (top.budgetCents != null && !top.archived)) {
+        rows.add((category: top, spent: own, budget: top.budgetCents, subs: []));
+      }
+      continue;
+    }
+    final subs = categorySpending(summary, children);
+    final spent = own + subs.fold(0, (sum, r) => sum + r.spent);
+    final budgets = [
+      for (final c in children)
+        if (!c.archived && c.budgetCents != null) c.budgetCents!,
+    ];
+    final budget = budgets.isEmpty ? null : budgets.fold(0, (a, b) => a + b);
+    if (spent > 0 || budget != null) {
+      rows.add((category: top, spent: spent, budget: budget, subs: subs));
+    }
+  }
+  rows.sort((a, b) {
+    final c = b.spent.compareTo(a.spent);
+    return c != 0 ? c : a.category.sort.compareTo(b.category.sort);
+  });
+  return rows;
+}
+
+/// Gastos por categoría principal: cada subcategoría suma en su principal
+/// (para la dona del año, §5n).
+Map<int, int> rollUpToTopCategories(
+  Map<int, int> byCategory,
+  Category? Function(int id) lookup,
+) {
+  final out = <int, int>{};
+  byCategory.forEach((id, cents) {
+    final parent = lookup(id)?.parentId;
+    final top = parent != null && lookup(parent) != null ? parent : id;
+    out[top] = (out[top] ?? 0) + cents;
+  });
+  return out;
+}
+
 enum BudgetLevel { ok, warning, over }
 
 /// Verde hasta el 80 %, ámbar hasta el 100 %, rojo si se pasó.

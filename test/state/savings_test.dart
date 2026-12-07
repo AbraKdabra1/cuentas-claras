@@ -199,10 +199,10 @@ void main() {
         recurring: s.recurring,
         debts: s.debts,
       ).split('\r\n');
-      expect(lines, contains('2026-10-15,Apartado,Fijo,Ahorro,,2000.00,,,'));
+      expect(lines, contains('2026-10-15,Apartado,Fijo,Ahorro,,,2000.00,,,'));
       expect(
         lines,
-        contains('2026-10-18,Retiro de ahorro,Único,Ahorro,,500.00,,,'),
+        contains('2026-10-18,Retiro de ahorro,Único,Ahorro,,,500.00,,,'),
       );
     });
 

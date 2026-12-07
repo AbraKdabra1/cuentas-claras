@@ -47,18 +47,18 @@ Future<void> seedMonth(AppState s) async {
     d(2026, 10, 15),
     kind: TxnKind.income,
   );
-  await fixed('Renta', 'Vivienda', 850000, Frequency.monthly, d(2026, 10, 1));
+  await fixed('Renta', 'Renta', 850000, Frequency.monthly, d(2026, 10, 1));
   await fixed(
     'Netflix',
-    'Suscripciones',
+    'Streaming',
     21900,
     Frequency.monthly,
     d(2026, 10, 20),
   );
   for (final (day, cents, cat, nature, note) in [
-    (17, 45000, 'Comida fuera', Nature.variable, 'Tacos'),
-    (18, 12000, 'Comida fuera', Nature.variable, 'Café'),
-    (18, 124530, 'Súper y despensa', Nature.variable, null),
+    (17, 45000, 'Restaurantes', Nature.variable, 'Tacos'),
+    (18, 12000, 'Restaurantes', Nature.variable, 'Café'),
+    (18, 124530, 'Despensa', Nature.variable, null),
     (19, 80000, 'Regalos', Nature.oneTime, 'Cumpleaños de mamá'),
   ]) {
     await s.saveTxn(
@@ -73,9 +73,9 @@ Future<void> seedMonth(AppState s) async {
     );
   }
   for (final (cat, budget) in [
-    ('Comida fuera', 50000),
-    ('Súper y despensa', 200000),
-    ('Transporte', 100000),
+    ('Restaurantes', 50000),
+    ('Despensa', 200000),
+    ('Transporte público', 100000),
   ]) {
     final c = s.categories.firstWhere((c) => c.name == cat);
     await s.repo.updateCategory(c.copyWith(budgetCents: () => budget));
@@ -178,8 +178,12 @@ void main() {
       expect(tester.getSize(find.byWidget(e.widget)).height, 14);
     }
     await scrollDown(tester, inMonth('Te pasaste por \$70.00'), 300);
-    // Transporte: con presupuesto y sin gasto.
-    expect(inMonth(r'$0.00 de $1,000'), findsOneWidget);
+    // Transporte público: con presupuesto y sin gasto (y su grupo,
+    // Transporte, con la suma de los presupuestos de sus subcategorías).
+    expect(inMonth(r'$0.00 de $1,000'), findsNWidgets(2));
+    // Comida: Restaurantes $570 de $500 (el grupo no repite "Te pasaste").
+    expect(inMonth('Comida'), findsOneWidget);
+    expect(inMonth('Te pasaste por \$70.00'), findsOneWidget);
   });
 
   testWidgets('una categoría de Análisis > Mes abre Movimientos filtrado', (
@@ -187,9 +191,9 @@ void main() {
   ) async {
     final state = await pumpApp(tester, seed: seedMonth);
     await tapAndSettle(tester, navItem('Análisis'));
-    await scrollDown(tester, inMonth('Comida fuera'), 300);
-    await tapAndSettle(tester, inMonth('Comida fuera'));
-    expect(state.filter.categoryId, categoryId(state, 'Comida fuera'));
+    await scrollDown(tester, inMonth('Restaurantes'), 300);
+    await tapAndSettle(tester, inMonth('Restaurantes'));
+    expect(state.filter.categoryId, categoryId(state, 'Restaurantes'));
     expect(textIn(MovementsScreen, 'Tacos'), findsOneWidget);
     expect(textIn(MovementsScreen, 'Cumpleaños de mamá'), findsNothing);
   });

@@ -153,7 +153,8 @@ void main() {
 
     await tapAndSettle(tester, find.text('Registrar compra'));
     await tester.enterText(find.byKey(amountField), '1,200');
-    await tapAndSettle(tester, find.text('Súper y despensa'));
+    await tapAndSettle(tester, find.text('Hogar'));
+    await tapAndSettle(tester, find.text('Despensa'));
     expect(
       find.text('Compra con la tarjeta: sube su saldo y cuenta como gasto.'),
       findsOneWidget,

@@ -117,7 +117,7 @@ void main() {
           s,
           date: s.today,
           cents: 120000,
-          category: 'Súper y despensa',
+          category: 'Despensa',
         ).copyWith(debtId: () => card.id),
       );
       expect(status(card).balanceCents, 420000);
@@ -262,7 +262,7 @@ void main() {
           s,
           date: s.today,
           cents: 12000,
-          category: 'Comida fuera',
+          category: 'Restaurantes',
         ).copyWith(debtId: () => card.id),
       );
       final bytes = await Backup.toJsonBytes(s.repo);

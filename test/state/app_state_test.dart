@@ -29,7 +29,7 @@ void main() {
 
   test('guardar un movimiento nuevo y luego editarlo', () async {
     await state.saveTxn(
-      txn(state, date: d(2026, 10, 19), cents: 12345, category: 'Comida fuera'),
+      txn(state, date: d(2026, 10, 19), cents: 12345, category: 'Restaurantes'),
     );
     expect(state.txns, hasLength(1));
     final saved = state.txns.single;
@@ -45,7 +45,7 @@ void main() {
 
   test('borrar quita el movimiento de memoria antes de tocar la BD', () async {
     await state.saveTxn(
-      txn(state, date: d(2026, 10, 19), cents: 5000, category: 'Transporte'),
+      txn(state, date: d(2026, 10, 19), cents: 5000, category: 'Transporte público'),
     );
     final t = state.txns.single;
 
@@ -86,7 +86,7 @@ void main() {
             state,
             date: date,
             cents: 850000,
-            category: 'Vivienda',
+            category: 'Renta',
             nature: Nature.fixed,
           ),
           frequency: f,
@@ -136,7 +136,7 @@ void main() {
     Recurring renta({DateTime? start}) => Recurring(
       name: 'Renta',
       kind: TxnKind.expense,
-      categoryId: categoryId(s, 'Vivienda'),
+      categoryId: categoryId(s, 'Renta'),
       amountCents: 850000,
       frequency: Frequency.monthly,
       day: (start ?? d(2026, 8, 15)).day,

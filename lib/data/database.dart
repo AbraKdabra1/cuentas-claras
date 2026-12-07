@@ -8,7 +8,7 @@ const String kDbFileName = 'cuentas_claras.db';
 
 /// Versión actual del esquema. Para cambiarlo: súbela y agrega la migración
 /// correspondiente en [_migrations]; nunca borres ni recrees tablas con datos.
-const int kDbVersion = 6;
+const int kDbVersion = 7;
 
 /// Datos de la v5 (CLAUDE.md §5f): los ingresos fijos quincenales pasan a
 /// cobro manual y, si no hay periodos, el primero empieza en el último
@@ -41,6 +41,130 @@ LIMIT 1''',
     'income_txn_id': last.first['id'],
     'carry_cents': 0,
   });
+}
+
+/// Nombre de una categoría general de la v1 que se queda como subcategoría
+/// de su grupo: sin lo de los paréntesis y, si así se llama el grupo,
+/// "Otros" (para no ver "Salud › Salud"). "Servicios (luz, agua, gas,
+/// internet)" queda "Servicios"; "Vehículo (moto/auto)" en Vehículo, "Otros".
+String keptSubcategoryName(String oldName, String groupName) {
+  final base = oldName.replaceFirst(RegExp(r'\s*\(.*\)\s*$'), '').trim();
+  return base == groupName ? 'Otros' : base;
+}
+
+/// Datos de la v7 (CLAUDE.md §5n): agrupa las categorías de gastos de la v1
+/// en [kCategoryGroupsV7]. Las que se convierten en subcategoría se
+/// renombran y conservan sus movimientos; las generales que se reparten se
+/// quedan como subcategoría si tienen movimientos, fijos o presupuesto (con
+/// [keptSubcategoryName]), y si no se borran. Las demás (Mascotas, Regalos… y las propias de Abraham)
+/// quedan como principales sin subcategorías, después de los grupos. Lo usan
+/// la migración v7, la restauración de respaldos viejos y "Borrar todo". No
+/// hace nada si ya hay subcategorías.
+Future<void> applyCategoryGroupsV7(DatabaseExecutor db) async {
+  final grouped = Sqflite.firstIntValue(
+    await db.rawQuery(
+      'SELECT COUNT(*) FROM categories WHERE parent_id IS NOT NULL',
+    ),
+  );
+  if ((grouped ?? 0) > 0) return;
+
+  // Las de la v1 por nombre, antes de crear grupos que se llaman igual
+  // (Transporte, Salud, Suscripciones).
+  final old = <String, Map<String, Object?>>{};
+  for (final row in await db.query(
+    'categories',
+    where: "kind = 'expense' AND parent_id IS NULL",
+  )) {
+    old.putIfAbsent(row['name']! as String, () => row);
+  }
+  Future<bool> used(int id) async =>
+      (Sqflite.firstIntValue(
+            await db.rawQuery(
+              'SELECT (SELECT COUNT(*) FROM txns WHERE category_id = ?)'
+              ' + (SELECT COUNT(*) FROM recurring WHERE category_id = ?)',
+              [id, id],
+            ),
+          ) ??
+          0) >
+      0;
+
+  final groupIds = <int>[];
+  for (final (gi, g) in kCategoryGroupsV7.indexed) {
+    final groupId = await db.insert('categories', {
+      'name': g.name,
+      'kind': 'expense',
+      'icon': g.icon,
+      'color': g.color,
+      'sort': gi,
+      'archived': 0,
+    });
+    groupIds.add(groupId);
+    for (final (si, sub) in g.subs.indexed) {
+      final from = sub.from == null ? null : old[sub.from];
+      if (from != null) {
+        await db.update(
+          'categories',
+          {
+            'name': sub.name,
+            'icon': sub.icon,
+            'color': g.color,
+            'sort': si,
+            'parent_id': groupId,
+          },
+          where: 'id = ?',
+          whereArgs: [from['id']],
+        );
+      } else {
+        await db.insert('categories', {
+          'name': sub.name,
+          'kind': 'expense',
+          'icon': sub.icon,
+          'color': g.color,
+          'sort': si,
+          'archived': 0,
+          'parent_id': groupId,
+        });
+      }
+    }
+    for (final (ri, name) in g.replaces.indexed) {
+      final row = old[name];
+      if (row == null) continue;
+      final id = row['id']! as int;
+      if (row['budget_cents'] != null || await used(id)) {
+        await db.update(
+          'categories',
+          {
+            'name': keptSubcategoryName(name, g.name),
+            'color': g.color,
+            'sort': g.subs.length + ri,
+            'parent_id': groupId,
+          },
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      } else {
+        await db.delete('categories', where: 'id = ?', whereArgs: [id]);
+      }
+    }
+  }
+  // Las principales que quedan sin grupo van después de los grupos.
+  final rest = await db.query(
+    'categories',
+    columns: ['id'],
+    where:
+        "kind = 'expense' AND parent_id IS NULL "
+        'AND id NOT IN (${List.filled(groupIds.length, '?').join(', ')})',
+    whereArgs: groupIds,
+    orderBy: 'sort, id',
+  );
+  for (final (i, row) in rest.indexed) {
+    await db.update(
+      'categories',
+      {'sort': groupIds.length + i},
+      where: 'id = ?',
+      whereArgs: [row['id']],
+    );
+  }
 }
 
 /// Crea la categoría "Ahorro" (tipo apartado) si no hay ninguna de ese tipo.
@@ -167,6 +291,8 @@ CREATE TABLE card_cycles(
   UNIQUE(debt_id, cut_date)
 )''',
   ],
+  // v7: subcategorías (fase 17, §5n). Después corre [applyCategoryGroupsV7].
+  7: ['ALTER TABLE categories ADD COLUMN parent_id INTEGER'],
 };
 
 Future<void> _migrate(
@@ -180,6 +306,7 @@ Future<void> _migrate(
       await db.execute(sql);
     }
     if (v == 5) await applyPeriodsV5(db, clock());
+    if (v == 7) await applyCategoryGroupsV7(db);
   }
 }
 
@@ -207,7 +334,8 @@ Future<Database> openAppDatabase({
           batch.execute(sql);
         }
         for (final c in seedCategories()) {
-          batch.insert('categories', c.toMap());
+          // La columna parent_id llega hasta la v7.
+          batch.insert('categories', c.toMap()..remove('parent_id'));
         }
         await batch.commit(noResult: true);
         await _migrate(db, 1, version, clock);

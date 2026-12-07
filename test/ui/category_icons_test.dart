@@ -8,4 +8,13 @@ void main() {
       expect(kCategoryIcons.containsKey(c.icon), isTrue, reason: c.name);
     }
   });
+
+  test('los grupos y subcategorías de la v7 también', () {
+    for (final g in kCategoryGroupsV7) {
+      expect(kCategoryIcons.containsKey(g.icon), isTrue, reason: g.name);
+      for (final s in g.subs) {
+        expect(kCategoryIcons.containsKey(s.icon), isTrue, reason: s.name);
+      }
+    }
+  });
 }

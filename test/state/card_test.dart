@@ -54,7 +54,7 @@ void main() {
       s,
       date: date,
       cents: cents,
-      category: 'Súper y despensa',
+      category: 'Despensa',
     ).copyWith(debtId: () => card.id),
   );
 
@@ -287,10 +287,10 @@ void main() {
       'ciclo por fecha', () async {
     final card = await addCard();
     await s.saveTxn(
-      txn(s, date: d(2026, 10, 20), cents: 80000, category: 'Comida fuera'),
+      txn(s, date: d(2026, 10, 20), cents: 80000, category: 'Restaurantes'),
     );
     await s.saveTxn(
-      txn(s, date: d(2026, 10, 5), cents: 30000, category: 'Comida fuera'),
+      txn(s, date: d(2026, 10, 5), cents: 30000, category: 'Restaurantes'),
     );
     expect(status(card).open!.estimate, 0);
 
@@ -313,7 +313,7 @@ void main() {
         s,
         date: d(2026, 10, 5),
         cents: 30000,
-        category: 'Comida fuera',
+        category: 'Restaurantes',
       ).copyWith(debtId: () => card.id),
     );
     final st = status(card);

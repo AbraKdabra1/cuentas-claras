@@ -18,7 +18,7 @@ void main() {
       Recurring(
         name: 'Canva',
         kind: TxnKind.expense,
-        categoryId: categoryId(s, 'Suscripciones'),
+        categoryId: categoryId(s, 'Streaming'),
         amountCents: 15000,
         frequency: Frequency.monthly,
         day: 3,

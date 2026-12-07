@@ -105,8 +105,73 @@ class AppState extends ChangeNotifier {
   /// un movimiento viejo). Los retiros usan las categorías de ahorro.
   List<Category> categoriesFor(TxnKind kind, {int? including}) => [
     for (final c in _categories)
-      if (c.kind == kind.categoryKind && (!c.archived || c.id == including)) c,
+      if (c.kind == kind.categoryKind &&
+          (!c.archived || c.id == including || c.id == _parentIdOf(including)))
+        c,
   ];
+
+  int? _parentIdOf(int? id) => id == null ? null : _categoryById[id]?.parentId;
+
+  // ------------------------------------------------------ subcategorías (§5n)
+
+  /// Subcategorías de una categoría, en orden (las archivadas solo si
+  /// `withArchived`).
+  List<Category> subcategoriesOf(int id, {bool withArchived = false}) => [
+    for (final c in _categories)
+      if (c.parentId == id && (withArchived || !c.archived)) c,
+  ];
+
+  /// ¿Es una principal con subcategorías activas? Esas no reciben
+  /// movimientos: se elige una de sus subcategorías.
+  bool hasSubcategories(int id) =>
+      _categories.any((c) => c.parentId == id && !c.archived);
+
+  /// La principal de una subcategoría (o `null`).
+  Category? parentOf(Category c) {
+    final p = c.parentId;
+    return p == null ? null : _categoryById[p];
+  }
+
+  /// "Hogar › Despensa" para una subcategoría; el nombre para una principal.
+  String categoryLabel(int id) {
+    final c = _categoryById[id];
+    if (c == null) return '';
+    final p = parentOf(c);
+    return p == null ? c.name : '${p.name} › ${c.name}';
+  }
+
+  /// Las subcategorías usadas más recientemente de ese tipo (para elegirlas
+  /// en un toque al capturar). Solo subcategorías activas: las principales sin
+  /// subcategorías ya están a un toque.
+  List<int> recentSubcategoryIds(TxnKind kind, {int limit = 6}) {
+    final out = <int>[];
+    for (final t in _txns) {
+      if (t.kind.categoryKind != kind.categoryKind) continue;
+      final c = _categoryById[t.categoryId];
+      if (c == null || c.parentId == null || c.archived) continue;
+      if (out.contains(c.id)) continue;
+      out.add(c.id!);
+      if (out.length == limit) break;
+    }
+    return out;
+  }
+
+  /// Filtro de Movimientos por categoría; una principal incluye a sus
+  /// subcategorías.
+  TxnFilter categoryFilter(int? id, {TxnKind? kind}) => TxnFilter(
+    kind: kind,
+    categoryId: id,
+    includeIds: id == null
+        ? const {}
+        : {for (final c in subcategoriesOf(id, withArchived: true)) c.id!},
+  );
+
+  /// Pasa los movimientos y fijos de una categoría a otra.
+  Future<int> moveCategoryUsage(int fromId, int toId) async {
+    final n = await repo.moveCategoryUsage(fromId, toId);
+    await reload();
+    return n;
+  }
 
   /// Saldo apartado de siempre: apartados menos retiros.
   int get savedBalance => netSaved(_txns);
@@ -268,15 +333,32 @@ class AppState extends ChangeNotifier {
 
   // ------------------------------------------------------------- categorías
 
-  /// Guarda una categoría nueva (al final de su tipo) o editada.
+  /// Guarda una categoría nueva (al final de su grupo) o editada. Si es una
+  /// subcategoría de una principal que tenía movimientos propios, se los
+  /// lleva (§5n); si se reactiva y su principal estaba archivada, también la
+  /// reactiva.
   Future<void> saveCategory(Category c) async {
-    if (c.id == null) {
+    var cat = c;
+    var id = cat.id;
+    final oldParent = id == null ? null : _categoryById[id]?.parentId;
+    if (id == null || oldParent != cat.parentId) {
       final last = _categories
-          .where((x) => x.kind == c.kind)
+          .where((x) => x.kind == cat.kind && x.parentId == cat.parentId)
           .fold(-1, (m, x) => x.sort > m ? x.sort : m);
-      await repo.insertCategory(c.copyWith(sort: last + 1));
+      cat = cat.copyWith(sort: last + 1);
+    }
+    if (id == null) {
+      id = await repo.insertCategory(cat);
     } else {
-      await repo.updateCategory(c);
+      await repo.updateCategory(cat);
+    }
+    final parentId = cat.parentId;
+    if (parentId != null) {
+      await repo.moveParentUsageTo(parentId, id);
+      final parent = _categoryById[parentId];
+      if (!cat.archived && parent != null && parent.archived) {
+        await repo.updateCategory(parent.copyWith(archived: false));
+      }
     }
     await reload();
   }

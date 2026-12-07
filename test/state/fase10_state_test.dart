@@ -12,7 +12,7 @@ import '../support/test_state.dart';
 Recurring canva(AppState s) => Recurring(
   name: 'Canva',
   kind: TxnKind.expense,
-  categoryId: categoryId(s, 'Suscripciones'),
+  categoryId: categoryId(s, 'Streaming'),
   amountCents: 15000,
   frequency: Frequency.monthly,
   day: 3,
@@ -92,7 +92,7 @@ void main() {
     tearDown(() => s.repo.close());
 
     Future<void> addTxn() =>
-        s.saveTxn(txn(s, date: s.today, cents: 4500, category: 'Comida fuera'));
+        s.saveTxn(txn(s, date: s.today, cents: 4500, category: 'Restaurantes'));
 
     test('sin movimientos no hay nada que respaldar', () async {
       expect(await s.runAutoBackupIfDue(), isNull);

@@ -43,7 +43,9 @@ void main() {
       version: 1,
     );
     expect(await v1.getVersion(), 1);
-    final catCount = (await v1.query('categories')).length;
+    final incomeCount =
+        (await v1.query('categories', where: "kind = 'income'")).length;
+    // La primera de la v1 es "Vivienda".
     final catId = (await v1.query('categories', limit: 1)).first['id'];
     await v1.insert('txns', {
       'date': '2026-10-01',
@@ -69,10 +71,14 @@ void main() {
 
     final repo = await Repository.open(factory: databaseFactoryFfi, path: path);
     expect(await repo.db.getVersion(), kDbVersion);
-    // Las de antes, más "Ahorro" (tipo apartado) que agrega la v3.
+    // Las de ingresos igual, "Ahorro" (tipo apartado) de la v3 y, en la v7,
+    // "Vivienda" (con su movimiento y su fijo) pasa a ser Hogar › Renta.
     final cats = await repo.getCategories();
-    expect(cats, hasLength(catCount + 1));
+    expect(cats.where((c) => c.kind == TxnKind.income), hasLength(incomeCount));
     expect(cats.where((c) => c.kind == TxnKind.saving).single.name, 'Ahorro');
+    final renta = cats.firstWhere((c) => c.id == catId);
+    expect(renta.name, 'Renta');
+    expect(cats.firstWhere((c) => c.id == renta.parentId).name, 'Hogar');
     final t = (await repo.getAllTxns()).single;
     expect(t.amountCents, 12345);
     expect(t.note, 'Antes de migrar');
@@ -118,9 +124,10 @@ void main() {
     await v4.close();
   });
 
-  /// Sumas de control de una BD: cuántas filas y cuántos centavos.
+  /// Sumas de control de una BD: cuántas filas y cuántos centavos. Sin
+  /// categorías: la v7 reagrupa las de gastos (§5n, su prueba va aparte).
   Future<Map<String, Object?>> totals(Database db) async => {
-    for (final t in ['categories', 'recurring', 'txns', 'set_asides'])
+    for (final t in ['recurring', 'txns', 'set_asides'])
       t: (await db.query(t)).length,
     'cents': (await db.rawQuery('SELECT SUM(amount_cents) AS s FROM txns'))
         .first['s'],
@@ -312,7 +319,7 @@ void main() {
         path: path,
         clock: () => DateTime(2026, 10, 31, 10),
       );
-      expect(await repo.db.getVersion(), 6);
+      expect(await repo.db.getVersion(), kDbVersion);
       expect(await totals(repo.db), before);
       expect(await repo.db.query('debt_moves'), moves);
       final debt = (await repo.getDebts()).single;

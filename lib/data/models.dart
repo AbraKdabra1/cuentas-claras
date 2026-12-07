@@ -60,11 +60,18 @@ class Category {
     this.budgetCents,
     this.sort = 0,
     this.archived = false,
+    this.parentId,
   });
 
   final int? id;
   final String name;
   final TxnKind kind;
+
+  /// Categoría principal de una subcategoría (§5n); `null` = principal. Solo
+  /// hay dos niveles, y una categoría con subcategorías no tiene movimientos
+  /// propios: todo movimiento va a una subcategoría o a una principal sin
+  /// subcategorías.
+  final int? parentId;
 
   /// Clave del mapa de íconos de la UI.
   final String icon;
@@ -86,6 +93,7 @@ class Category {
     int? Function()? budgetCents,
     int? sort,
     bool? archived,
+    int? Function()? parentId,
   }) => Category(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -95,6 +103,7 @@ class Category {
     budgetCents: budgetCents != null ? budgetCents() : this.budgetCents,
     sort: sort ?? this.sort,
     archived: archived ?? this.archived,
+    parentId: parentId != null ? parentId() : this.parentId,
   );
 
   Map<String, Object?> toMap() => {
@@ -106,6 +115,7 @@ class Category {
     'budget_cents': budgetCents,
     'sort': sort,
     'archived': archived ? 1 : 0,
+    'parent_id': parentId,
   };
 
   factory Category.fromMap(Map<String, Object?> m) => Category(
@@ -117,6 +127,7 @@ class Category {
     budgetCents: _intOrNull(m['budget_cents']),
     sort: _intOrNull(m['sort']) ?? 0,
     archived: (_intOrNull(m['archived']) ?? 0) != 0,
+    parentId: _intOrNull(m['parent_id']),
   );
 }
 

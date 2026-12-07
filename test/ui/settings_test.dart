@@ -98,7 +98,7 @@ void main() {
     final state = await pumpApp(
       tester,
       seed: (s) => s.saveTxn(
-        txn(s, date: s.today, cents: 45000, category: 'Comida fuera'),
+        txn(s, date: s.today, cents: 45000, category: 'Restaurantes'),
       ),
     );
     await openSettings(tester);
@@ -111,7 +111,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('category-name')),
-      'Gimnasio',
+      'Natación',
     );
     await tapAndSettle(tester, find.byIcon(Icons.fitness_center_rounded));
     await tester.enterText(
@@ -121,13 +121,13 @@ void main() {
     await tapAndSettle(tester, find.text('Guardar categoría'));
     tester.view.resetViewInsets();
     await tester.pumpAndSettle();
-    final gym = state.categories.firstWhere((c) => c.name == 'Gimnasio');
+    final gym = state.categories.firstWhere((c) => c.name == 'Natación');
     expect(gym.icon, 'fitness');
     expect(gym.budgetCents, 50000);
     expect(gym.kind, TxnKind.expense);
     await scrollDown(
       tester,
-      find.text('Gimnasio'),
+      find.text('Natación'),
       300,
       scrollable: categoryList,
     );
@@ -137,7 +137,7 @@ void main() {
     await tapAndSettle(tester, find.byTooltip('Nueva categoría'));
     await tester.enterText(
       find.byKey(const ValueKey('category-name')),
-      'GIMNASIO',
+      'NATACION',
     );
     await tapAndSettle(tester, find.text('Guardar categoría'));
     expect(find.text('Ya tienes una categoría con ese nombre'), findsOneWidget);
@@ -147,15 +147,15 @@ void main() {
     // Con movimientos se archiva; luego se reactiva.
     await scrollDown(
       tester,
-      find.text('Comida fuera'),
+      find.text('Restaurantes'),
       -300,
       scrollable: categoryList,
     );
-    await tapAndSettle(tester, find.text('Comida fuera'));
+    await tapAndSettle(tester, find.text('Restaurantes'));
     await tapAndSettle(tester, find.text('Eliminar'));
     await tapAndSettle(tester, textIn(AlertDialog, 'Archivar'));
     expect(find.text('Categoría archivada'), findsOneWidget);
-    final comida = state.categories.firstWhere((c) => c.name == 'Comida fuera');
+    final comida = state.categories.firstWhere((c) => c.name == 'Restaurantes');
     expect(comida.archived, isTrue);
     await scrollDown(
       tester,
@@ -163,12 +163,12 @@ void main() {
       300,
       scrollable: categoryList,
     );
-    await tapAndSettle(tester, find.text('Comida fuera'));
+    await tapAndSettle(tester, find.text('Comida › Restaurantes'));
     await tapAndSettle(tester, textIn(CategoryEditorSheet, 'Archivada'));
     await tapAndSettle(tester, find.text('Guardar cambios'));
     expect(find.text('Categoría reactivada'), findsOneWidget);
     expect(
-      state.categories.firstWhere((c) => c.name == 'Comida fuera').archived,
+      state.categories.firstWhere((c) => c.name == 'Restaurantes').archived,
       isFalse,
     );
 

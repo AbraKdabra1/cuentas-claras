@@ -31,18 +31,18 @@ Future<void> seedYear(AppState s) async {
   );
   for (final m in [9, 10]) {
     await add(m, 1500000, 'Sueldo', kind: TxnKind.income, nature: Nature.fixed);
-    await add(m, 850000, 'Vivienda', nature: Nature.fixed);
+    await add(m, 850000, 'Renta', nature: Nature.fixed);
   }
-  await add(9, 300000, 'Súper y despensa');
+  await add(9, 300000, 'Despensa');
   for (final (cents, cat) in [
-    (124530, 'Súper y despensa'),
-    (57000, 'Comida fuera'),
-    (40000, 'Transporte'),
-    (30000, 'Salud'),
-    (20000, 'Escuela'),
+    (124530, 'Despensa'),
+    (57000, 'Restaurantes'),
+    (40000, 'Transporte público'),
+    (30000, 'Consultas'),
+    (20000, 'Colegiatura'),
     (15000, 'Mascotas'),
-    (10000, 'Entretenimiento'),
-    (5000, 'Ropa y cuidado personal'),
+    (10000, 'Salidas'),
+    (5000, 'Ropa'),
   ]) {
     await add(10, cents, cat);
   }
@@ -78,11 +78,14 @@ void main() {
     final othersRow = find
         .ancestor(of: inAnalysis('Otras'), matching: find.byType(Row))
         .first;
-    // Mascotas 150 + Entretenimiento 100 + Ropa 50.
+    // La dona suma por categoría principal (§5n): Renta y Despensa van en
+    // Hogar. Otras = Ocio 100 + Personal 50.
     expect(
-      find.descendant(of: othersRow, matching: find.text(r'$300.00')),
+      find.descendant(of: othersRow, matching: find.text(r'$150.00')),
       findsOneWidget,
     );
+    expect(inAnalysis('Hogar'), findsOneWidget);
+    expect(inAnalysis('Renta'), findsNothing);
     await scrollDown(tester, find.byType(LineChart), 300);
     expect(inAnalysis('Ahorro acumulado · hasta octubre'), findsOneWidget);
 

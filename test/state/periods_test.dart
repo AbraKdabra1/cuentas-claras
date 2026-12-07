@@ -18,7 +18,7 @@ void main() {
   tearDown(() => s.repo.close());
 
   Future<void> spend(DateTime date, int cents) =>
-      s.saveTxn(txn(s, date: date, cents: cents, category: 'Comida fuera'));
+      s.saveTxn(txn(s, date: date, cents: cents, category: 'Restaurantes'));
 
   Future<({Period opened, Period? closed})> pay(DateTime date, int cents) =>
       s.registerPayday(cents: cents, date: date);
@@ -238,7 +238,7 @@ void main() {
       for (final r in [
         fixed(
           'Netflix',
-          'Suscripciones',
+          'Streaming',
           21900,
           Frequency.monthly,
           d(2026, 10, 20),
@@ -251,7 +251,7 @@ void main() {
           d(2026, 10, 25),
           kind: TxnKind.saving,
         ),
-        fixed('Renta', 'Vivienda', 850000, Frequency.monthly, d(2026, 11, 1)),
+        fixed('Renta', 'Renta', 850000, Frequency.monthly, d(2026, 11, 1)),
       ]) {
         await s.saveRecurring(r);
       }
@@ -303,7 +303,7 @@ void main() {
       await s.saveRecurring(
         fixed(
           'Netflix',
-          'Suscripciones',
+          'Streaming',
           21900,
           Frequency.monthly,
           d(2026, 10, 20),
@@ -321,7 +321,7 @@ void main() {
       await s.saveRecurring(
         fixed(
           'Netflix',
-          'Suscripciones',
+          'Streaming',
           21900,
           Frequency.monthly,
           d(2026, 10, 25),
