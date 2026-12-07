@@ -6,7 +6,6 @@ import 'package:cuentas_claras/ui/screens/savings_screen.dart';
 import 'package:cuentas_claras/ui/screens/summary_screen.dart';
 import 'package:cuentas_claras/ui/sheets/txn_editor.dart';
 import 'package:cuentas_claras/ui/widgets/form_fields.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/harness.dart';
