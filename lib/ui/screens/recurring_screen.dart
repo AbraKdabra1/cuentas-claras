@@ -18,13 +18,16 @@ import '../widgets/charts.dart';
 import '../widgets/collapsible_section.dart';
 import '../widgets/common.dart';
 import '../widgets/form_fields.dart';
-import 'debts_view.dart';
 
-/// Pestaña Fijos (CLAUDE.md §5g): bandas plegables con la quincena y sus
-/// palomitas, los gastos, ingresos y apartados fijos, las deudas y los
-/// totales del mes. El botón + (de la barra) crea un fijo.
+/// Fijos (CLAUDE.md §5g; dentro de Movimientos desde la fase 18, §5o):
+/// bandas plegables con la quincena y sus palomitas, los gastos, ingresos y
+/// apartados fijos y los totales del mes. Las deudas están en Dinero. El
+/// botón flotante crea un fijo.
 class RecurringScreen extends StatelessWidget {
-  const RecurringScreen({super.key});
+  const RecurringScreen({super.key, this.title});
+
+  /// Título de la barra (en la pestaña, el selector Movimientos | Fijos).
+  final Widget? title;
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +76,7 @@ class RecurringScreen extends StatelessWidget {
 
     return Column(
       children: [
-        AppBar(title: const Text('Fijos')),
+        AppBar(title: title ?? const Text('Fijos')),
         Expanded(
           child: ListView(
             // Espacio para que el botón + no tape lo último.
@@ -88,13 +91,6 @@ class RecurringScreen extends StatelessWidget {
                 band(Sections.fixedIncome, 'Ingresos fijos', incomes),
               if (savings.isNotEmpty)
                 band(Sections.fixedSavings, 'Apartados fijos', savings),
-              const CollapsibleSection(
-                id: Sections.debts,
-                title: 'Deudas',
-                trailing: AddDebtButton(),
-                padChild: false,
-                child: DebtsBand(),
-              ),
               if (all.isNotEmpty)
                 CollapsibleSection(
                   id: Sections.fixedMonthly,
@@ -109,7 +105,7 @@ class RecurringScreen extends StatelessWidget {
   }
 }
 
-/// Sin fijos todavía (la banda de Deudas sigue debajo).
+/// Sin fijos todavía.
 class _NoFixed extends StatelessWidget {
   const _NoFixed();
 

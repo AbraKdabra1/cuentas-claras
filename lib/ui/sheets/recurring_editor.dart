@@ -7,6 +7,7 @@ import '../../core/recurrence.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
+import '../widgets/account_widgets.dart';
 import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
@@ -45,6 +46,11 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
   late TxnKind _kind;
   int? _categoryId;
   int? _debtId;
+
+  /// Cuentas de sus movimientos (§5o); `null` = la principal (o la primera
+  /// de ahorro, en el destino de un apartado) al generarse.
+  int? _accountId;
+  int? _toAccountId;
   late Frequency _frequency;
   late DateTime _start;
   DateTime? _end;
@@ -74,6 +80,8 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
     _kind = r?.kind ?? TxnKind.expense;
     _categoryId = r?.categoryId;
     _debtId = r?.debtId;
+    _accountId = r?.accountId;
+    _toAccountId = r?.toAccountId;
     _frequency = r?.frequency ?? Frequency.monthly;
     _start = r?.startDate ?? _state.today;
     _end = r?.endDate;
@@ -93,6 +101,10 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
   }
 
   void _setKind(TxnKind kind) => setState(() {
+    if (_kind != kind) {
+      _accountId = null;
+      _toAccountId = null;
+    }
     _kind = kind;
     final id = _categoryId;
     if (id != null && _state.categoryById(id)?.kind != kind) {
@@ -100,6 +112,63 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
     }
     _suggestManual();
   });
+
+  /// Compras con la tarjeta: a crédito, sin cuenta.
+  bool get _isCardPurchase =>
+      _kind == TxnKind.expense &&
+      _state.debtById(_debtId ?? -1)?.type == DebtType.card;
+
+  /// Cuenta de sus pagos (§5o): la elegida o, sin elegir, la principal (y
+  /// la primera de ahorro como destino de un apartado).
+  List<Widget> _accountFields(AppState state) {
+    if (_isCardPurchase || !state.hasAccounts) return const [];
+    final defaults = state.defaultAccountsFor(_kind);
+    final current = {_accountId, _toAccountId};
+    List<Account> options(bool Function(Account a) test) => [
+      for (final a in state.accounts)
+        if (test(a) && (!a.archived || current.contains(a.id))) a,
+    ];
+    Widget picker(
+      String label,
+      List<Account> accounts,
+      int? selected,
+      ValueChanged<int?> onSelected,
+    ) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionLabel(label),
+        AccountChips(
+          key: ValueKey('recurring-account-$label'),
+          accounts: accounts,
+          selectedId: selected,
+          onSelected: (id) => setState(() => onSelected(id)),
+        ),
+      ],
+    );
+    switch (_kind) {
+      case TxnKind.income || TxnKind.expense || TxnKind.withdrawal:
+        return [
+          picker(
+            _kind == TxnKind.income ? 'A la cuenta' : 'Cuenta',
+            options((_) => true),
+            _accountId ?? defaults.from,
+            (id) => _accountId = id,
+          ),
+        ];
+      case TxnKind.saving:
+        final to = options((a) => a.type.isSaving);
+        return [
+          picker(
+            'De',
+            options((a) => !a.type.isSaving),
+            _accountId ?? defaults.from,
+            (id) => _accountId = id,
+          ),
+          if (to.isNotEmpty)
+            picker('A', to, _toAccountId ?? defaults.to, (id) => _toAccountId = id),
+        ];
+    }
+  }
 
   void _setFrequency(Frequency f) => setState(() {
     _frequency = f;
@@ -203,6 +272,8 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
       note: old?.note,
       debtId: _kind == TxnKind.expense ? _debtId : null,
       manual: _isManual,
+      accountId: _isCardPurchase ? null : _accountId,
+      toAccountId: _kind == TxnKind.saving ? _toAccountId : null,
     );
     final nav = Navigator.of(context);
     setState(() {
@@ -360,6 +431,7 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
                 ),
               ),
         ],
+        ..._accountFields(state),
         const SectionLabel('Cada cuándo'),
         FrequencyField(value: _frequency, onChanged: _setFrequency),
         const SizedBox(height: 8),

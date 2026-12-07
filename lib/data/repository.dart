@@ -33,7 +33,22 @@ abstract final class SettingKeys {
   static const autoUpdateCheck = 'auto_update_check';
   static const lastUpdateCheck = 'last_update_check';
   static const updateDismissed = 'update_dismissed';
+
+  /// Fase 18 (§5o): cuánto de lo apartado sin cuenta ya se pasó a una cuenta
+  /// de ahorro (centavos).
+  static const savingsAbsorbed = 'savings_absorbed';
 }
+
+/// Cuentas que se usan cuando un movimiento no dice cuál (§5o): la principal
+/// (ingresos, gastos y origen de apartados) y la primera de ahorro (destino
+/// de apartados). Las archivadas y las tarjetas (compras a crédito) no
+/// llevan cuenta.
+typedef DefaultAccounts = ({
+  int? main,
+  int? saving,
+  Set<int> archived,
+  Set<int> cardDebts,
+});
 
 class BackupException implements Exception {
   BackupException(this.message);
@@ -274,22 +289,91 @@ class Repository {
     });
   }
 
+  /// Las cuentas por defecto (ver [DefaultAccounts]).
+  static Future<DefaultAccounts> defaultAccounts(DatabaseExecutor db) async {
+    final accounts = (await db.query(
+      'accounts',
+      orderBy: 'sort, id',
+    )).map(Account.fromMap).toList();
+    final active = [
+      for (final a in accounts)
+        if (!a.archived) a,
+    ];
+    final cards = await db.query(
+      'debts',
+      columns: ['id'],
+      where: "type = 'card'",
+    );
+    return (
+      main: active.where((a) => a.main && !a.type.isSaving).firstOrNull?.id,
+      saving: active.where((a) => a.type.isSaving).firstOrNull?.id,
+      archived: {
+        for (final a in accounts)
+          if (a.archived) a.id!,
+      },
+      cardDebts: {for (final r in cards) r['id']! as int},
+    );
+  }
+
+  /// Cuentas de un movimiento que no dice cuál (§5o): la que trae (si no
+  /// está archivada) o la de [DefaultAccounts]. Un gasto ligado a una
+  /// tarjeta es compra a crédito: sin cuenta.
+  static ({int? from, int? to}) resolveAccounts({
+    required TxnKind kind,
+    required int? accountId,
+    required int? toAccountId,
+    required int? debtId,
+    required DefaultAccounts defaults,
+  }) {
+    int? usable(int? id) =>
+        id == null || defaults.archived.contains(id) ? null : id;
+    if (kind == TxnKind.expense && defaults.cardDebts.contains(debtId)) {
+      return (from: null, to: null);
+    }
+    return switch (kind) {
+      TxnKind.income || TxnKind.expense => (
+        from: usable(accountId) ?? defaults.main,
+        to: null,
+      ),
+      TxnKind.saving => (
+        from: usable(accountId) ?? defaults.main,
+        to: usable(toAccountId) ?? defaults.saving,
+      ),
+      TxnKind.withdrawal => (
+        from: usable(accountId) ?? defaults.saving,
+        to: usable(toAccountId) ?? defaults.main,
+      ),
+    };
+  }
+
   /// El movimiento que registra un pago del fijo `r` en `date`.
   static Map<String, Object?> _paymentRow(
     Recurring r,
     DateTime date,
     String createdAt,
-  ) => {
-    'date': toYmd(date),
-    'kind': r.kind.code,
-    'nature': Nature.fixed.code,
-    'category_id': r.categoryId,
-    'amount_cents': r.amountCents,
-    'note': r.name,
-    'recurring_id': r.id,
-    'created_at': createdAt,
-    'debt_id': r.debtId,
-  };
+    DefaultAccounts defaults,
+  ) {
+    final accounts = resolveAccounts(
+      kind: r.kind,
+      accountId: r.accountId,
+      toAccountId: r.toAccountId,
+      debtId: r.debtId,
+      defaults: defaults,
+    );
+    return {
+      'date': toYmd(date),
+      'kind': r.kind.code,
+      'nature': Nature.fixed.code,
+      'category_id': r.categoryId,
+      'amount_cents': r.amountCents,
+      'note': r.name,
+      'recurring_id': r.id,
+      'created_at': createdAt,
+      'debt_id': r.debtId,
+      'account_id': accounts.from,
+      'to_account_id': accounts.to,
+    };
+  }
 
   /// Crea los movimientos de los fijos activos que vencieron en
   /// `(generated_until, today]` (o desde `start_date` si nunca se generó) y
@@ -304,6 +388,7 @@ class Repository {
         'recurring',
         where: 'active = 1 AND manual = 0',
       );
+      final defaults = await defaultAccounts(tx);
       var created = 0;
       for (final r in rows.map(Recurring.fromMap)) {
         final gu = r.generatedUntil;
@@ -318,7 +403,7 @@ class Repository {
           t,
         );
         for (final d in dates) {
-          await tx.insert('txns', _paymentRow(r, d, createdAt));
+          await tx.insert('txns', _paymentRow(r, d, createdAt, defaults));
         }
         created += dates.length;
         await tx.update(
@@ -338,7 +423,12 @@ class Repository {
     return db.transaction((tx) async {
       await tx.insert(
         'txns',
-        _paymentRow(r, dateOnly(today), _now().toIso8601String()),
+        _paymentRow(
+          r,
+          dateOnly(today),
+          _now().toIso8601String(),
+          await defaultAccounts(tx),
+        ),
       );
       await tx.update(
         'recurring',
@@ -493,6 +583,157 @@ class Repository {
   Future<void> deleteDebtMove(int id) =>
       db.delete('debt_moves', where: 'id = ?', whereArgs: [id]);
 
+  // ---------------------------------------------------------- cuentas (§5o)
+
+  Future<List<Account>> getAccounts() async {
+    final rows = await db.query('accounts', orderBy: 'archived, sort, id');
+    return rows.map(Account.fromMap).toList();
+  }
+
+  /// Agrega o edita una cuenta. Si queda como principal, las demás dejan de
+  /// serlo; si no queda ninguna principal activa de débito o efectivo, lo es
+  /// la primera. Devuelve su id.
+  Future<int> saveAccount(Account a) => db.transaction((tx) async {
+    final int id;
+    if (a.id == null) {
+      id = await tx.insert('accounts', a.toMap());
+    } else {
+      id = a.id!;
+      await tx.update('accounts', a.toMap(), where: 'id = ?', whereArgs: [id]);
+    }
+    if (a.main && !a.archived && !a.type.isSaving) {
+      await tx.update(
+        'accounts',
+        {'main': 0},
+        where: 'id != ?',
+        whereArgs: [id],
+      );
+    }
+    await _ensureMainAccount(tx);
+    return id;
+  });
+
+  /// Deja exactamente una principal: la marcada (activa, de débito o
+  /// efectivo) o, si no hay, la primera de esas.
+  static Future<void> _ensureMainAccount(DatabaseExecutor tx) async {
+    final spend = (await tx.query(
+      'accounts',
+      where: "archived = 0 AND type IN ('debit', 'cash')",
+      orderBy: 'sort, id',
+    )).map(Account.fromMap).toList();
+    final main = spend.where((a) => a.main).firstOrNull ?? spend.firstOrNull;
+    await tx.update(
+      'accounts',
+      {'main': 0},
+      where: main == null ? null : 'id != ?',
+      whereArgs: main == null ? null : [main.id],
+    );
+    if (main != null && !main.main) {
+      await tx.update(
+        'accounts',
+        {'main': 1},
+        where: 'id = ?',
+        whereArgs: [main.id],
+      );
+    }
+  }
+
+  static Future<bool> _accountInUse(DatabaseExecutor ex, int id) async {
+    final n = Sqflite.firstIntValue(
+      await ex.rawQuery(
+        'SELECT (SELECT COUNT(*) FROM txns '
+        'WHERE account_id = ? OR to_account_id = ?)'
+        ' + (SELECT COUNT(*) FROM account_moves WHERE account_id = ?)'
+        ' + (SELECT COUNT(*) FROM debt_moves WHERE account_id = ?)',
+        [id, id, id, id],
+      ),
+    );
+    return (n ?? 0) > 0;
+  }
+
+  /// Borra la cuenta o, si tiene movimientos, la archiva (y deja de ser la
+  /// principal). Los fijos que la usaban pasan a la principal. Devuelve
+  /// `true` si se archivó.
+  Future<bool> deleteOrArchiveAccount(int id) => db.transaction((tx) async {
+    final inUse = await _accountInUse(tx, id);
+    if (inUse) {
+      await tx.update(
+        'accounts',
+        {'archived': 1, 'main': 0},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    } else {
+      await tx.delete('accounts', where: 'id = ?', whereArgs: [id]);
+    }
+    for (final column in ['account_id', 'to_account_id']) {
+      await tx.update(
+        'recurring',
+        {column: null},
+        where: '$column = ?',
+        whereArgs: [id],
+      );
+    }
+    await _ensureMainAccount(tx);
+    return inUse;
+  });
+
+  Future<List<AccountMove>> getAccountMoves() async {
+    final rows = await db.query('account_moves', orderBy: 'date DESC, id DESC');
+    return rows.map(AccountMove.fromMap).toList();
+  }
+
+  Future<int> insertAccountMove(AccountMove m) =>
+      db.insert('account_moves', m.toMap());
+
+  /// Transferencia entre dos cuentas del mismo tipo (dos para gastar o dos de
+  /// ahorro): sale de una y entra a la otra, sin ser gasto ni apartado.
+  Future<void> insertTransfer({
+    required int fromId,
+    required int toId,
+    required int cents,
+    required DateTime date,
+    String? note,
+  }) => db.transaction((tx) async {
+    final createdAt = _now();
+    final first = await tx.insert(
+      'account_moves',
+      AccountMove(
+        accountId: fromId,
+        date: date,
+        kind: AccountMoveKind.transfer,
+        amountCents: -cents,
+        note: note,
+        createdAt: createdAt,
+      ).toMap(),
+    );
+    await tx.update(
+      'account_moves',
+      {'transfer_id': first},
+      where: 'id = ?',
+      whereArgs: [first],
+    );
+    await tx.insert(
+      'account_moves',
+      AccountMove(
+        accountId: toId,
+        date: date,
+        kind: AccountMoveKind.transfer,
+        amountCents: cents,
+        transferId: first,
+        note: note,
+        createdAt: createdAt,
+      ).toMap(),
+    );
+  });
+
+  /// Borra un movimiento de cuenta; si es una transferencia, sus dos mitades.
+  Future<void> deleteAccountMove(AccountMove m) => db.delete(
+    'account_moves',
+    where: m.transferId == null ? 'id = ?' : 'id = ? OR transfer_id = ?',
+    whereArgs: m.transferId == null ? [m.id] : [m.id, m.transferId],
+  );
+
   // ------------------------------------------------ palomitas de quincena (§5d)
 
   Future<List<SetAside>> getSetAsides() async {
@@ -634,7 +875,7 @@ class Repository {
   /// `from` y `to` (inclusivos). Los periodos de los cobros borrados se quitan
   /// al recalcular. Fijos, deudas, categorías y ajustes no cambian; los pagos
   /// fijos borrados no se vuelven a registrar (su `generated_until` sigue).
-  Future<({int txns, int debtMoves})> deleteBetween(
+  Future<({int txns, int debtMoves, int accountMoves})> deleteBetween(
     DateTime from,
     DateTime to,
   ) => db.transaction((tx) async {
@@ -642,12 +883,18 @@ class Repository {
     const where = 'date >= ? AND date <= ?';
     final txns = await tx.delete('txns', where: where, whereArgs: args);
     final moves = await tx.delete('debt_moves', where: where, whereArgs: args);
+    // Transferencias, ajustes y rendimientos de cuentas (§5o).
+    final accountMoves = await tx.delete(
+      'account_moves',
+      where: where,
+      whereArgs: args,
+    );
     await _recalcPeriods(tx);
-    return (txns: txns, debtMoves: moves);
+    return (txns: txns, debtMoves: moves, accountMoves: accountMoves);
   });
 
   /// Deja la app como recién instalada: sin movimientos, fijos, deudas,
-  /// periodos, palomitas ni ciclos, y con las categorías de fábrica (más
+  /// periodos, palomitas, ciclos ni cuentas, y con las categorías de fábrica (más
   /// "Ahorro"). Los ajustes (meta de ahorro, avisos, respaldo automático) se
   /// conservan.
   Future<void> resetAll() => db.transaction((tx) async {
@@ -661,6 +908,12 @@ class Repository {
     await batch.commit(noResult: true);
     await tx.execute(kEnsureSavingCategorySql);
     await applyCategoryGroupsV7(tx);
+    // Sin cuentas, nada de lo apartado está pasado a una (§5o).
+    await tx.delete(
+      'settings',
+      where: 'key = ?',
+      whereArgs: [SettingKeys.savingsAbsorbed],
+    );
   });
 
   // ----------------------------------------------------------------- respaldo
@@ -675,6 +928,8 @@ class Repository {
     'set_asides',
     'periods',
     'card_cycles',
+    'accounts',
+    'account_moves',
   ];
   static const backupFormat = 'cuentas_claras_backup';
   static const backupFormatVersion = 1;
@@ -725,6 +980,9 @@ class Repository {
       data['periods']!.forEach(Period.fromMap);
       // Los de antes de la v6 no traen ciclos de tarjeta: quedan vacíos.
       data['card_cycles']!.forEach(CardCycle.fromMap);
+      // Los de antes de la v8 no traen cuentas: quedan vacías.
+      data['accounts']!.forEach(Account.fromMap);
+      data['account_moves']!.forEach(AccountMove.fromMap);
     } catch (e) {
       throw BackupException('El respaldo está dañado o incompleto.');
     }

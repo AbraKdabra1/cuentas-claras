@@ -8,7 +8,7 @@ const String kDbFileName = 'cuentas_claras.db';
 
 /// Versión actual del esquema. Para cambiarlo: súbela y agrega la migración
 /// correspondiente en [_migrations]; nunca borres ni recrees tablas con datos.
-const int kDbVersion = 7;
+const int kDbVersion = 8;
 
 /// Datos de la v5 (CLAUDE.md §5f): los ingresos fijos quincenales pasan a
 /// cobro manual y, si no hay periodos, el primero empieza en el último
@@ -293,6 +293,38 @@ CREATE TABLE card_cycles(
   ],
   // v7: subcategorías (fase 17, §5n). Después corre [applyCategoryGroupsV7].
   7: ['ALTER TABLE categories ADD COLUMN parent_id INTEGER'],
+  // v8: cuentas (fase 18, §5o). No crea ninguna: las agrega Abraham.
+  8: [
+    '''
+CREATE TABLE accounts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,
+  opening_cents INTEGER NOT NULL,
+  opening_date TEXT NOT NULL,
+  gat_bp INTEGER,
+  main INTEGER NOT NULL DEFAULT 0,
+  sort INTEGER NOT NULL DEFAULT 0,
+  archived INTEGER NOT NULL DEFAULT 0,
+  note TEXT
+)''',
+    '''
+CREATE TABLE account_moves(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  transfer_id INTEGER,
+  note TEXT,
+  created_at TEXT NOT NULL
+)''',
+    'ALTER TABLE txns ADD COLUMN account_id INTEGER',
+    'ALTER TABLE txns ADD COLUMN to_account_id INTEGER',
+    'ALTER TABLE recurring ADD COLUMN account_id INTEGER',
+    'ALTER TABLE recurring ADD COLUMN to_account_id INTEGER',
+    'ALTER TABLE debt_moves ADD COLUMN account_id INTEGER',
+  ],
 };
 
 Future<void> _migrate(

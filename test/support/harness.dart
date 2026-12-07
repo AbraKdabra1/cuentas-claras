@@ -106,16 +106,29 @@ Future<void> closeScreens(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// El selector Movimientos | Fijos de la pestaña Movimientos (§5o).
+Finder viewSegment(String label) => find.descendant(
+  of: find.byType(SegmentedButton<int>),
+  matching: find.text(label),
+);
+
 /// Abre una pestaña de la barra inferior, cerrando antes lo que esté encima.
-/// "Ajustes" ya no es pestaña (§5m): se abre con el engrane de Inicio.
+/// "Ajustes" no es pestaña (§5m): se abre con el engrane de $ (Inicio).
+/// "Inicio" es la pestaña $ y "Fijos" está dentro de Movimientos (§5o).
 Future<void> openTab(WidgetTester tester, String label) async {
   await closeScreens(tester);
-  if (label == 'Ajustes') {
-    await tapAndSettle(tester, navItem('Inicio'));
-    await tapAndSettle(tester, find.byTooltip('Ajustes'));
-    return;
+  switch (label) {
+    case 'Ajustes':
+      await tapAndSettle(tester, navItem(r'$'));
+      await tapAndSettle(tester, find.byTooltip('Ajustes'));
+    case 'Inicio' || r'$':
+      await tapAndSettle(tester, navItem(r'$'));
+    case 'Movimientos' || 'Fijos':
+      await tapAndSettle(tester, navItem('Movimientos'));
+      await tapAndSettle(tester, viewSegment(label));
+    default:
+      await tapAndSettle(tester, navItem(label));
   }
-  await tapAndSettle(tester, navItem(label));
 }
 
 /// Despliega una banda plegada (su encabezado tiene el título).

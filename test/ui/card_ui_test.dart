@@ -35,7 +35,7 @@ void main() {
       tester,
       clock: () => DateTime(2026, 10, 31, 10),
     );
-    await openTab(tester, 'Fijos');
+    await openTab(tester, 'Dinero');
     await tapAndSettle(tester, find.byTooltip('Nueva deuda'));
     await tapAndSettle(tester, find.text('Tarjeta de crédito'));
     expect(find.text('Compras del ciclo sin registrar'), findsOneWidget);

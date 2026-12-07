@@ -84,6 +84,8 @@ Future<void> exportCsv(BuildContext context, {int? year}) async {
         categories: state.categories,
         recurring: state.recurring,
         debts: state.debts,
+        accounts: state.accounts,
+        accountMoves: state.accountMoves,
         year: year,
       ),
       mimeType: 'text/csv',

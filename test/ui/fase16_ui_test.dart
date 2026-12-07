@@ -14,6 +14,10 @@ void main() {
     await pumpApp(tester);
     expect(find.byType(NavigationDestination), findsNWidgets(4));
     expect(navItem('Ajustes'), findsNothing);
+    // La barra de la fase 18 (§5o): $ · Movimientos · Dinero · Análisis.
+    for (final label in [r'$', 'Movimientos', 'Dinero', 'Análisis']) {
+      expect(navItem(label), findsOneWidget);
+    }
 
     await tapAndSettle(tester, find.byTooltip('Ajustes'));
     expect(find.byType(SettingsScreen), findsOneWidget);

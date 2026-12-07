@@ -23,7 +23,10 @@ import '../widgets/txn_tile.dart';
 /// y categoría y búsqueda sin acentos. Tocar edita; mantener presionado
 /// borra (con "Deshacer").
 class MovementsScreen extends StatefulWidget {
-  const MovementsScreen({super.key});
+  const MovementsScreen({super.key, this.title});
+
+  /// Título de la barra (en la pestaña, el selector Movimientos | Fijos).
+  final Widget? title;
 
   @override
   State<MovementsScreen> createState() => _MovementsScreenState();
@@ -109,7 +112,7 @@ class _MovementsScreenState extends State<MovementsScreen> {
                   ),
                   onChanged: (_) => setState(() {}),
                 )
-              : const Text('Movimientos'),
+              : widget.title ?? const Text('Movimientos'),
           actions: [
             if (_searching)
               IconButton(

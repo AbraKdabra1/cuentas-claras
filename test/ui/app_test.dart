@@ -15,6 +15,7 @@ void main() {
     for (final tab in [
       'Movimientos',
       'Fijos',
+      'Dinero',
       'Análisis',
       'Ajustes',
       'Inicio',
@@ -68,7 +69,7 @@ void main() {
     await tester.fling(find.byType(PageView), const Offset(-300, 0), 1500);
     await tester.pumpAndSettle();
     expect(selected(), 2);
-    expect(find.byTooltip('Nuevo fijo'), findsOneWidget);
+    expect(find.byTooltip('Agregar cuenta'), findsOneWidget);
 
     await tester.fling(find.byType(PageView), const Offset(300, 0), 1500);
     await tester.pumpAndSettle();

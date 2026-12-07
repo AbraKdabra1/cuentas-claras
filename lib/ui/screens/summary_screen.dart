@@ -29,10 +29,14 @@ const paydayButtonKey = ValueKey('payday-button');
 /// Cuántos pagos próximos se ven en Inicio.
 const int kUpcomingOnHome = 4;
 
-/// Inicio (CLAUDE.md §5g): pocas cifras y de cristal. Cuánto te queda de lo
-/// que entró, cómo vas con tu ahorro y, en pequeño, los próximos pagos.
+/// La pestaña $ (Inicio; CLAUDE.md §5g y §5o): pocas cifras y de cristal.
+/// Cuánto te queda de lo que entró, cuánto tienes y debes, cómo vas con tu
+/// ahorro y, en pequeño, los próximos pagos.
 class SummaryScreen extends StatelessWidget {
-  const SummaryScreen({super.key});
+  const SummaryScreen({super.key, this.onShowMoney});
+
+  /// Abre la pestaña Dinero (desde Tienes y Debes).
+  final VoidCallback? onShowMoney;
 
   @override
   Widget build(BuildContext context) {
@@ -96,13 +100,18 @@ class SummaryScreen extends StatelessWidget {
                 _CardNotice(status: card, today: today),
               if (summary == null)
                 const _NoPeriodCard()
-              else ...[
+              else
                 _RemainingCard(summary: summary, today: today),
+              if (!isNewUser || state.hasAccounts)
+                _MoneyCards(onTap: onShowMoney),
+              if (summary != null)
                 _SavingsCard(
                   summary: summary,
                   goalPercent: state.savingsGoalPercent,
+                  totalSaved: state.hasAccounts || state.unassignedSavedCents > 0
+                      ? state.savingsTotal
+                      : null,
                 ),
-              ],
               CollapsibleSection(
                 id: Sections.upcoming,
                 title: 'Próximos pagos',
@@ -410,10 +419,17 @@ class _RemainingCard extends StatelessWidget {
 /// Barra de ahorro: lo apartado en el periodo contra la meta (el % de lo que
 /// entró que se eligió en Ajustes). Tocarla abre Ahorros.
 class _SavingsCard extends StatelessWidget {
-  const _SavingsCard({required this.summary, required this.goalPercent});
+  const _SavingsCard({
+    required this.summary,
+    required this.goalPercent,
+    this.totalSaved,
+  });
 
   final PeriodSummary summary;
   final int goalPercent;
+
+  /// Lo ahorrado en cuentas y sin cuenta (§5o); `null` = no se muestra.
+  final int? totalSaved;
 
   @override
   Widget build(BuildContext context) {
@@ -469,8 +485,86 @@ class _SavingsCard extends StatelessWidget {
                       '${formatMoneyShort(goal)} ($goalPercent % de lo que '
                       'entró)',
           ),
+          if (totalSaved case final total?)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: _Muted('Tienes ahorrado ${formatMoneyShort(total)}'),
+            ),
         ],
       ),
+    );
+  }
+}
+
+/// Tienes (en tus cuentas) y Debes (deudas y tarjetas), lado a lado (§5o).
+/// Tocarlas abre Dinero.
+class _MoneyCards extends StatelessWidget {
+  const _MoneyCards({this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final theme = Theme.of(context);
+    final colors = context.appColors;
+
+    Widget card({
+      required Key key,
+      required String label,
+      required String value,
+      required String note,
+      Color? color,
+      required EdgeInsetsGeometry margin,
+    }) => Expanded(
+      child: GlassCard(
+        key: key,
+        margin: margin,
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: theme.textTheme.labelLarge),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: kTabularFigures,
+                ),
+              ),
+            ),
+            _Muted(note),
+          ],
+        ),
+      ),
+    );
+
+    final owes = state.totalDebts;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        card(
+          key: const ValueKey('home-has'),
+          label: 'Tienes',
+          value: state.hasAccounts
+              ? formatMoneyShort(state.totalInAccounts)
+              : '—',
+          note: state.hasAccounts ? 'en tus cuentas' : 'Agrega tus cuentas',
+          margin: const EdgeInsets.fromLTRB(16, 12, 6, 0),
+        ),
+        card(
+          key: const ValueKey('home-owes'),
+          label: 'Debes',
+          value: formatMoneyShort(owes),
+          note: 'deudas y tarjetas',
+          color: owes > 0 ? colors.expense : null,
+          margin: const EdgeInsets.fromLTRB(6, 12, 16, 0),
+        ),
+      ],
     );
   }
 }

@@ -102,6 +102,9 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
 19. **Subcategorías** (pedido el 7-dic-2026, fase 17): "Hogar › Despensa". La captura elige la
     categoría y luego la subcategoría (2 toques; las recientes, 1). Presupuesto por subcategoría.
     Reglas en §5n.
+20. **Cuentas y pestaña Dinero** (pedido el 7-dic-2026, fase 18): débito, efectivo, cajas de
+    ahorro e inversión que agrega Abraham, con su saldo; transferencias; rendimiento con su GAT;
+    barra **$ · Movimientos · Dinero · Análisis** (Fijos dentro de Movimientos). Reglas en §5o.
 
 Fuera de v1 (ideas para después, no las hagas sin que las pida): bloqueo con PIN/huella,
 recordatorio diario para registrar gastos, widget de pantalla de inicio, exportar .xlsx real,
@@ -812,6 +815,115 @@ abierto.
 - **CSV:** columnas "Categoría" (la principal) y "Subcategoría".
 - **Ajustes:** "N de gastos (M subcategorías) · N de ingresos · N de ahorro".
 
+## 5o. Cuentas, pestaña Dinero y pestaña $ (fase 18; pedido el 7-dic-2026)
+
+Decisiones de Abraham (7-dic-2026): las cuentas **las agrega él** (no hay cuentas precargadas);
+todo ingreso y gasto lleva cuenta con la **principal preseleccionada**; el saldo inicial es el de
+hoy (lo pasado no lo cambia); apartar = mover dinero a una cuenta de ahorro; la pestaña Inicio se
+llama **$** y lleva lo libre arriba y debajo Tienes, Debes y Ahorro; lo apartado hasta hoy se
+**ofrece** pasar a su primera cuenta de ahorro; el rendimiento se **estima con el GAT y se confirma
+al actualizar el saldo** (no es ingreso para gastar); **Libre sigue por periodo** (§5f), sin
+cambios.
+
+**Esquema v8** (migración en `onUpgrade`, sin borrar nada; no crea cuentas):
+
+```sql
+CREATE TABLE accounts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,                -- "BBVA débito", "Efectivo", "Mercado Pago"
+  type TEXT NOT NULL,                -- 'debit' | 'cash' | 'savings' | 'investment'
+  opening_cents INTEGER NOT NULL,    -- saldo el día que se agregó
+  opening_date TEXT NOT NULL,
+  gat_bp INTEGER,                    -- ahorro/inversión: GAT anual en centésimas de punto (10.5 % = 1050)
+  main INTEGER NOT NULL DEFAULT 0,   -- la principal (solo débito o efectivo)
+  sort INTEGER NOT NULL DEFAULT 0,
+  archived INTEGER NOT NULL DEFAULT 0,
+  note TEXT
+);
+CREATE TABLE account_moves(          -- cambios de saldo que no son gasto, ingreso ni apartado
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  kind TEXT NOT NULL,                -- 'transfer' | 'adjust' | 'yield' (rendimiento)
+  amount_cents INTEGER NOT NULL,     -- con signo
+  transfer_id INTEGER,               -- las dos mitades de una transferencia: el id de la primera
+  note TEXT,
+  created_at TEXT NOT NULL
+);
+ALTER TABLE txns ADD COLUMN account_id INTEGER;      -- ingreso: a dónde entra; gasto: de dónde sale;
+ALTER TABLE txns ADD COLUMN to_account_id INTEGER;   -- apartado y retiro: de cuál (account_id) a cuál
+ALTER TABLE recurring ADD COLUMN account_id INTEGER;
+ALTER TABLE recurring ADD COLUMN to_account_id INTEGER;
+ALTER TABLE debt_moves ADD COLUMN account_id INTEGER; -- pago de tarjeta o deuda desde una cuenta
+```
+
+**Tipos:** Débito y Efectivo son **para gastar**; Ahorro (cajas) e Inversión son **de ahorro**. La
+principal es una de débito o efectivo: la primera que se agrega, o la que él marque; si se
+archiva, pasa a la siguiente.
+
+**Saldo** de una cuenta (puro, `lib/state/accounts.dart`) = saldo inicial + lo fechado **desde su
+`opening_date`**: ingresos a ella (+), gastos de ella (−), apartados y retiros (− en la de origen,
++ en la de destino), `account_moves` (con su signo) y `debt_moves` con esa cuenta (un pago es
+negativo y la baja; "me prestó más" es positivo y la sube). Lo que no tiene cuenta no mueve ningún
+saldo.
+
+**Transferir** (De, A, monto, fecha, nota): según los tipos se guarda como
+- de una para gastar a una de ahorro: **apartado** (`txns.kind = 'saving'`), baja lo libre y cuenta
+  para la meta de ahorro, igual que §5c;
+- de una de ahorro a una para gastar: **retiro de ahorro**, vuelve a lo libre;
+- entre dos para gastar o dos de ahorro: dos `account_moves` `'transfer'` (no cambia lo libre).
+La hoja dice cuál de las tres es antes de guardar. Borrar una mitad borra las dos.
+
+**Cuenta en la captura:** con cuentas activas, "Más opciones" tiene la cuenta (chips) y el resumen
+la nombra ("Gasto · Variable · Hoy · BBVA"); la principal viene elegida. Apartado: De (para gastar,
+la principal) y A (de ahorro, obligatoria si hay alguna); retiro: De (de ahorro) y A (para gastar).
+Con "Pagado con tarjeta" no hay cuenta (es compra a crédito). Un movimiento viejo sin cuenta se
+edita con "Sin cuenta" elegido. Sin cuentas, la captura queda como antes.
+
+**Cuenta por defecto** cuando no se elige (fijos generados, "Ya lo pagué", "Me pagaron", pagos de
+deudas, sobrante a ahorro): la del fijo si tiene; si no, la principal (ingresos, gastos y origen
+de apartados) y la primera de ahorro (destino de apartados). Un gasto ligado a una tarjeta nunca
+lleva cuenta. "Me pagaron" y los pagos de tarjeta o deuda tienen su selector ("A la cuenta",
+"Desde").
+
+**Actualizar saldo:** se captura el saldo real; la diferencia es un `account_move` de ajuste. En
+una de ahorro o inversión, si subió, es **rendimiento** (`'yield'`): sube su saldo y el ahorro,
+pero no es ingreso (no cambia lo libre, el % de ahorro ni Análisis). **Rendimiento estimado** =
+saldo × GAT ÷ 12 ("GAT 10.5 % · ≈ $87 al mes").
+
+**Lo apartado sin cuenta** = apartados sin cuenta de destino − retiros sin cuenta de origen − lo ya
+pasado a una cuenta (`savings_absorbed`, en `settings`; "Borrar todo" lo pone en 0). Al agregar la
+primera cuenta de ahorro o inversión, si hay algo sin cuenta, la app pregunta: "Ya están en esta
+cuenta" (solo lo da por pasado), "Súmalos a esta cuenta" (además un ajuste por ese monto) o "Ahora
+no". Desde Dinero se puede pasar después.
+
+**Totales:** Tienes = suma de las cuentas activas. Debes = lo que falta de las deudas abiertas
+(§5b, §5h). Ahorro = cuentas de ahorro e inversión + lo apartado sin cuenta. Neto = Tienes − Debes.
+
+**Navegación:** barra **$ · Movimientos · Dinero · Análisis** ("$" es Inicio: misma pantalla,
+engrane de Ajustes incluido). Movimientos lleva arriba un selector **Movimientos | Fijos**; Fijos
+es la pantalla de siempre (quincena, palomitas, bandas) sin la banda de Deudas. Botón flotante:
+"+ Gasto" en $, + o "Nuevo fijo" en Movimientos según el selector, "Agregar cuenta" en Dinero.
+
+**$ (Inicio):** avisos, lo libre ("Te queda el X %", "Me pagaron"), luego dos tarjetas **Tienes**
+("en tus cuentas"; sin cuentas: "Agrega tus cuentas") y **Debes** ("deudas y tarjetas"), que abren
+Dinero, la barra de ahorro (con "Tienes ahorrado $X" si hay cuentas de ahorro o algo sin cuenta) y
+Próximos pagos.
+
+**Dinero:** arriba el **neto** (Tienes − Debes) en grande y "Tienes $X · Debes $Y"; bandas
+**Cuentas** (débito y efectivo, la principal marcada), **Ahorro e inversión** (con el estimado de
+rendimiento, "Apartado sin cuenta" y "Ver apartados y retiros"), **Deudas y tarjetas** (la banda de
+siempre) y las archivadas. "Transferir" en la barra (con dos o más cuentas). Tocar una cuenta abre
+su pantalla: saldo, tipo, GAT y estimado, "Transferir", "Actualizar saldo", su historial (saldo
+inicial, movimientos con su efecto en esa cuenta) y editar (nombre, tipo, GAT, principal,
+archivar/eliminar; el saldo solo cambia con "Actualizar saldo"). Una cuenta con movimientos se
+archiva en vez de borrarse.
+
+**Otros:** respaldo JSON con `accounts` y `account_moves`; "Borrar un mes" también borra las
+transferencias y ajustes de ese mes; "Borrar todo" borra las cuentas; el CSV agrega la columna
+"Cuenta" ("BBVA › Mercado Pago" en apartados y retiros) y las filas de transferencias, ajustes y
+rendimientos (tipo "Cuenta").
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 16
@@ -1053,7 +1165,8 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 15 | Fluidez de Inicio y barras animadas (§5l) | Pruebas de §8 en verde (la 1.4.1 no se publicó; va dentro de la 1.5.0) |
 | 16 | Ajustes en un engrane, 4 pestañas, transiciones tipo iPhone, hojas más ligeras (§5m) | Pruebas de §8 en verde; release 1.5.0 (publicado el 7-dic-2026) |
 | 17 | Categorías y subcategorías (§5n): esquema v7, captura en 2 toques con recientes, presupuesto por subcategoría, árbol en Categorías, Movimientos y Análisis, CSV | Pruebas de §8 en verde; migración v6→v7 sin perder movimientos; release 1.6.0 |
-| 18–20 | Ver el plan de §11 | — |
+| 18 | Cuentas y Dinero (§5o): esquema v8, cuentas manuales con principal, saldo, transferencias (apartado, retiro o neutra), actualizar saldo y rendimiento, lo apartado sin cuenta, barra $ · Movimientos · Dinero · Análisis, Fijos dentro de Movimientos | Pruebas de §8 en verde; migración v7→v8 sin pérdida; release 1.7.0 |
+| 19–20 | Ver el plan de §11 | — |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.
@@ -1085,14 +1198,15 @@ desde el 1-dic-2026.
   no lo cambia).
 - **Ahorro:** "apartar" pasa a ser **mover dinero a una cuenta de ahorro** (p. ej. la caja de
   Mercado Pago); lo apartado hasta hoy se pasa a una cuenta "Ahorro".
-- **Barra:** **Inicio · Movimientos · Dinero · Análisis** (contestó "$, Movimientos, Dinero,
-  Análisis"; se entendió "$" como Inicio, confirmarlo). Fijos, con sus palomitas de quincena, pasa
-  a estar dentro de Movimientos. Dinero reúne cuentas, tarjetas, créditos, ahorro e inversión y
-  AFORE.
+- **Barra:** **$ · Movimientos · Dinero · Análisis** (confirmó el 7-dic-2026 que "$" sustituye a
+  Inicio y que ahí va el resumen de deudas, ahorro y dinero en cuentas). Fijos, con sus palomitas
+  de quincena, pasa a estar dentro de Movimientos. Dinero reúne cuentas, tarjetas, créditos, ahorro
+  e inversión y AFORE.
+- **Cuentas (7-dic-2026):** las agrega él a mano; sin cuentas precargadas. Detalle en §5o.
 
 **Preguntas pendientes** (hacerlas al empezar cada fase):
 - 17: contestadas (presupuesto por subcategoría; cada movimiento en una subcategoría). La lista de
   §5n la propuso Claude: preguntarle si quiere cambiarla.
-- 18: qué cuentas tiene y cuál es la principal; ¿efectivo como cuenta?
+- 18: contestadas (las agrega él; el efectivo es una cuenta más si la agrega). Ver §5o.
 - 19: qué tarjetas tiene (además de BBVA Azul) y sus datos (corte, límite, CAT, tasa).
 

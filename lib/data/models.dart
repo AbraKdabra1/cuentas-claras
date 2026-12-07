@@ -148,6 +148,8 @@ class Recurring {
     this.note,
     this.debtId,
     this.manual = false,
+    this.accountId,
+    this.toAccountId,
   });
 
   final int? id;
@@ -156,6 +158,13 @@ class Recurring {
   final int categoryId;
   final int amountCents;
   final Frequency frequency;
+
+  /// Cuenta de sus movimientos (§5o): a dónde entra un ingreso, de dónde sale
+  /// un gasto o un apartado. `null` = la principal al generarse.
+  final int? accountId;
+
+  /// Apartado: cuenta de ahorro a la que va. `null` = la primera de ahorro.
+  final int? toAccountId;
 
   /// Deuda a la que abonan (o con la que se pagan) sus movimientos generados.
   final int? debtId;
@@ -201,6 +210,8 @@ class Recurring {
     String? Function()? note,
     int? Function()? debtId,
     bool? manual,
+    int? Function()? accountId,
+    int? Function()? toAccountId,
   }) => Recurring(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -218,6 +229,8 @@ class Recurring {
     note: note != null ? note() : this.note,
     debtId: debtId != null ? debtId() : this.debtId,
     manual: manual ?? this.manual,
+    accountId: accountId != null ? accountId() : this.accountId,
+    toAccountId: toAccountId != null ? toAccountId() : this.toAccountId,
   );
 
   Map<String, Object?> toMap() => {
@@ -235,6 +248,8 @@ class Recurring {
     'note': note,
     'debt_id': debtId,
     'manual': manual ? 1 : 0,
+    'account_id': accountId,
+    'to_account_id': toAccountId,
   };
 
   factory Recurring.fromMap(Map<String, Object?> m) => Recurring(
@@ -253,6 +268,9 @@ class Recurring {
     debtId: _intOrNull(m['debt_id']),
     // Los respaldos de antes de la v5 no lo traen.
     manual: (_intOrNull(m['manual']) ?? 0) != 0,
+    // Los de antes de la v8 no las traen.
+    accountId: _intOrNull(m['account_id']),
+    toAccountId: _intOrNull(m['to_account_id']),
   );
 }
 
@@ -269,6 +287,8 @@ class Txn {
     this.recurringId,
     required this.createdAt,
     this.debtId,
+    this.accountId,
+    this.toAccountId,
   });
 
   final int? id;
@@ -287,6 +307,13 @@ class Txn {
 
   /// Deuda ligada (solo gastos): abono o, si es tarjeta, compra con ella.
   final int? debtId;
+
+  /// Cuenta (§5o): a la que entra un ingreso, de la que sale un gasto, o de
+  /// la que sale un apartado o un retiro. `null` = sin cuenta.
+  final int? accountId;
+
+  /// Apartado o retiro: cuenta a la que llega.
+  final int? toAccountId;
 
   bool get isExpense => kind == TxnKind.expense;
 
@@ -308,6 +335,8 @@ class Txn {
     int? Function()? recurringId,
     DateTime? createdAt,
     int? Function()? debtId,
+    int? Function()? accountId,
+    int? Function()? toAccountId,
   }) => Txn(
     id: id != null ? id() : this.id,
     date: date ?? this.date,
@@ -319,6 +348,8 @@ class Txn {
     recurringId: recurringId != null ? recurringId() : this.recurringId,
     createdAt: createdAt ?? this.createdAt,
     debtId: debtId != null ? debtId() : this.debtId,
+    accountId: accountId != null ? accountId() : this.accountId,
+    toAccountId: toAccountId != null ? toAccountId() : this.toAccountId,
   );
 
   Map<String, Object?> toMap() => {
@@ -332,6 +363,8 @@ class Txn {
     'recurring_id': recurringId,
     'created_at': createdAt.toIso8601String(),
     'debt_id': debtId,
+    'account_id': accountId,
+    'to_account_id': toAccountId,
   };
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
@@ -345,6 +378,8 @@ class Txn {
     recurringId: _intOrNull(m['recurring_id']),
     createdAt: DateTime.parse(m['created_at'] as String),
     debtId: _intOrNull(m['debt_id']),
+    accountId: _intOrNull(m['account_id']),
+    toAccountId: _intOrNull(m['to_account_id']),
   );
 }
 
@@ -567,12 +602,16 @@ class DebtMove {
     required this.amountCents,
     this.note,
     required this.createdAt,
+    this.accountId,
   });
 
   final int? id;
   final int debtId;
   final DateTime date;
   final DebtMoveKind kind;
+
+  /// Cuenta de la que salió el pago (o a la que entró lo prestado), §5o.
+  final int? accountId;
 
   /// Con signo: positivo sube la deuda, negativo la baja.
   final int amountCents;
@@ -583,6 +622,7 @@ class DebtMove {
     DateTime? date,
     int? amountCents,
     String? Function()? note,
+    int? Function()? accountId,
   }) => DebtMove(
     id: id,
     debtId: debtId,
@@ -591,6 +631,7 @@ class DebtMove {
     amountCents: amountCents ?? this.amountCents,
     note: note != null ? note() : this.note,
     createdAt: createdAt,
+    accountId: accountId != null ? accountId() : this.accountId,
   );
 
   Map<String, Object?> toMap() => {
@@ -601,6 +642,7 @@ class DebtMove {
     'amount_cents': amountCents,
     'note': note,
     'created_at': createdAt.toIso8601String(),
+    'account_id': accountId,
   };
 
   factory DebtMove.fromMap(Map<String, Object?> m) => DebtMove(
@@ -609,6 +651,184 @@ class DebtMove {
     date: parseYmd(m['date'] as String),
     kind: DebtMoveKind.fromCode(m['kind'] as String),
     amountCents: _int(m['amount_cents']),
+    note: m['note'] as String?,
+    createdAt: DateTime.parse(m['created_at'] as String),
+    accountId: _intOrNull(m['account_id']),
+  );
+}
+
+/// Tipo de cuenta (§5o). Débito y efectivo son para gastar; ahorro e
+/// inversión, de ahorro.
+enum AccountType {
+  debit('debit', 'Débito'),
+  cash('cash', 'Efectivo'),
+  savings('savings', 'Ahorro'),
+  investment('investment', 'Inversión');
+
+  const AccountType(this.code, this.label);
+  final String code;
+  final String label;
+
+  /// Caja de ahorro o inversión: mover dinero a ella es apartar.
+  bool get isSaving => this == savings || this == investment;
+
+  static AccountType fromCode(String code) => AccountType.values.firstWhere(
+    (t) => t.code == code,
+    orElse: () => throw FormatException('Tipo de cuenta desconocido', code),
+  );
+}
+
+/// Una cuenta que agrega Abraham: débito, efectivo, caja de ahorro o
+/// inversión (§5o). Su saldo se calcula (ver `accounts.dart`).
+class Account {
+  const Account({
+    this.id,
+    required this.name,
+    required this.type,
+    required this.openingCents,
+    required this.openingDate,
+    this.gatBp,
+    this.main = false,
+    this.sort = 0,
+    this.archived = false,
+    this.note,
+  });
+
+  final int? id;
+  final String name;
+  final AccountType type;
+
+  /// Saldo el día que se agregó; lo anterior no cuenta.
+  final int openingCents;
+  final DateTime openingDate;
+
+  /// Ahorro o inversión: GAT anual en centésimas de punto (10.5 % = 1050).
+  final int? gatBp;
+
+  /// La principal: viene elegida en la captura (solo débito o efectivo).
+  final bool main;
+  final int sort;
+  final bool archived;
+  final String? note;
+
+  Account copyWith({
+    int? id,
+    String? name,
+    AccountType? type,
+    int? openingCents,
+    DateTime? openingDate,
+    int? Function()? gatBp,
+    bool? main,
+    int? sort,
+    bool? archived,
+    String? Function()? note,
+  }) => Account(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    type: type ?? this.type,
+    openingCents: openingCents ?? this.openingCents,
+    openingDate: openingDate ?? this.openingDate,
+    gatBp: gatBp != null ? gatBp() : this.gatBp,
+    main: main ?? this.main,
+    sort: sort ?? this.sort,
+    archived: archived ?? this.archived,
+    note: note != null ? note() : this.note,
+  );
+
+  Map<String, Object?> toMap() => {
+    if (id != null) 'id': id,
+    'name': name,
+    'type': type.code,
+    'opening_cents': openingCents,
+    'opening_date': toYmd(openingDate),
+    'gat_bp': gatBp,
+    'main': main ? 1 : 0,
+    'sort': sort,
+    'archived': archived ? 1 : 0,
+    'note': note,
+  };
+
+  factory Account.fromMap(Map<String, Object?> m) => Account(
+    id: _intOrNull(m['id']),
+    name: m['name'] as String,
+    type: AccountType.fromCode(m['type'] as String),
+    openingCents: _int(m['opening_cents']),
+    openingDate: parseYmd(m['opening_date'] as String),
+    gatBp: _intOrNull(m['gat_bp']),
+    main: (_intOrNull(m['main']) ?? 0) != 0,
+    sort: _intOrNull(m['sort']) ?? 0,
+    archived: (_intOrNull(m['archived']) ?? 0) != 0,
+    note: m['note'] as String?,
+  );
+}
+
+enum AccountMoveKind {
+  /// Mitad de una transferencia entre dos cuentas del mismo tipo.
+  transfer('transfer', 'Transferencia'),
+
+  /// Corrección para que el saldo coincida con el real.
+  adjust('adjust', 'Ajuste de saldo'),
+
+  /// Lo que ganó una cuenta de ahorro o inversión.
+  earning('yield', 'Rendimiento');
+
+  const AccountMoveKind(this.code, this.label);
+  final String code;
+  final String label;
+
+  static AccountMoveKind fromCode(String code) =>
+      AccountMoveKind.values.firstWhere(
+        (k) => k.code == code,
+        orElse: () =>
+            throw FormatException('Movimiento de cuenta desconocido', code),
+      );
+}
+
+/// Cambio en el saldo de una cuenta que no es gasto, ingreso ni apartado
+/// (§5o).
+class AccountMove {
+  const AccountMove({
+    this.id,
+    required this.accountId,
+    required this.date,
+    required this.kind,
+    required this.amountCents,
+    this.transferId,
+    this.note,
+    required this.createdAt,
+  });
+
+  final int? id;
+  final int accountId;
+  final DateTime date;
+  final AccountMoveKind kind;
+
+  /// Con signo: positivo sube el saldo.
+  final int amountCents;
+
+  /// Transferencia: el id de su primera mitad (las dos lo comparten).
+  final int? transferId;
+  final String? note;
+  final DateTime createdAt;
+
+  Map<String, Object?> toMap() => {
+    if (id != null) 'id': id,
+    'account_id': accountId,
+    'date': toYmd(date),
+    'kind': kind.code,
+    'amount_cents': amountCents,
+    'transfer_id': transferId,
+    'note': note,
+    'created_at': createdAt.toIso8601String(),
+  };
+
+  factory AccountMove.fromMap(Map<String, Object?> m) => AccountMove(
+    id: _intOrNull(m['id']),
+    accountId: _int(m['account_id']),
+    date: parseYmd(m['date'] as String),
+    kind: AccountMoveKind.fromCode(m['kind'] as String),
+    amountCents: _int(m['amount_cents']),
+    transferId: _intOrNull(m['transfer_id']),
     note: m['note'] as String?,
     createdAt: DateTime.parse(m['created_at'] as String),
   );

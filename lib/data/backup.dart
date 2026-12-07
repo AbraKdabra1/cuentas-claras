@@ -55,6 +55,7 @@ abstract final class CsvExport {
     'Monto con signo',
     'Fijo',
     'Deuda',
+    'Cuenta',
   ];
 
   /// Con `year`, solo ese año; sin él, todo.
@@ -64,6 +65,8 @@ abstract final class CsvExport {
     required Iterable<Category> categories,
     required Iterable<Recurring> recurring,
     required Iterable<Debt> debts,
+    Iterable<Account> accounts = const [],
+    Iterable<AccountMove> accountMoves = const [],
     int? year,
   }) {
     // Categoría principal y subcategoría por separado (§5n): en Excel se
@@ -77,6 +80,16 @@ abstract final class CsvExport {
     }
     final recName = {for (final r in recurring) r.id: r.name};
     final debtName = {for (final d in debts) d.id: d.name};
+    // Cuentas (§5o): en apartados y retiros, "De › A".
+    final accountName = {for (final a in accounts) a.id: a.name};
+    String accountOf(Txn t) {
+      final from = accountName[t.accountId];
+      final to = accountName[t.toAccountId];
+      if (!t.kind.isSavings) return from ?? '';
+      if (from == null && to == null) return '';
+      return '${from ?? 'Sin cuenta'} › ${to ?? 'Sin cuenta'}';
+    }
+
     bool inYear(DateTime d) => year == null || d.year == year;
 
     final rows = <(DateTime, int, List<String>)>[
@@ -97,6 +110,7 @@ abstract final class CsvExport {
               t.kind.isSavings ? '' : _decimal(t.signedCents),
               recName[t.recurringId] ?? '',
               debtName[t.debtId] ?? '',
+              accountOf(t),
             ],
           ),
       for (final m in debtMoves)
@@ -115,6 +129,28 @@ abstract final class CsvExport {
               '',
               '',
               debtName[m.debtId] ?? '',
+              accountName[m.accountId] ?? '',
+            ],
+          ),
+      // Transferencias, ajustes y rendimientos de cuentas: no son gasto ni
+      // ingreso (§5o).
+      for (final m in accountMoves)
+        if (inYear(m.date))
+          (
+            m.date,
+            2,
+            [
+              toYmd(m.date),
+              'Cuenta',
+              m.kind.label,
+              '',
+              '',
+              m.note ?? '',
+              _decimal(m.amountCents),
+              '',
+              '',
+              '',
+              accountName[m.accountId] ?? '',
             ],
           ),
     ];
@@ -137,6 +173,8 @@ abstract final class CsvExport {
     required Iterable<Category> categories,
     required Iterable<Recurring> recurring,
     required Iterable<Debt> debts,
+    Iterable<Account> accounts = const [],
+    Iterable<AccountMove> accountMoves = const [],
     int? year,
   }) => Uint8List.fromList([
     0xEF,
@@ -149,6 +187,8 @@ abstract final class CsvExport {
         categories: categories,
         recurring: recurring,
         debts: debts,
+        accounts: accounts,
+        accountMoves: accountMoves,
         year: year,
       ),
     ),

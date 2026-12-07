@@ -10,6 +10,7 @@ import '../../core/recurrence.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
+import '../widgets/account_widgets.dart';
 import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
@@ -114,6 +115,11 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   /// Deuda ligada (solo gastos): abono o compra con tarjeta.
   int? _debtId;
 
+  /// Cuentas (§5o): la del ingreso o gasto, o de cuál a cuál en apartados y
+  /// retiros. Un movimiento nuevo empieza con la principal.
+  int? _accountId;
+  int? _toAccountId;
+
   /// Solo para movimientos nuevos de tipo Fijo.
   bool _repeat = true;
   Frequency _frequency = Frequency.monthly;
@@ -148,6 +154,12 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     _nature = t?.nature ?? Nature.variable;
     _categoryId = t?.categoryId;
     _debtId = t?.debtId ?? widget.initialDebtId;
+    if (t != null) {
+      _accountId = t.accountId;
+      _toAccountId = t.toAccountId;
+    } else {
+      _resetAccounts();
+    }
     _date = t?.date ?? _state.today;
     _amount = TextEditingController(
       text: t == null ? '' : formatMoneyInput(t.amountCents),
@@ -163,12 +175,28 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   }
 
   void _setKind(TxnKind kind) => setState(() {
+    final wasSavings = _kind.isSavings;
+    final changedSides = _kind != kind && (wasSavings || kind.isSavings);
     _kind = kind;
     final id = _categoryId;
     if (id != null && _state.categoryById(id)?.kind != kind.categoryKind) {
       _categoryId = null;
     }
+    // Apartar y retirar usan otras cuentas que un gasto o un ingreso.
+    if (_isNew || changedSides) _resetAccounts();
   });
+
+  /// Las cuentas por defecto del tipo actual (§5o).
+  void _resetAccounts() {
+    final d = _state.defaultAccountsFor(_kind);
+    _accountId = d.from;
+    _toAccountId = d.to;
+  }
+
+  /// Compra con tarjeta de crédito: es a crédito, no sale de ninguna cuenta.
+  bool get _isCardPurchase =>
+      _kind == TxnKind.expense &&
+      _state.debtById(_debtId ?? -1)?.type == DebtType.card;
 
   /// Los retiros de ahorro no tienen naturaleza ni se repiten.
   bool get _isWithdrawal => _kind == TxnKind.withdrawal;
@@ -238,6 +266,8 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       recurringId: old?.recurringId,
       createdAt: old?.createdAt ?? _state.clock(),
       debtId: _kind == TxnKind.expense ? _debtId : null,
+      accountId: _isCardPurchase ? null : _accountId,
+      toAccountId: _kind.isSavings ? _toAccountId : null,
     );
 
     final nav = Navigator.of(context);
@@ -300,7 +330,19 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     _kind.label,
     if (!_isWithdrawal) _nature.label,
     relativeDayLabel(_date, today),
+    if (_accountSummary case final account?) account,
   ].join(' · ');
+
+  /// La cuenta para el resumen: la del gasto o ingreso, o a dónde va el
+  /// apartado y de dónde sale el retiro.
+  String? get _accountSummary {
+    if (!_state.hasAccounts || _isCardPurchase) return null;
+    final id = switch (_kind) {
+      TxnKind.saving => _toAccountId,
+      _ => _accountId,
+    };
+    return _state.accountById(id)?.name;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -529,6 +571,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           ),
         ),
       if (_kind == TxnKind.expense) ..._debtField(state, mutedSmall),
+      ..._accountFields(state, mutedSmall),
       const SectionLabel('Fecha'),
       DateChips(
         value: _date,
@@ -556,6 +599,94 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
         onSubmitted: (_) => _save(),
       ),
     ];
+  }
+
+  /// Cuenta del movimiento (§5o): una para gastos e ingresos; De y A para
+  /// apartados y retiros. Sin cuentas o con compra a crédito, nada.
+  List<Widget> _accountFields(AppState state, TextStyle? muted) {
+    if (_isCardPurchase) return const [];
+    final current = {
+      _accountId,
+      _toAccountId,
+      widget.txn?.accountId,
+      widget.txn?.toAccountId,
+    };
+    // Las activas y, si el movimiento ya usaba una archivada, esa también.
+    List<Account> options(bool Function(Account a) test) => [
+      for (final a in state.accounts)
+        if (test(a) && (!a.archived || current.contains(a.id))) a,
+    ];
+    if (options((_) => true).isEmpty) return const [];
+    final editing = !_isNew;
+    Widget picker(
+      String label,
+      List<Account> accounts,
+      int? selected,
+      ValueChanged<int?> onSelected, {
+      required bool allowNone,
+    }) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionLabel(label),
+        AccountChips(
+          key: ValueKey('txn-account-$label'),
+          accounts: accounts,
+          selectedId: selected,
+          allowNone: allowNone,
+          onSelected: (id) => setState(() => onSelected(id)),
+        ),
+      ],
+    );
+    switch (_kind) {
+      case TxnKind.income || TxnKind.expense:
+        return [
+          picker(
+            'Cuenta',
+            options((_) => true),
+            _accountId,
+            (id) => _accountId = id,
+            allowNone: editing || state.mainAccount == null,
+          ),
+        ];
+      case TxnKind.saving:
+        final to = options((a) => a.type.isSaving);
+        return [
+          picker(
+            'De',
+            options((a) => !a.type.isSaving),
+            _accountId,
+            (id) => _accountId = id,
+            allowNone: true,
+          ),
+          if (to.isNotEmpty)
+            picker(
+              'A',
+              to,
+              _toAccountId,
+              (id) => _toAccountId = id,
+              allowNone: editing && widget.txn?.toAccountId == null,
+            ),
+        ];
+      case TxnKind.withdrawal:
+        final from = options((a) => a.type.isSaving);
+        return [
+          if (from.isNotEmpty)
+            picker(
+              'De',
+              from,
+              _accountId,
+              (id) => _accountId = id,
+              allowNone: editing && widget.txn?.accountId == null,
+            ),
+          picker(
+            'A',
+            options((a) => !a.type.isSaving),
+            _toAccountId,
+            (id) => _toAccountId = id,
+            allowNone: true,
+          ),
+        ];
+    }
   }
 
   /// "Pagado con tarjeta" (§5h): liga el gasto, nuevo o ya registrado, a la

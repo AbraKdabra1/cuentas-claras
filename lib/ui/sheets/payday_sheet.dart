@@ -7,6 +7,7 @@ import '../../core/periods.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
+import '../widgets/account_widgets.dart';
 import '../widgets/common.dart';
 import '../widgets/form_fields.dart';
 import '../widgets/glass.dart';
@@ -55,14 +56,16 @@ Future<void> showPaydaySheet(BuildContext context) async {
       cents: carry,
       closed: closed,
       savingCategories: state.categoriesFor(TxnKind.saving),
+      savingAccounts: state.savingAccounts,
     ),
   );
   switch (choice) {
-    case _ToSavings(:final categoryId):
+    case _ToSavings(:final categoryId, :final accountId):
       await state.sendLeftoverToSavings(
         closed,
         cents: carry,
         categoryId: categoryId,
+        toAccountId: accountId,
       );
       say('Mandaste ${formatMoney(carry)} a tu ahorro.');
     case null || _Carry():
@@ -86,6 +89,9 @@ class _PaydaySheetState extends State<PaydaySheet> {
     text: _suggested == null ? '' : formatMoneyInput(_suggested),
   );
   late DateTime _date = _state.today;
+
+  /// Cuenta a la que entra (§5o): la del fijo de cobro manual o la principal.
+  late int? _accountId = _state.paydayAccountId;
 
   String? _amountError;
   String? _dateError;
@@ -141,6 +147,7 @@ class _PaydaySheetState extends State<PaydaySheet> {
       final result = await _state.registerPayday(
         cents: amount.cents!,
         date: _date,
+        accountId: _accountId,
       );
       nav.pop(result);
     } catch (e) {
@@ -187,6 +194,16 @@ class _PaydaySheetState extends State<PaydaySheet> {
           }),
         ),
         if (_dateError != null) ErrorText(_dateError!),
+        if (state.hasAccounts) ...[
+          const SectionLabel('A la cuenta'),
+          AccountChips(
+            key: const ValueKey('payday-account'),
+            accounts: state.activeAccounts,
+            selectedId: _accountId,
+            allowNone: state.mainAccount == null,
+            onSelected: (id) => setState(() => _accountId = id),
+          ),
+        ],
         Padding(
           padding: const EdgeInsets.only(top: 12),
           child: Text(_help(state.today), style: mutedSmall),
@@ -214,8 +231,11 @@ final class _Carry extends _LeftoverChoice {
 }
 
 final class _ToSavings extends _LeftoverChoice {
-  const _ToSavings(this.categoryId);
+  const _ToSavings(this.categoryId, this.accountId);
   final int categoryId;
+
+  /// Cuenta de ahorro a la que va (§5o); `null` = la primera.
+  final int? accountId;
 }
 
 /// "Te sobraron $X. ¿Pasarlos al nuevo periodo o mandarlos a ahorro?"
@@ -224,11 +244,13 @@ class _LeftoverDialog extends StatefulWidget {
     required this.cents,
     required this.closed,
     required this.savingCategories,
+    this.savingAccounts = const [],
   });
 
   final int cents;
   final Period closed;
   final List<Category> savingCategories;
+  final List<Account> savingAccounts;
 
   @override
   State<_LeftoverDialog> createState() => _LeftoverDialogState();
@@ -238,6 +260,7 @@ class _LeftoverDialogState extends State<_LeftoverDialog> {
   late int? _categoryId = widget.savingCategories.isEmpty
       ? null
       : widget.savingCategories.first.id;
+  late int? _accountId = widget.savingAccounts.firstOrNull?.id;
 
   @override
   Widget build(BuildContext context) {
@@ -271,6 +294,21 @@ class _LeftoverDialogState extends State<_LeftoverDialog> {
               onChanged: (id) => setState(() => _categoryId = id),
             ),
           ],
+          if (widget.savingAccounts.length > 1) ...[
+            const SizedBox(height: 16),
+            DropdownButtonFormField<int>(
+              initialValue: _accountId,
+              decoration: const InputDecoration(
+                labelText: 'A la cuenta',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final a in widget.savingAccounts)
+                  DropdownMenuItem(value: a.id, child: Text(a.name)),
+              ],
+              onChanged: (id) => setState(() => _accountId = id),
+            ),
+          ],
         ],
       ),
       actions: [
@@ -280,7 +318,7 @@ class _LeftoverDialogState extends State<_LeftoverDialog> {
         ),
         if (categoryId != null)
           FilledButton(
-            onPressed: () => nav.pop(_ToSavings(categoryId)),
+            onPressed: () => nav.pop(_ToSavings(categoryId, _accountId)),
             child: const Text('Mandarlos a ahorro'),
           ),
       ],

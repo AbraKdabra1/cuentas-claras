@@ -6,18 +6,20 @@ import '../app.dart';
 import '../state/app_state.dart';
 import 'screens/analysis_screen.dart';
 import 'screens/card_screen.dart';
-import 'screens/movements_screen.dart';
-import 'screens/recurring_screen.dart';
+import 'screens/money_screen.dart';
+import 'screens/movements_hub.dart';
 import 'screens/summary_screen.dart';
+import 'sheets/account_editor.dart';
 import 'sheets/recurring_editor.dart';
 import 'sheets/txn_editor.dart';
 import 'theme.dart';
 import 'widgets/glass.dart';
 
-/// Barra inferior con las pestañas (CLAUDE.md §5g y §5m): Inicio,
-/// Movimientos, Fijos y Análisis; Ajustes se abre con el engrane de Inicio.
-/// Se pasa de una a otra tocando la barra o deslizando a los lados. Un solo `Scaffold` para que los avisos (SnackBar)
-/// suban el botón + en lugar de taparlo.
+/// Barra inferior con las pestañas (CLAUDE.md §5g, §5m y §5o): $ (Inicio),
+/// Movimientos (con Fijos dentro), Dinero y Análisis; Ajustes se abre con el
+/// engrane de $. Se pasa de una a otra tocando la barra o deslizando a los
+/// lados. Un solo `Scaffold` para que los avisos (SnackBar) suban el botón +
+/// en lugar de taparlo.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -27,6 +29,9 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+
+  /// Vista de la pestaña Movimientos: 0 = movimientos, 1 = fijos.
+  int _movementsView = 0;
   final _pages = PageController();
 
   /// Cambia de pestaña. Cierra antes las pantallas abiertas encima (Ahorros,
@@ -98,10 +103,12 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   static const _destinations = [
+    // "$" es Inicio (§5o).
     NavigationDestination(
       icon: Icon(Icons.home_outlined),
       selectedIcon: Icon(Icons.home_rounded),
-      label: 'Inicio',
+      label: r'$',
+      tooltip: 'Inicio',
     ),
     NavigationDestination(
       icon: Icon(Icons.receipt_long_outlined),
@@ -109,9 +116,9 @@ class _HomeShellState extends State<HomeShell> {
       label: 'Movimientos',
     ),
     NavigationDestination(
-      icon: Icon(Icons.event_repeat_outlined),
-      selectedIcon: Icon(Icons.event_repeat_rounded),
-      label: 'Fijos',
+      icon: Icon(Icons.account_balance_wallet_outlined),
+      selectedIcon: Icon(Icons.account_balance_wallet_rounded),
+      label: 'Dinero',
     ),
     NavigationDestination(
       icon: Icon(Icons.insights_outlined),
@@ -129,27 +136,44 @@ class _HomeShellState extends State<HomeShell> {
         controller: _pages,
         onPageChanged: (i) => setState(() => _index = i),
         children: [
-          const _KeepAlive(child: SummaryScreen()),
-          const _KeepAlive(child: MovementsScreen()),
-          const _KeepAlive(child: RecurringScreen()),
-          _KeepAlive(child: AnalysisScreen(onShowMovements: () => _goTo(1))),
+          _KeepAlive(child: SummaryScreen(onShowMoney: () => _goTo(2))),
+          _KeepAlive(
+            child: MovementsHub(
+              view: _movementsView,
+              onViewChanged: (v) => setState(() => _movementsView = v),
+            ),
+          ),
+          const _KeepAlive(child: MoneyScreen()),
+          _KeepAlive(
+            child: AnalysisScreen(
+              onShowMovements: () {
+                setState(() => _movementsView = 0);
+                _goTo(1);
+              },
+            ),
+          ),
         ],
       ),
-      floatingActionButton: switch (_index) {
-        0 => FloatingActionButton.extended(
+      floatingActionButton: switch ((_index, _movementsView)) {
+        (0, _) => FloatingActionButton.extended(
           tooltip: 'Registrar gasto',
           onPressed: () => showTxnEditor(context),
           icon: const Icon(Icons.add_rounded),
           label: const Text('Gasto'),
         ),
-        1 => FloatingActionButton(
+        (1, 0) => FloatingActionButton(
           tooltip: 'Registrar movimiento',
           onPressed: () => showTxnEditor(context),
           child: const Icon(Icons.add_rounded),
         ),
-        2 => FloatingActionButton(
+        (1, _) => FloatingActionButton(
           tooltip: 'Nuevo fijo',
           onPressed: () => showRecurringEditor(context),
+          child: const Icon(Icons.add_rounded),
+        ),
+        (2, _) => FloatingActionButton(
+          tooltip: 'Agregar cuenta',
+          onPressed: () => showAccountEditor(context),
           child: const Icon(Icons.add_rounded),
         ),
         _ => null,

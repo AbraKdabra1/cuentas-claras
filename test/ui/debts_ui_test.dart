@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/harness.dart';
 import '../support/test_state.dart';
 
-Future<void> openDebtsTab(WidgetTester tester) => openTab(tester, 'Fijos');
+Future<void> openDebtsTab(WidgetTester tester) => openTab(tester, 'Dinero');
 
 Future<int> seedDebt(
   AppState s,

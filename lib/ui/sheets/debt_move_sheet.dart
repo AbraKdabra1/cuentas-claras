@@ -6,6 +6,7 @@ import '../../core/money.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
+import '../widgets/account_widgets.dart';
 import '../widgets/common.dart';
 import '../widgets/form_fields.dart';
 import '../widgets/glass.dart';
@@ -88,6 +89,9 @@ class _DebtMoveSheetState extends State<DebtMoveSheet> {
   late DateTime _date;
   bool _countsAsExpense = true;
 
+  /// Cuenta de la que sale el pago o a la que entra lo prestado (§5o).
+  int? _accountId;
+
   String? _amountError;
   String? _dateError;
   String? _saveError;
@@ -114,6 +118,7 @@ class _DebtMoveSheetState extends State<DebtMoveSheet> {
     );
     _note = TextEditingController(text: m?.note ?? '');
     _date = m?.date ?? _state.today;
+    _accountId = m == null ? _state.mainAccount?.id : m.accountId;
   }
 
   @override
@@ -171,6 +176,7 @@ class _DebtMoveSheetState extends State<DebtMoveSheet> {
             date: _date,
             amountCents: sign * cents!,
             note: () => note.isEmpty ? null : note,
+            accountId: () => _accountId,
           ),
         );
         message = 'Cambios guardados';
@@ -184,6 +190,7 @@ class _DebtMoveSheetState extends State<DebtMoveSheet> {
               date: _date,
               note: note.isEmpty ? null : note,
               countsAsExpense: counts,
+              accountId: _accountId,
             );
             message = counts
                 ? 'Pago registrado (cuenta como gasto)'
@@ -194,6 +201,7 @@ class _DebtMoveSheetState extends State<DebtMoveSheet> {
               cents: cents!,
               date: _date,
               note: note.isEmpty ? null : note,
+              accountId: _accountId,
             );
             message = 'Préstamo adicional registrado';
           case DebtAction.adjust:
@@ -303,6 +311,21 @@ class _DebtMoveSheetState extends State<DebtMoveSheet> {
           }),
         ),
         if (_dateError != null) ErrorText(_dateError!),
+        if (!isAdjust && state.hasAccounts) ...[
+          SectionLabel(
+            widget.action == DebtAction.charge ? 'A la cuenta' : 'Desde',
+          ),
+          AccountChips(
+            key: const ValueKey('debt-move-account'),
+            accounts: [
+              for (final a in state.accounts)
+                if (!a.archived || a.id == _accountId) a,
+            ],
+            selectedId: _accountId,
+            allowNone: true,
+            onSelected: (id) => setState(() => _accountId = id),
+          ),
+        ],
         if (widget.action == DebtAction.payment && m == null) ...[
           const SizedBox(height: 8),
           if (_isCard)

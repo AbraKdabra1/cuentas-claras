@@ -6,12 +6,15 @@ import '../../data/models.dart';
 import '../../state/stats.dart';
 import '../sheets/txn_editor.dart';
 import '../theme.dart';
+import '../widgets/account_widgets.dart';
 import '../widgets/category_avatar.dart';
 import '../widgets/glass.dart';
 import '../widgets/txn_tile.dart';
+import 'account_screen.dart';
 
-/// Más > Ahorros (CLAUDE.md §5f): saldo apartado total y por categoría de
-/// ahorro, y sus apartados y retiros. Apartar y Retirar abren la captura.
+/// Ahorros (CLAUDE.md §5f y §5o): lo ahorrado (cuentas de ahorro e inversión
+/// más lo apartado sin cuenta), por categoría de ahorro, y los apartados y
+/// retiros. Apartar y Retirar abren la captura.
 class SavingsScreen extends StatelessWidget {
   const SavingsScreen({super.key});
 
@@ -32,6 +35,8 @@ class SavingsScreen extends StatelessWidget {
       for (final t in state.txns)
         if (t.kind.isSavings) t,
     ];
+    final savingAccounts = state.savingAccounts;
+    final unassigned = state.unassignedSavedCents;
 
     Widget header(String text) => Padding(
       padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
@@ -54,14 +59,18 @@ class SavingsScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Llevas apartado',
+                    savingAccounts.isEmpty ? 'Llevas apartado' : 'Tienes ahorrado',
                     style: theme.textTheme.labelLarge?.copyWith(color: muted),
                   ),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      formatMoney(state.savedBalance),
+                      formatMoney(
+                        savingAccounts.isEmpty
+                            ? state.savedBalance
+                            : state.savingsTotal,
+                      ),
                       style: theme.textTheme.displaySmall?.copyWith(
                         color: colors.saving,
                         fontWeight: FontWeight.w600,
@@ -104,6 +113,30 @@ class SavingsScreen extends StatelessWidget {
               ),
             ),
           ),
+          if (savingAccounts.isNotEmpty) ...[
+            header('En tus cuentas'),
+            for (final a in savingAccounts)
+              AccountTile(
+                status: state.accountStatusOf(a),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => AccountScreen(accountId: a.id!),
+                  ),
+                ),
+              ),
+            if (unassigned > 0)
+              ListTile(
+                leading: const Icon(Icons.savings_outlined),
+                title: const Text('Apartado sin cuenta'),
+                trailing: Text(
+                  formatMoney(unassigned),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: colors.saving,
+                    fontFeatures: kTabularFigures,
+                  ),
+                ),
+              ),
+          ],
           if (categories.length > 1) ...[
             header('Por categoría'),
             for (final c in categories)

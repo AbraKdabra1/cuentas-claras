@@ -53,7 +53,7 @@ Future<void> deleteMonthData(BuildContext context) async {
   if (month == null || !context.mounted) return;
   final label = formatMonthYear(month.year, month.month);
   final c = state.countInMonth(month);
-  final total = c.txns + c.debtMoves;
+  final total = c.txns + c.debtMoves + c.accountMoves;
   if (total == 0) {
     _say(messenger, 'No hay movimientos en $label.');
     return;
@@ -72,7 +72,10 @@ Future<void> deleteMonthData(BuildContext context) async {
         if (c.debtMoves > 0)
           '${_plural(c.debtMoves, 'pago o cambio', 'pagos o cambios')} de '
               'deudas y tarjeta.',
-        'Fijos, deudas, categorías y ajustes no se tocan. Los pagos fijos '
+        if (c.accountMoves > 0)
+          '${_plural(c.accountMoves, 'transferencia o ajuste', 'transferencias o ajustes')} '
+              'de cuentas.',
+        'Fijos, deudas, cuentas, categorías y ajustes no se tocan. Los pagos fijos '
             'borrados no se vuelven a registrar solos.',
         'Antes se guarda un respaldo en $kAutoBackupFolder.',
       ];

@@ -15,6 +15,7 @@ import '../data/models.dart';
 import '../data/reminder_scheduler.dart';
 import '../data/repository.dart';
 import '../data/update_gateway.dart';
+import 'accounts.dart';
 import 'card_stats.dart';
 import 'debts.dart';
 import 'period_stats.dart';
@@ -65,6 +66,8 @@ class AppState extends ChangeNotifier {
   List<Period> _periods = const [];
   List<SetAside> _setAsides = const [];
   List<CardCycle> _cardCycles = const [];
+  List<Account> _accounts = const [];
+  List<AccountMove> _accountMoves = const [];
   Map<String, String> _settings = const {};
   late DateTime _month;
   TxnFilter _filter = const TxnFilter();
@@ -221,6 +224,8 @@ class AppState extends ChangeNotifier {
       periods,
       setAsides,
       cycles,
+      accounts,
+      accountMoves,
       settings,
     ) = await (
       repo.getCategories(),
@@ -231,6 +236,8 @@ class AppState extends ChangeNotifier {
       repo.getPeriods(),
       repo.getSetAsides(),
       repo.getCardCycles(),
+      repo.getAccounts(),
+      repo.getAccountMoves(),
       repo.getAllSettings(),
     ).wait;
     _categories = cats;
@@ -242,6 +249,8 @@ class AppState extends ChangeNotifier {
     _periods = periods;
     _setAsides = setAsides;
     _cardCycles = cycles;
+    _accounts = accounts;
+    _accountMoves = accountMoves;
     _settings = settings;
     notifyListeners();
     unawaited(_syncReminders());
@@ -433,6 +442,8 @@ class AppState extends ChangeNotifier {
       day: t.date.day,
       startDate: t.date,
       debtId: t.debtId,
+      accountId: t.accountId,
+      toAccountId: t.toAccountId,
     ),
   );
 
@@ -630,6 +641,7 @@ class AppState extends ChangeNotifier {
   Future<({Period opened, Period? closed})> registerPayday({
     required int cents,
     required DateTime date,
+    int? accountId,
   }) async {
     final source = paydaySource;
     final id = await repo.registerPayday(
@@ -642,6 +654,7 @@ class AppState extends ChangeNotifier {
         note: source?.name,
         recurringId: source?.id,
         createdAt: clock(),
+        accountId: accountId ?? paydayAccountId,
       ),
     );
     await reload();
@@ -655,7 +668,9 @@ class AppState extends ChangeNotifier {
     Period closed, {
     required int cents,
     required int categoryId,
+    int? toAccountId,
   }) async {
+    final accounts = defaultAccountsFor(TxnKind.saving);
     await repo.setLeftover(
       closed.id!,
       Leftover.saving,
@@ -667,6 +682,8 @@ class AppState extends ChangeNotifier {
         amountCents: cents,
         note: 'Sobrante del periodo',
         createdAt: clock(),
+        accountId: accounts.from,
+        toAccountId: toAccountId ?? accounts.to,
       ),
     );
     await reload();
@@ -954,7 +971,9 @@ class AppState extends ChangeNotifier {
 
   /// Lo que se borraría de un mes: movimientos, cuántos de ellos son cobros
   /// (abrieron un periodo) y pagos o cambios de deudas.
-  ({int txns, int paydays, int debtMoves}) countInMonth(DateTime month) {
+  ({int txns, int paydays, int debtMoves, int accountMoves}) countInMonth(
+    DateTime month,
+  ) {
     bool inMonth(DateTime d) => d.year == month.year && d.month == month.month;
     final txns = [
       for (final t in _txns)
@@ -964,6 +983,7 @@ class AppState extends ChangeNotifier {
       txns: txns.length,
       paydays: txns.where((t) => periodOpenedBy(t.id!) != null).length,
       debtMoves: _debtMoves.where((m) => inMonth(m.date)).length,
+      accountMoves: _accountMoves.where((m) => inMonth(m.date)).length,
     );
   }
 
@@ -993,7 +1013,7 @@ class AppState extends ChangeNotifier {
     );
     _deletedPeriods.clear();
     await reload();
-    return r.txns + r.debtMoves;
+    return r.txns + r.debtMoves + r.accountMoves;
   }
 
   /// Borra todos los datos (ver [Repository.resetAll]).
@@ -1190,6 +1210,7 @@ class AppState extends ChangeNotifier {
     required DateTime date,
     String? note,
     required bool countsAsExpense,
+    int? accountId,
   }) async {
     if (countsAsExpense && !d.type.expenseIncreasesBalance) {
       await repo.insertTxn(
@@ -1202,6 +1223,7 @@ class AppState extends ChangeNotifier {
           note: note ?? 'Pago de ${d.name}',
           createdAt: clock(),
           debtId: d.id,
+          accountId: accountId,
         ),
       );
     } else {
@@ -1213,18 +1235,21 @@ class AppState extends ChangeNotifier {
           amountCents: -cents,
           note: note,
           createdAt: clock(),
+          accountId: accountId,
         ),
       );
     }
     await reload();
   }
 
-  /// "Me prestó más": sube el saldo sin ser ingreso.
+  /// "Me prestó más": sube el saldo sin ser ingreso (y, con cuenta, entra
+  /// a ella).
   Future<void> addDebtCharge(
     Debt d, {
     required int cents,
     required DateTime date,
     String? note,
+    int? accountId,
   }) async {
     await repo.insertDebtMove(
       DebtMove(
@@ -1234,6 +1259,7 @@ class AppState extends ChangeNotifier {
         amountCents: cents,
         note: note,
         createdAt: clock(),
+        accountId: accountId,
       ),
     );
     await reload();
@@ -1271,6 +1297,239 @@ class AppState extends ChangeNotifier {
     await repo.deleteDebtMove(m.id!);
     await reload();
   }
+
+  // --------------------------------------------------------- cuentas (§5o)
+
+  /// Todas, las archivadas al final.
+  List<Account> get accounts => _accounts;
+  List<AccountMove> get accountMoves => _accountMoves;
+
+  /// Activas: primero las para gastar y luego las de ahorro.
+  List<Account> get activeAccounts => [
+    for (final a in _accounts)
+      if (!a.archived && !a.type.isSaving) a,
+    for (final a in _accounts)
+      if (!a.archived && a.type.isSaving) a,
+  ];
+
+  List<Account> get spendAccounts => [
+    for (final a in activeAccounts)
+      if (!a.type.isSaving) a,
+  ];
+
+  List<Account> get savingAccounts => [
+    for (final a in activeAccounts)
+      if (a.type.isSaving) a,
+  ];
+
+  bool get hasAccounts => activeAccounts.isNotEmpty;
+
+  Account? accountById(int? id) {
+    if (id == null) return null;
+    for (final a in _accounts) {
+      if (a.id == id) return a;
+    }
+    return null;
+  }
+
+  /// La principal (débito o efectivo, activa).
+  Account? get mainAccount {
+    for (final a in spendAccounts) {
+      if (a.main) return a;
+    }
+    return spendAccounts.firstOrNull;
+  }
+
+  /// Saldos de todas las cuentas (se calculan una vez por cambio, §5l).
+  Map<int, AccountStatus> get _accountStatuses => _cached(
+    'accounts',
+    () => {
+      for (final a in _accounts)
+        a.id!: accountStatus(
+          a,
+          txns: _txns,
+          moves: _accountMoves,
+          debtMoves: _debtMoves,
+        ),
+    },
+  );
+
+  AccountStatus accountStatusOf(Account a) =>
+      _accountStatuses[a.id] ??
+      accountStatus(
+        a,
+        txns: _txns,
+        moves: _accountMoves,
+        debtMoves: _debtMoves,
+      );
+
+  int _sumBalances(Iterable<Account> list) =>
+      list.fold(0, (sum, a) => sum + accountStatusOf(a).balanceCents);
+
+  /// Tienes: la suma de las cuentas activas.
+  int get totalInAccounts => _sumBalances(activeAccounts);
+
+  /// Debes: lo que falta de las deudas abiertas.
+  int get totalDebts => _cached(
+    'debts',
+    () => totalOwed([for (final d in _debts) statusOf(d)]),
+  );
+
+  /// Lo apartado que ya se dio por pasado a una cuenta.
+  int get savingsAbsorbedCents =>
+      int.tryParse(_settings[SettingKeys.savingsAbsorbed] ?? '') ?? 0;
+
+  /// Lo apartado que no está en ninguna cuenta.
+  int get unassignedSavedCents =>
+      unassignedSaved(_txns, absorbedCents: savingsAbsorbedCents);
+
+  /// Ahorro: cuentas de ahorro e inversión más lo apartado sin cuenta.
+  int get savingsTotal => _sumBalances(savingAccounts) + unassignedSavedCents;
+
+  /// Cuentas que usa un movimiento nuevo de ese tipo si no se elige otra
+  /// (§5o): la principal y la primera de ahorro. Un gasto con tarjeta no
+  /// lleva cuenta.
+  ({int? from, int? to}) defaultAccountsFor(TxnKind kind, {int? debtId}) =>
+      Repository.resolveAccounts(
+        kind: kind,
+        accountId: null,
+        toAccountId: null,
+        debtId: debtId,
+        defaults: (
+          main: mainAccount?.id,
+          saving: savingAccounts.firstOrNull?.id,
+          archived: {
+            for (final a in _accounts)
+              if (a.archived) a.id!,
+          },
+          cardDebts: {
+            for (final d in _debts)
+              if (d.type == DebtType.card) d.id!,
+          },
+        ),
+      );
+
+  /// Cuenta a la que entra "Me pagaron": la del fijo de cobro manual o la
+  /// principal.
+  int? get paydayAccountId {
+    final fromSource = accountById(paydaySource?.accountId);
+    if (fromSource != null && !fromSource.archived) return fromSource.id;
+    return mainAccount?.id;
+  }
+
+  /// Agrega o edita una cuenta. Devuelve su id.
+  Future<int> saveAccount(Account a) async {
+    var account = a;
+    if (a.id == null) {
+      final last = _accounts.fold(-1, (m, x) => x.sort > m ? x.sort : m);
+      account = a.copyWith(sort: last + 1);
+    }
+    final id = await repo.saveAccount(account);
+    await reload();
+    return id;
+  }
+
+  /// Borra la cuenta o, si tiene movimientos, la archiva. Devuelve `true` si
+  /// se archivó.
+  Future<bool> deleteOrArchiveAccount(Account a) async {
+    final archived = await repo.deleteOrArchiveAccount(a.id!);
+    await reload();
+    return archived;
+  }
+
+  /// Mueve dinero entre dos cuentas (§5o): de una para gastar a una de
+  /// ahorro es un apartado; al revés, un retiro; entre dos del mismo tipo,
+  /// una transferencia que no cambia lo libre.
+  Future<TransferKind> transfer({
+    required Account from,
+    required Account to,
+    required int cents,
+    required DateTime date,
+    String? note,
+    int? savingCategoryId,
+  }) async {
+    final kind = transferKind(from, to);
+    switch (kind) {
+      case TransferKind.neutral:
+        await repo.insertTransfer(
+          fromId: from.id!,
+          toId: to.id!,
+          cents: cents,
+          date: dateOnly(date),
+          note: note,
+        );
+      case TransferKind.saving || TransferKind.withdrawal:
+        await repo.insertTxn(
+          Txn(
+            date: dateOnly(date),
+            kind: kind == TransferKind.saving
+                ? TxnKind.saving
+                : TxnKind.withdrawal,
+            nature: Nature.variable,
+            categoryId:
+                savingCategoryId ?? categoriesFor(TxnKind.saving).first.id!,
+            amountCents: cents,
+            note: note,
+            createdAt: clock(),
+            accountId: from.id,
+            toAccountId: to.id,
+          ),
+        );
+    }
+    await reload();
+    return kind;
+  }
+
+  /// Deja el saldo de la cuenta en `realCents` con un movimiento por la
+  /// diferencia: en una de ahorro o inversión, lo que subió es rendimiento;
+  /// lo demás, ajuste. Devuelve la diferencia (0 si no hacía falta).
+  Future<int> updateAccountBalance(Account a, int realCents) async {
+    final diff = realCents - accountStatusOf(a).balanceCents;
+    if (diff == 0) return 0;
+    await repo.insertAccountMove(
+      AccountMove(
+        accountId: a.id!,
+        // Antes del saldo inicial no contaría.
+        date: maxDate(today, a.openingDate),
+        kind: a.type.isSaving && diff > 0
+            ? AccountMoveKind.earning
+            : AccountMoveKind.adjust,
+        amountCents: diff,
+        createdAt: clock(),
+      ),
+    );
+    await reload();
+    return diff;
+  }
+
+  Future<void> deleteAccountMove(AccountMove m) async {
+    await repo.deleteAccountMove(m);
+    await reload();
+  }
+
+  /// Da por pasado lo apartado sin cuenta a la cuenta `a` (§5o). Con
+  /// `addToBalance` también lo suma a su saldo (si aún no estaba ahí).
+  Future<void> absorbSavedInto(Account a, {required bool addToBalance}) async {
+    final cents = unassignedSavedCents;
+    if (cents <= 0) return;
+    if (addToBalance) {
+      await repo.insertAccountMove(
+        AccountMove(
+          accountId: a.id!,
+          date: maxDate(today, a.openingDate),
+          kind: AccountMoveKind.adjust,
+          amountCents: cents,
+          note: 'Lo apartado antes de tener cuentas',
+          createdAt: clock(),
+        ),
+      );
+    }
+    await repo.setSetting(
+      SettingKeys.savingsAbsorbed,
+      '${savingsAbsorbedCents + cents}',
+    );
+    await reload();
+  }
 }
 
 /// Claves de las bandas plegables (CLAUDE.md §5g).
@@ -1282,13 +1541,19 @@ abstract final class Sections {
   static const fixedSavings = 'fijos_apartados';
   static const fixedMonthly = 'fijos_mes';
   static const debts = 'fijos_deudas';
+  static const moneyAccounts = 'dinero_cuentas';
+  static const moneySavings = 'dinero_ahorro';
+  static const moneyArchived = 'dinero_archivadas';
   static const monthByNature = 'mes_tipo';
   static const monthByCategory = 'mes_categorias';
 }
 
 /// Plegadas mientras no se toquen: los totales del mes de Fijos (son puros
 /// números).
-const Set<String> kCollapsedByDefault = {Sections.fixedMonthly};
+const Set<String> kCollapsedByDefault = {
+  Sections.fixedMonthly,
+  Sections.moneyArchived,
+};
 
 /// Respaldo automático: con algún movimiento, si nunca se hizo o hace 7 días
 /// o más.
