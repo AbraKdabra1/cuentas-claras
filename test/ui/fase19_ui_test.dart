@@ -216,7 +216,7 @@ void main() {
     await openDebt(tester, 'BBVA Azul');
     expect(
       inCard(
-        r'Si no pagas nada: ≈ $5 de intereses, más la comisión por pago '
+        r'Si no pagas nada: ≈ $50 de intereses, más la comisión por pago '
         'tardío',
       ),
       findsOneWidget,
@@ -227,7 +227,7 @@ void main() {
     await tapAndSettle(tester, inCycle('Guardar'));
     expect(inCard(r'Mínimo: $200'), findsOneWidget);
     expect(
-      inCard(r'Si pagas solo el mínimo ($200): ≈ $4 de intereses'),
+      inCard(r'Si pagas solo el mínimo ($200): ≈ $40 de intereses'),
       findsOneWidget,
     );
     final interest = state.txns.single;

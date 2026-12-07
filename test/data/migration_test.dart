@@ -404,6 +404,61 @@ void main() {
     await repo.close();
   });
 
+  test('migrar v8 → v9: tarjeta sin tasa ni compras a meses, sin perder '
+      'nada', () async {
+    final v8 = await openAppDatabase(
+      factory: databaseFactoryFfi,
+      path: path,
+      version: 8,
+    );
+    final debtId = await v8.insert('debts', {
+      'name': 'BBVA Azul',
+      'type': 'card',
+      'opening_cents': 0,
+      'opening_date': '2026-10-31',
+      'closed': 0,
+      'cut_day': 12,
+      'due_days': 20,
+    });
+    await v8.insert('card_cycles', {
+      'debt_id': debtId,
+      'cut_date': '2026-10-12',
+      'due_date': '2026-11-03',
+      'due_manual': 1,
+      'real_cents': 0,
+    });
+    final cat = (await v8.query(
+      'categories',
+      where: "name = 'Despensa'",
+    )).first['id'];
+    await v8.insert('txns', {
+      'date': '2026-12-01',
+      'kind': 'expense',
+      'nature': 'variable',
+      'category_id': cat,
+      'amount_cents': 124530,
+      'created_at': '2026-12-01T10:00:00.000',
+      'debt_id': debtId,
+    });
+    final before = await totals(v8);
+    await v8.close();
+
+    final repo = await Repository.open(factory: databaseFactoryFfi, path: path);
+    expect(await repo.db.getVersion(), kDbVersion);
+    expect(await totals(repo.db), before);
+    final card = (await repo.getDebts()).single;
+    expect((card.cutDay, card.rateBp, card.catBp), (12, null, null));
+    final cycle = (await repo.getCardCycles()).single;
+    expect((cycle.realCents, cycle.minCents, cycle.interestTxnId), (
+      0,
+      null,
+      null,
+    ));
+    expect(await repo.getPlans(), isEmpty);
+    expect((await repo.getAllTxns()).single.planId, isNull);
+    await repo.close();
+  });
+
   test('una BD nueva y una migrada tienen el mismo esquema', () async {
     final old = await openAppDatabase(
       factory: databaseFactoryFfi,
