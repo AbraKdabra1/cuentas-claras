@@ -8,7 +8,7 @@ const String kDbFileName = 'cuentas_claras.db';
 
 /// Versión actual del esquema. Para cambiarlo: súbela y agrega la migración
 /// correspondiente en [_migrations]; nunca borres ni recrees tablas con datos.
-const int kDbVersion = 8;
+const int kDbVersion = 9;
 
 /// Datos de la v5 (CLAUDE.md §5f): los ingresos fijos quincenales pasan a
 /// cobro manual y, si no hay periodos, el primero empieza en el último
@@ -324,6 +324,31 @@ CREATE TABLE account_moves(
     'ALTER TABLE recurring ADD COLUMN account_id INTEGER',
     'ALTER TABLE recurring ADD COLUMN to_account_id INTEGER',
     'ALTER TABLE debt_moves ADD COLUMN account_id INTEGER',
+  ],
+  // v9: tarjetas completas (fase 19, §5p): tasa y CAT, pago mínimo e
+  // intereses del corte, compras a meses y a abonos.
+  9: [
+    'ALTER TABLE debts ADD COLUMN rate_bp INTEGER',
+    'ALTER TABLE debts ADD COLUMN cat_bp INTEGER',
+    'ALTER TABLE card_cycles ADD COLUMN min_cents INTEGER',
+    'ALTER TABLE card_cycles ADD COLUMN interest_txn_id INTEGER',
+    '''
+CREATE TABLE plans(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  debt_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  category_id INTEGER NOT NULL,
+  purchase_date TEXT NOT NULL,
+  total_cents INTEGER NOT NULL,
+  installments INTEGER NOT NULL,
+  frequency TEXT,
+  first_date TEXT,
+  account_id INTEGER,
+  generated INTEGER NOT NULL DEFAULT 0,
+  note TEXT,
+  created_at TEXT NOT NULL
+)''',
+    'ALTER TABLE txns ADD COLUMN plan_id INTEGER',
   ],
 };
 

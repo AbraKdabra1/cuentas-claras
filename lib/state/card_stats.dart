@@ -5,6 +5,7 @@ library;
 import '../core/card_cycles.dart';
 import '../core/dates.dart';
 import '../data/models.dart';
+import 'plans.dart';
 
 enum CycleState {
   /// Hoy es su corte o todavía no llega.
@@ -79,6 +80,7 @@ class CardStatus {
     required this.cycles,
     required this.statement,
     required this.open,
+    this.laterInstallments = 0,
   });
 
   final Debt card;
@@ -92,11 +94,19 @@ class CardStatus {
   /// El ciclo abierto hoy, o `null` si aún no hay ciclos.
   final CycleStatus? open;
 
+  /// Mensualidades de compras a meses que caen después del ciclo abierto
+  /// (§5p): se deben, pero aún no entran a ningún estado de cuenta.
+  final int laterInstallments;
+
   /// Lo que se debe según los ciclos: pendiente del cortado + lo que va del
   /// abierto menos sus adelantos (negativo = a favor).
   int get owed =>
       (statement?.pending ?? 0) +
       (open == null ? 0 : open!.estimate - open!.prepaid);
+
+  /// Todo lo que se debe de la tarjeta: [owed] más las mensualidades
+  /// posteriores al ciclo abierto (Debes y Deudas, §5p).
+  int get owedTotal => owed + laterInstallments;
 
   /// Hay que pagar el estado de cuenta.
   bool get paymentDue => statement?.state == CycleState.due;
@@ -109,24 +119,14 @@ class CardStatus {
 
 /// Corte al que entra una compra de `date`: el del ciclo guardado que la
 /// contiene o, fuera de ellos, el que toca por el día de corte.
-DateTime cardCutFor(Debt card, Iterable<CardCycle> cycles, DateTime date) {
-  final d = dateOnly(date);
-  final cutDay = card.cutDay ?? 1;
-  final cuts = [
-    for (final c in cycles)
-      if (c.debtId == card.id) c.cutDate,
-  ]..sort();
-  for (var i = 0; i < cuts.length; i++) {
-    if (d.isAfter(cuts[i])) continue;
-    final start = addDays(
-      i == 0 ? previousCut(cuts[0], cutDay) : cuts[i - 1],
-      1,
-    );
-    if (!d.isBefore(start)) return cuts[i];
-    break;
-  }
-  return cycleCutFor(d, cutDay);
-}
+DateTime cardCutFor(Debt card, Iterable<CardCycle> cycles, DateTime date) =>
+    cutForDate(date, card.cutDay ?? 1, cardCutsOf(card, cycles));
+
+/// Los cortes guardados de la tarjeta, en orden.
+List<DateTime> cardCutsOf(Debt card, Iterable<CardCycle> cycles) => [
+  for (final c in cycles)
+    if (c.debtId == card.id) c.cutDate,
+]..sort();
 
 typedef _Payment = ({DateTime date, DateTime createdAt, int cents});
 
@@ -136,6 +136,7 @@ CardStatus cardStatus({
   required Iterable<Txn> txns,
   required Iterable<DebtMove> moves,
   required DateTime today,
+  Iterable<PlanSchedule> plans = const [],
 }) {
   final rows = [
     for (final c in cycles)
@@ -175,6 +176,26 @@ CardStatus cardStatus({
   }
   for (var i = 0; i < n; i++) {
     if (inCycle(i, card.openingDate)) estimate[i] += card.openingCents;
+  }
+  // Mensualidades de compras a meses que aún no se registran (§5p): las de
+  // un ciclo guardado suman a su estimado; las posteriores, a lo que se debe.
+  var later = 0;
+  for (final ps in plans) {
+    if (ps.plan.debtId != card.id || ps.plan.isStore) continue;
+    for (var k = ps.paid; k < ps.dates.length; k++) {
+      final d = ps.dates[k];
+      final cents = ps.plan.installmentCents(k);
+      if (d.isAfter(rows[n - 1].cutDate)) {
+        later += cents;
+        continue;
+      }
+      for (var i = 0; i < n; i++) {
+        if (inCycle(i, d)) {
+          estimate[i] += cents;
+          break;
+        }
+      }
+    }
   }
 
   // Pagos (los de hasta el primer corte ya están en su estado de cuenta).
@@ -282,5 +303,65 @@ CardStatus cardStatus({
     cycles: list,
     statement: statement == null ? null : list[statement!],
     open: open < n ? list[open] : null,
+    laterInstallments: later,
   );
+}
+
+/// Una compra de un ciclo para la lista de la pantalla Tarjeta: un gasto
+/// ligado a la tarjeta (de contado o una mensualidad ya registrada) o una
+/// mensualidad que aún no se registra.
+typedef CardPurchase = ({
+  DateTime date,
+  int cents,
+  int categoryId,
+  String? label,
+  Txn? txn,
+  Installment? installment,
+});
+
+/// Compras de un ciclo, de la más reciente a la más antigua (§5p).
+List<CardPurchase> cyclePurchases(
+  CycleStatus cycle, {
+  required Debt card,
+  required Iterable<Txn> txns,
+  Iterable<PlanSchedule> plans = const [],
+}) {
+  bool inside(DateTime d) =>
+      !d.isBefore(cycle.start) && !d.isAfter(cycle.cutDate);
+  final out = <CardPurchase>[
+    for (final t in txns)
+      if (t.debtId == card.id && t.isExpense && inside(t.date))
+        (
+          date: t.date,
+          cents: t.amountCents,
+          categoryId: t.categoryId,
+          label: t.note,
+          txn: t,
+          installment: null,
+        ),
+    for (final i in upcomingInstallments(
+      [
+        for (final ps in plans)
+          if (ps.plan.debtId == card.id && !ps.plan.isStore) ps,
+      ],
+      cycle.start,
+      cycle.cutDate,
+    ))
+      (
+        date: i.date,
+        cents: i.cents,
+        categoryId: i.schedule.plan.categoryId,
+        label: installmentLabel(i),
+        txn: null,
+        installment: i,
+      ),
+  ];
+  out.sort((a, b) {
+    final c = b.date.compareTo(a.date);
+    if (c != 0) return c;
+    final ta = a.txn?.createdAt;
+    final tb = b.txn?.createdAt;
+    return ta == null || tb == null ? 0 : tb.compareTo(ta);
+  });
+  return out;
 }

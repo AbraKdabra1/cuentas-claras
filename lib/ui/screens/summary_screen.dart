@@ -11,9 +11,11 @@ import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../../state/card_stats.dart';
 import '../../state/period_stats.dart';
+import '../../state/plans.dart';
 import '../../state/stats.dart';
 import '../backup_actions.dart';
 import '../sheets/payday_sheet.dart';
+import '../sheets/plan_sheet.dart';
 import '../theme.dart';
 import '../update_actions.dart';
 import 'settings_screen.dart';
@@ -96,7 +98,7 @@ class SummaryScreen extends StatelessWidget {
                   action: 'Registrar cobro',
                   onAction: () => unawaited(showPaydaySheet(context)),
                 ),
-              if (state.cardNotice case final card?)
+              for (final card in state.cardNotices)
                 _CardNotice(status: card, today: today),
               if (summary == null)
                 const _NoPeriodCard()
@@ -616,26 +618,75 @@ class _UpcomingList extends StatelessWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final payments = [
-      for (final p in upcomingPayments(
-        state.recurring,
-        addDays(today, 1),
-        addDays(today, 30),
-      ))
-        if (p.recurring.kind == TxnKind.expense ||
-            p.recurring.kind == TxnKind.saving)
-          p,
-    ].take(kUpcomingOnHome).toList();
-    if (payments.isEmpty) {
+    final from = addDays(today, 1);
+    final to = addDays(today, 30);
+    // Fijos y, desde la fase 19, mensualidades y abonos de compras (§5p).
+    final items =
+        <({DateTime date, UpcomingPayment? payment, Installment? plan})>[
+          for (final p in upcomingPayments(state.recurring, from, to))
+            if (p.recurring.kind == TxnKind.expense ||
+                p.recurring.kind == TxnKind.saving)
+              (date: p.date, payment: p, plan: null),
+          for (final i in state.installmentsBetween(from, to))
+            (date: i.date, payment: null, plan: i),
+        ];
+    // A la misma fecha, los fijos primero; luego por nombre.
+    String name(({DateTime date, UpcomingPayment? payment, Installment? plan}) x) =>
+        x.payment?.recurring.name ?? x.plan!.schedule.plan.name;
+    items.sort((a, b) {
+      final c = a.date.compareTo(b.date);
+      if (c != 0) return c;
+      final t = (a.payment == null ? 1 : 0) - (b.payment == null ? 1 : 0);
+      return t != 0 ? t : name(a).compareTo(name(b));
+    });
+    final shown = items.take(kUpcomingOnHome).toList();
+    if (shown.isEmpty) {
       return const _Muted('Nada por pagar en los próximos 30 días.');
     }
     // "Ya lo pagué" solo en el pago más próximo de cada fijo.
     final seen = <int>{};
     return Column(
       children: [
-        for (final p in payments)
-          _row(context, p, first: seen.add(p.recurring.id!), muted: muted),
+        for (final item in shown)
+          if (item.payment case final p?)
+            _row(context, p, first: seen.add(p.recurring.id!), muted: muted)
+          else
+            _planRow(context, item.plan!, muted: muted),
       ],
+    );
+  }
+
+  Widget _planRow(
+    BuildContext context,
+    Installment i, {
+    required TextStyle? muted,
+  }) {
+    return InkWell(
+      onTap: () =>
+          unawaited(showPlanSheet(context, planId: i.schedule.plan.id!)),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Icon(Icons.shopping_bag_outlined, size: 18, color: muted?.color),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                installmentLabel(i),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${relativeDayLabel(i.date, today)} · '
+              '${formatMoneyShort(i.cents)}',
+              style: muted,
+            ),
+          ],
+        ),
+      ),
     );
   }
 

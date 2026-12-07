@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app.dart';
 import '../../core/dates.dart';
@@ -10,11 +11,13 @@ import '../../core/recurrence.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
+import '../../state/plans.dart';
 import '../widgets/account_widgets.dart';
 import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
 import '../widgets/glass.dart';
+import '../widgets/payment_source_field.dart';
 
 /// Abre la hoja de captura: movimiento nuevo (gasto, salvo otro
 /// `initialKind`) o, con `txn`, edición. `initialDebtId` liga el gasto nuevo
@@ -124,9 +127,19 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   bool _repeat = true;
   Frequency _frequency = Frequency.monthly;
 
-  /// "Más opciones" abierto: al editar y al registrar algo ligado a una
-  /// deuda (para ver qué hará con su saldo).
-  late bool _more = widget.txn != null || widget.initialDebtId != null;
+  /// Compra a meses con tarjeta (§5p): solo en gastos nuevos.
+  bool _msi = false;
+  int _months = 6;
+
+  /// Compra a abonos en tienda (§5p): número, frecuencia y primer abono
+  /// (`null` = el sugerido).
+  final _abonos = TextEditingController();
+  Frequency _storeFrequency = Frequency.weekly;
+  DateTime? _firstAbono;
+  String? _abonosError;
+
+  /// "Más opciones" abierto al editar.
+  late bool _more = widget.txn != null;
 
   String? _amountError;
   bool _showCategoryError = false;
@@ -144,7 +157,8 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       _isNew &&
       _nature == Nature.fixed &&
       _repeat &&
-      _kind != TxnKind.withdrawal;
+      _kind != TxnKind.withdrawal &&
+      !_isPlan;
 
   @override
   void initState() {
@@ -171,6 +185,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   void dispose() {
     _amount.dispose();
     _note.dispose();
+    _abonos.dispose();
     super.dispose();
   }
 
@@ -193,10 +208,30 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     _toAccountId = d.to;
   }
 
-  /// Compra con tarjeta de crédito: es a crédito, no sale de ninguna cuenta.
-  bool get _isCardPurchase =>
-      _kind == TxnKind.expense &&
-      _state.debtById(_debtId ?? -1)?.type == DebtType.card;
+  /// La tarjeta o tienda de "Pagado con" (§5p), o `null` si se pagó con una
+  /// cuenta. Al editar solo cuentan las tarjetas: un gasto ligado a una
+  /// tienda ya registrado es un abono.
+  Debt? get _credit {
+    if (_kind != TxnKind.expense) return null;
+    final d = _state.debtById(_debtId ?? -1);
+    if (d == null) return null;
+    return d.type == DebtType.card || (_isNew && d.type == DebtType.store)
+        ? d
+        : null;
+  }
+
+  /// Compra a crédito: no sale de ninguna cuenta.
+  bool get _isCardPurchase => _credit != null;
+
+  /// Se guarda como compra a meses o a abonos, no como gasto.
+  bool get _isPlan {
+    final c = _credit;
+    if (c == null || !_isNew) return false;
+    return c.type == DebtType.store || (_msi && c.isConfiguredCard);
+  }
+
+  DateTime get _firstAbonoDate =>
+      _firstAbono ?? suggestedFirstInstallment(_date, _storeFrequency);
 
   /// Los retiros de ahorro no tienen naturaleza ni se repiten.
   bool get _isWithdrawal => _kind == TxnKind.withdrawal;
@@ -243,15 +278,25 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     final amount = readAmount(_amount.text);
     final missingCategory = _categoryId == null;
     final dateError = _checkPaydayDate();
-    if (amount.error != null || missingCategory || dateError != null) {
+    final store = _isPlan && _credit!.type == DebtType.store;
+    final abonos = int.tryParse(_abonos.text.trim());
+    final abonosError = store && (abonos == null || abonos < 1)
+        ? 'Escribe cuántos abonos'
+        : null;
+    if (amount.error != null ||
+        missingCategory ||
+        dateError != null ||
+        abonosError != null) {
       setState(() {
         _amountError = amount.error;
         _showCategoryError = missingCategory;
         _dateError = dateError;
+        _abonosError = abonosError;
         if (dateError != null) _more = true;
       });
       return;
     }
+    if (_isPlan) return _savePlan(amount.cents!, store ? abonos! : _months);
 
     final note = _note.text.trim();
     final old = widget.txn;
@@ -313,6 +358,51 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     }
   }
 
+  /// Compra a meses (tarjeta) o a abonos (tienda): crea la compra y sus
+  /// mensualidades se registran solas (§5p).
+  Future<void> _savePlan(int total, int count) async {
+    final credit = _credit!;
+    final store = credit.type == DebtType.store;
+    final note = _note.text.trim();
+    final plan = Plan(
+      debtId: credit.id!,
+      name: note.isEmpty ? _state.categoryById(_categoryId!)!.name : note,
+      categoryId: _categoryId!,
+      purchaseDate: _date,
+      totalCents: total,
+      installments: count,
+      frequency: store ? _storeFrequency : null,
+      firstDate: store ? _firstAbonoDate : null,
+      createdAt: _state.clock(),
+    );
+    final nav = Navigator.of(context);
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    try {
+      final created = await _state.addPlan(plan);
+      final summary = planSummaryText(
+        totalCents: total,
+        installments: count,
+        frequency: plan.frequency,
+      );
+      nav.pop(
+        _Saved(
+          '${store ? 'Compra a abonos' : 'Compra a meses'} registrada: '
+          '$summary'
+          '${created == 0 ? '' : ' (${created == 1 ? 'ya se registró 1' : 'ya se registraron $created'})'}',
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveError = 'No se pudo guardar. Intenta de nuevo. ($e)';
+      });
+    }
+  }
+
   String get _title {
     if (_openedPeriod != null) return 'Editar cobro';
     if (!_isNew) return 'Editar movimiento';
@@ -325,24 +415,12 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   }
 
   /// Lo que hay en "Más opciones" mientras está plegado: "Gasto · Variable ·
-  /// Hoy".
+  /// Hoy". La cuenta ya está a la vista en "Pagado con" (§5p).
   String _moreSummary(DateTime today) => [
     _kind.label,
     if (!_isWithdrawal) _nature.label,
     relativeDayLabel(_date, today),
-    ?_accountSummary,
   ].join(' · ');
-
-  /// La cuenta para el resumen: la del gasto o ingreso, o a dónde va el
-  /// apartado y de dónde sale el retiro.
-  String? get _accountSummary {
-    if (!_state.hasAccounts || _isCardPurchase) return null;
-    final id = switch (_kind) {
-      TxnKind.saving => _toAccountId,
-      _ => _accountId,
-    };
-    return _state.accountById(id)?.name;
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -364,7 +442,10 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           autofocus: _isNew,
           errorText: _amountError,
           onChanged: (_) {
-            if (_amountError != null) setState(() => _amountError = null);
+            // Con tarjeta o tienda, el resumen de mensualidades usa el monto.
+            if (_amountError != null || _credit != null) {
+              setState(() => _amountError = null);
+            }
           },
         ),
         const SectionLabel('Categoría'),
@@ -378,8 +459,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
             _showCategoryError = false;
           }),
         ),
-        if (_kind == TxnKind.expense && state.singleCard != null)
-          _cardSwitch(state, state.singleCard!, mutedSmall),
+        ..._paymentFields(state, mutedSmall),
         if (opened != null)
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -570,8 +650,8 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
             ],
           ),
         ),
-      if (_kind == TxnKind.expense) ..._debtField(state, mutedSmall),
-      ..._accountFields(state, mutedSmall),
+      if (_kind == TxnKind.expense && _credit == null)
+        ..._debtField(state, mutedSmall),
       const SectionLabel('Fecha'),
       DateChips(
         value: _date,
@@ -601,120 +681,274 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     ];
   }
 
-  /// Cuenta del movimiento (§5o): una para gastos e ingresos; De y A para
-  /// apartados y retiros. Sin cuentas o con compra a crédito, nada.
-  List<Widget> _accountFields(AppState state, TextStyle? muted) {
-    if (_isCardPurchase) return const [];
+  /// Cuentas para elegir: las activas y, si el movimiento ya usaba una
+  /// archivada, esa también.
+  List<Account> _accountsWhere(AppState state, bool Function(Account a) test) {
     final current = {
       _accountId,
       _toAccountId,
       widget.txn?.accountId,
       widget.txn?.toAccountId,
     };
-    // Las activas y, si el movimiento ya usaba una archivada, esa también.
-    List<Account> options(bool Function(Account a) test) => [
+    return [
+      for (final a in state.activeAccounts)
+        if (test(a)) a,
       for (final a in state.accounts)
-        if (test(a) && (!a.archived || current.contains(a.id))) a,
+        if (a.archived && test(a) && current.contains(a.id)) a,
     ];
-    if (options((_) => true).isEmpty) return const [];
-    final editing = !_isNew;
-    Widget picker(
-      String label,
-      List<Account> accounts,
-      int? selected,
-      ValueChanged<int?> onSelected, {
-      required bool allowNone,
-    }) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SectionLabel(label),
-        AccountChips(
-          key: ValueKey('txn-account-$label'),
-          accounts: accounts,
-          selectedId: selected,
-          allowNone: allowNone,
-          onSelected: (id) => setState(() => onSelected(id)),
-        ),
-      ],
-    );
-    switch (_kind) {
-      case TxnKind.income || TxnKind.expense:
-        return [
-          picker(
-            'Cuenta',
-            options((_) => true),
-            _accountId,
-            (id) => _accountId = id,
-            allowNone: editing || state.mainAccount == null,
-          ),
-        ];
-      case TxnKind.saving:
-        final to = options((a) => a.type.isSaving);
-        return [
-          picker(
-            'De',
-            options((a) => !a.type.isSaving),
-            _accountId,
-            (id) => _accountId = id,
-            allowNone: true,
-          ),
-          if (to.isNotEmpty)
-            picker(
-              'A',
-              to,
-              _toAccountId,
-              (id) => _toAccountId = id,
-              allowNone: editing && widget.txn?.toAccountId == null,
-            ),
-        ];
-      case TxnKind.withdrawal:
-        final from = options((a) => a.type.isSaving);
-        return [
-          if (from.isNotEmpty)
-            picker(
-              'De',
-              from,
-              _accountId,
-              (id) => _accountId = id,
-              allowNone: editing && widget.txn?.accountId == null,
-            ),
-          picker(
-            'A',
-            options((a) => !a.type.isSaving),
-            _toAccountId,
-            (id) => _toAccountId = id,
-            allowNone: true,
-          ),
-        ];
-    }
   }
 
-  /// "Pagado con tarjeta" (§5h): liga el gasto, nuevo o ya registrado, a la
-  /// tarjeta; entra a su ciclo según su fecha.
-  Widget _cardSwitch(AppState state, Debt card, TextStyle? muted) {
-    final on = _debtId == card.id;
-    final cut = state.cardCutOn(card, _date);
-    return SwitchListTile(
-      key: const ValueKey('txn-card'),
-      contentPadding: EdgeInsets.zero,
-      secondary: const Icon(Icons.credit_card_rounded),
-      title: const Text('Pagado con tarjeta'),
-      subtitle: Text(
-        on
-            ? 'Entra al corte del ${formatDayMonthShort(cut, state.today)}'
-            : card.name,
-        style: muted,
-      ),
-      value: on,
-      onChanged: (v) => setState(() => _debtId = v ? card.id : null),
+  static PaymentOption _accountOption(Account a) =>
+      (value: accountOption(a.id!), label: a.name, icon: accountIcon(a.type));
+
+  static const PaymentOption _noAccount = (
+    value: kNoAccountOption,
+    label: 'Sin cuenta',
+    icon: Icons.block_rounded,
+  );
+
+  static String _valueOf(int? accountId) =>
+      accountId == null ? kNoAccountOption : accountOption(accountId);
+
+  /// "Pagado con" (gastos), "Entra a" (ingresos) o "De" y "A" (apartados y
+  /// retiros), a la vista y como listas desplegables (§5p). Sin cuentas ni
+  /// tarjetas, nada.
+  List<Widget> _paymentFields(AppState state, TextStyle? muted) {
+    Widget field(
+      String label,
+      List<PaymentOption> options,
+      String value,
+      ValueChanged<String> onChanged,
+    ) => PaymentSourceField(
+      key: ValueKey('txn-pay-$label'),
+      label: label,
+      options: options,
+      value: value,
+      onChanged: (v) => setState(() => onChanged(v)),
     );
+    final out = <Widget>[];
+    switch (_kind) {
+      case TxnKind.expense:
+        final credits = state.creditDebts(stores: _isNew, including: _debtId);
+        final accounts = _accountsWhere(state, (_) => true);
+        if (accounts.isEmpty && credits.isEmpty) return const [];
+        final credit = _credit;
+        out.add(
+          field(
+            'Pagado con',
+            [
+              for (final a in accounts) _accountOption(a),
+              for (final d in credits)
+                (value: debtOption(d.id!), label: d.name, icon: debtIcon(d.type)),
+              _noAccount,
+            ],
+            credit != null ? debtOption(credit.id!) : _valueOf(_accountId),
+            (v) {
+              final picked = parsePaymentOption(v);
+              if (picked.debt != null) {
+                _debtId = picked.debt;
+              } else {
+                // Una cuenta (o ninguna) desliga la tarjeta o tienda.
+                if (_credit != null) _debtId = null;
+                _accountId = picked.account;
+              }
+            },
+          ),
+        );
+        if (credit != null) {
+          out.addAll(
+            credit.type == DebtType.store
+                ? _storeFields(state, muted)
+                : _cardFields(state, credit, muted),
+          );
+        }
+      case TxnKind.income:
+        final accounts = _accountsWhere(state, (_) => true);
+        if (accounts.isEmpty) return const [];
+        out.add(
+          field(
+            'Entra a',
+            [for (final a in accounts) _accountOption(a), _noAccount],
+            _valueOf(_accountId),
+            (v) => _accountId = parsePaymentOption(v).account,
+          ),
+        );
+      case TxnKind.saving || TxnKind.withdrawal:
+        final spend = _accountsWhere(state, (a) => !a.type.isSaving);
+        final saving = _accountsWhere(state, (a) => a.type.isSaving);
+        if (spend.isEmpty && saving.isEmpty) return const [];
+        final fromSaving = _kind == TxnKind.withdrawal;
+        final from = [
+          for (final a in fromSaving ? saving : spend) _accountOption(a),
+          _noAccount,
+        ];
+        final to = [
+          for (final a in fromSaving ? spend : saving) _accountOption(a),
+          _noAccount,
+        ];
+        out.add(
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: field(
+                  'De',
+                  from,
+                  _valueOf(_accountId),
+                  (v) => _accountId = parsePaymentOption(v).account,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: field(
+                  'A',
+                  to,
+                  _valueOf(_toAccountId),
+                  (v) => _toAccountId = parsePaymentOption(v).account,
+                ),
+              ),
+            ],
+          ),
+        );
+    }
+    return [const SizedBox(height: 16), ...out];
+  }
+
+  /// Con tarjeta configurada: a qué corte entra y, en gastos nuevos, "De
+  /// contado | A meses" (§5p).
+  List<Widget> _cardFields(AppState state, Debt card, TextStyle? muted) {
+    if (!card.isConfiguredCard) return const [];
+    final today = state.today;
+    final cut = state.cardCutOn(card, _date);
+    final due = state.cardDueOn(card, cut);
+    final amount = readAmount(_amount.text).cents;
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          'Entra al corte del ${formatDayMonthShort(cut, today)} · se paga '
+          'antes del ${formatDayMonthShort(due, today)}',
+          style: muted,
+        ),
+      ),
+      if (_isNew) ...[
+        const SizedBox(height: 8),
+        SegmentedButton<bool>(
+          key: const ValueKey('txn-msi'),
+          segments: const [
+            ButtonSegment(value: false, label: Text('De contado')),
+            ButtonSegment(value: true, label: Text('A meses')),
+          ],
+          selected: {_msi},
+          showSelectedIcon: false,
+          onSelectionChanged: (v) => setState(() => _msi = v.first),
+        ),
+        if (_msi) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final n in kMsiMonths)
+                ChoiceChip(
+                  key: ValueKey('txn-months-$n'),
+                  label: Text('$n'),
+                  selected: _months == n,
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() => _months = n),
+                ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              amount == null
+                  ? 'Meses sin intereses: cada mensualidad cuenta como gasto '
+                        'en su corte.'
+                  : '${planSummaryText(totalCents: amount, installments: _months)}'
+                        ' · la primera en el corte del '
+                        '${formatDayMonthShort(cut, today)}',
+              style: muted,
+            ),
+          ),
+        ],
+      ],
+    ];
+  }
+
+  /// Con crédito de tienda: número de abonos, frecuencia y primer abono
+  /// (§5p).
+  List<Widget> _storeFields(AppState state, TextStyle? muted) {
+    final today = state.today;
+    final amount = readAmount(_amount.text).cents;
+    final n = int.tryParse(_abonos.text.trim());
+    final first = _firstAbonoDate;
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          'El monto es lo que pagarás en total en abonos.',
+          style: muted,
+        ),
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        key: const ValueKey('txn-abonos'),
+        controller: _abonos,
+        keyboardType: TextInputType.number,
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(3),
+        ],
+        decoration: InputDecoration(
+          labelText: 'Número de abonos',
+          border: const OutlineInputBorder(),
+          isDense: true,
+          errorText: _abonosError,
+        ),
+        onChanged: (_) => setState(() => _abonosError = null),
+      ),
+      const SizedBox(height: 8),
+      SegmentedButton<Frequency>(
+        key: const ValueKey('txn-store-frequency'),
+        segments: [
+          for (final f in kStoreFrequencies)
+            ButtonSegment(value: f, label: Text(f.label)),
+        ],
+        selected: {_storeFrequency},
+        showSelectedIcon: false,
+        onSelectionChanged: (v) => setState(() => _storeFrequency = v.first),
+      ),
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.event_repeat_rounded),
+        title: const Text('Primer abono'),
+        subtitle: Text(formatDateLong(first, today)),
+        onTap: () async {
+          final d = await pickDate(
+            context,
+            initial: first,
+            today: today,
+            helpText: 'Primer abono',
+          );
+          if (d != null && mounted) setState(() => _firstAbono = d);
+        },
+      ),
+      if (amount != null && n != null && n > 0)
+        Text(
+          '${planSummaryText(totalCents: amount, installments: n, frequency: _storeFrequency)}'
+          ' · el primero ${relativeDayLabel(first, today).toLowerCase()}',
+          style: muted,
+        ),
+    ];
   }
 
   /// Deuda ligada: solo aparece si hay deudas abiertas (o ya estaba ligado).
+  /// Las tarjetas se eligen en "Pagado con" (§5p).
   List<Widget> _debtField(AppState state, TextStyle? muted) {
     final debts = [
       for (final d in state.debts)
-        if (!d.closed || d.id == _debtId) d,
+        if (d.type != DebtType.card && (!d.closed || d.id == _debtId)) d,
     ];
     if (debts.isEmpty) return const [];
     final id = _debtId;

@@ -12,6 +12,7 @@ IconData debtIcon(DebtType type) => switch (type) {
   DebtType.msi => Icons.shopping_bag_rounded,
   DebtType.card => Icons.credit_card_rounded,
   DebtType.person => Icons.person_rounded,
+  DebtType.store => Icons.storefront_rounded,
 };
 
 /// Qué significa ligar un gasto a esta deuda.

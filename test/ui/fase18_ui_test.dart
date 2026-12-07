@@ -87,7 +87,15 @@ void main() {
       },
     );
     await openCapture(tester);
-    expect(inSheet('Gasto · Variable · Hoy · BBVA'), findsOneWidget);
+    // "Pagado con" a la vista, con la principal (§5p).
+    expect(inSheet('Gasto · Variable · Hoy'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('txn-pay-Pagado con')),
+        matching: find.text('BBVA'),
+      ),
+      findsOneWidget,
+    );
     await tester.enterText(find.byKey(amountField), '250');
     await tapAndSettle(tester, inSheet('Mascotas'));
     await tapAndSettle(tester, inSheet('Guardar'));
@@ -98,14 +106,7 @@ void main() {
     await openCapture(tester);
     await tester.enterText(find.byKey(amountField), '80');
     await tapAndSettle(tester, inSheet('Mascotas'));
-    await openMoreOptions(tester);
-    await tapAndSettle(
-      tester,
-      find.descendant(
-        of: find.byKey(const ValueKey('txn-account-Cuenta')),
-        matching: find.text('Efectivo'),
-      ),
-    );
+    await pickPayment(tester, 'Pagado con', 'Efectivo');
     await tapAndSettle(tester, inSheet('Guardar'));
     expect(
       state.txns.first.accountId,

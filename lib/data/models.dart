@@ -1,3 +1,4 @@
+import '../core/card_cycles.dart';
 import '../core/dates.dart';
 import '../core/periods.dart';
 import '../core/recurrence.dart';
@@ -289,6 +290,7 @@ class Txn {
     this.debtId,
     this.accountId,
     this.toAccountId,
+    this.planId,
   });
 
   final int? id;
@@ -315,6 +317,9 @@ class Txn {
   /// Apartado o retiro: cuenta a la que llega.
   final int? toAccountId;
 
+  /// Mensualidad o abono que registró una compra a meses o a abonos (§5p).
+  final int? planId;
+
   bool get isExpense => kind == TxnKind.expense;
 
   /// Efecto en lo disponible para gastar: ingreso y retiro de ahorro suman;
@@ -337,6 +342,7 @@ class Txn {
     int? Function()? debtId,
     int? Function()? accountId,
     int? Function()? toAccountId,
+    int? Function()? planId,
   }) => Txn(
     id: id != null ? id() : this.id,
     date: date ?? this.date,
@@ -350,6 +356,7 @@ class Txn {
     debtId: debtId != null ? debtId() : this.debtId,
     accountId: accountId != null ? accountId() : this.accountId,
     toAccountId: toAccountId != null ? toAccountId() : this.toAccountId,
+    planId: planId != null ? planId() : this.planId,
   );
 
   Map<String, Object?> toMap() => {
@@ -365,6 +372,7 @@ class Txn {
     'debt_id': debtId,
     'account_id': accountId,
     'to_account_id': toAccountId,
+    'plan_id': planId,
   };
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
@@ -380,6 +388,7 @@ class Txn {
     debtId: _intOrNull(m['debt_id']),
     accountId: _intOrNull(m['account_id']),
     toAccountId: _intOrNull(m['to_account_id']),
+    planId: _intOrNull(m['plan_id']),
   );
 }
 
@@ -387,7 +396,10 @@ enum DebtType {
   loan('loan', 'Préstamo'),
   msi('msi', 'Meses sin intereses'),
   card('card', 'Tarjeta de crédito'),
-  person('person', 'Deuda con persona');
+  person('person', 'Deuda con persona'),
+
+  /// Coppel y parecidas: cada compra se paga en abonos fijos (§5p).
+  store('store', 'Crédito de tienda');
 
   const DebtType(this.code, this.label);
   final String code;
@@ -399,6 +411,9 @@ enum DebtType {
 
   /// Préstamos y MSI se pagan en un número de pagos con un fijo ligado.
   bool get hasPaymentPlan => this == DebtType.loan || this == DebtType.msi;
+
+  /// Se compra con ella: tarjeta o crédito de tienda (salen en "Pagado con").
+  bool get isCredit => this == DebtType.card || this == DebtType.store;
 
   static DebtType fromCode(String code) => DebtType.values.firstWhere(
     (t) => t.code == code,
@@ -420,6 +435,8 @@ class Debt {
     this.note,
     this.cutDay,
     this.dueDays = kDefaultDueDays,
+    this.rateBp,
+    this.catBp,
   });
 
   /// Días del corte a la fecha límite si no se dice otra cosa (§5h).
@@ -434,6 +451,13 @@ class Debt {
 
   /// Tarjeta: días del corte a la fecha límite sugerida.
   final int dueDays;
+
+  /// Tarjeta: tasa de interés anual en centésimas de punto (52 % = 5200),
+  /// para estimar intereses (§5p).
+  final int? rateBp;
+
+  /// Tarjeta: CAT sin IVA en centésimas de punto; solo informativo.
+  final int? catBp;
 
   /// Tarjeta con día de corte: tiene ciclos (§5h).
   bool get isConfiguredCard => type == DebtType.card && cutDay != null;
@@ -467,6 +491,8 @@ class Debt {
     String? Function()? note,
     int? Function()? cutDay,
     int? dueDays,
+    int? Function()? rateBp,
+    int? Function()? catBp,
   }) => Debt(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -479,6 +505,8 @@ class Debt {
     note: note != null ? note() : this.note,
     cutDay: cutDay != null ? cutDay() : this.cutDay,
     dueDays: dueDays ?? this.dueDays,
+    rateBp: rateBp != null ? rateBp() : this.rateBp,
+    catBp: catBp != null ? catBp() : this.catBp,
   );
 
   Map<String, Object?> toMap() => {
@@ -493,6 +521,8 @@ class Debt {
     'note': note,
     'cut_day': cutDay,
     'due_days': dueDays,
+    'rate_bp': rateBp,
+    'cat_bp': catBp,
   };
 
   factory Debt.fromMap(Map<String, Object?> m) => Debt(
@@ -508,6 +538,9 @@ class Debt {
     // Los respaldos de antes de la v6 no los traen.
     cutDay: _intOrNull(m['cut_day']),
     dueDays: _intOrNull(m['due_days']) ?? kDefaultDueDays,
+    // Los respaldos de antes de la v9 no los traen.
+    rateBp: _intOrNull(m['rate_bp']),
+    catBp: _intOrNull(m['cat_bp']),
   );
 }
 
@@ -522,6 +555,8 @@ class CardCycle {
     required this.dueDate,
     this.dueManual = false,
     this.realCents,
+    this.minCents,
+    this.interestTxnId,
   });
 
   final int? id;
@@ -538,10 +573,18 @@ class CardCycle {
   /// estimado.
   final int? realCents;
 
+  /// Pago mínimo del estado de cuenta, si se capturó (§5p).
+  final int? minCents;
+
+  /// Gasto de intereses y comisiones de este corte, si se capturó (§5p).
+  final int? interestTxnId;
+
   CardCycle copyWith({
     DateTime? dueDate,
     bool? dueManual,
     int? Function()? realCents,
+    int? Function()? minCents,
+    int? Function()? interestTxnId,
   }) => CardCycle(
     id: id,
     debtId: debtId,
@@ -549,6 +592,10 @@ class CardCycle {
     dueDate: dueDate ?? this.dueDate,
     dueManual: dueManual ?? this.dueManual,
     realCents: realCents != null ? realCents() : this.realCents,
+    minCents: minCents != null ? minCents() : this.minCents,
+    interestTxnId: interestTxnId != null
+        ? interestTxnId()
+        : this.interestTxnId,
   );
 
   Map<String, Object?> toMap() => {
@@ -558,6 +605,8 @@ class CardCycle {
     'due_date': toYmd(dueDate),
     'due_manual': dueManual ? 1 : 0,
     'real_cents': realCents,
+    'min_cents': minCents,
+    'interest_txn_id': interestTxnId,
   };
 
   factory CardCycle.fromMap(Map<String, Object?> m) => CardCycle(
@@ -567,7 +616,142 @@ class CardCycle {
     dueDate: parseYmd(m['due_date'] as String),
     dueManual: (_intOrNull(m['due_manual']) ?? 0) != 0,
     realCents: _intOrNull(m['real_cents']),
+    minCents: _intOrNull(m['min_cents']),
+    interestTxnId: _intOrNull(m['interest_txn_id']),
   );
+}
+
+/// Una compra a meses con tarjeta o a abonos en una tienda (CLAUDE.md §5p).
+/// Sus mensualidades o abonos se registran solos como gastos.
+class Plan {
+  const Plan({
+    this.id,
+    required this.debtId,
+    required this.name,
+    required this.categoryId,
+    required this.purchaseDate,
+    required this.totalCents,
+    required this.installments,
+    this.frequency,
+    this.firstDate,
+    this.accountId,
+    this.generated = 0,
+    this.note,
+    required this.createdAt,
+  });
+
+  final int? id;
+
+  /// La tarjeta o el crédito de tienda.
+  final int debtId;
+  final String name;
+
+  /// Categoría de sus mensualidades o abonos.
+  final int categoryId;
+  final DateTime purchaseDate;
+
+  /// Lo que se paga en total.
+  final int totalCents;
+
+  /// Número de mensualidades o abonos.
+  final int installments;
+
+  /// Tienda: cada cuánto se abona; tarjeta: `null` (una por corte).
+  final Frequency? frequency;
+
+  /// Tienda: el primer abono; tarjeta: `null`.
+  final DateTime? firstDate;
+
+  /// Tienda: de qué cuenta salen los abonos (`null` = la principal).
+  final int? accountId;
+
+  /// Cuántas mensualidades o abonos ya se registraron.
+  final int generated;
+  final String? note;
+  final DateTime createdAt;
+
+  /// Es a abonos en una tienda (tiene frecuencia propia).
+  bool get isStore => frequency != null;
+
+  /// Monto de la mensualidad o abono `index` (desde 0): total ÷ número,
+  /// redondeado hacia arriba al centavo; el último es lo que falta.
+  int installmentCents(int index) {
+    final each = (totalCents + installments - 1) ~/ installments;
+    return index < installments - 1
+        ? each
+        : totalCents - each * (installments - 1);
+  }
+
+  /// Lo que falta por registrar (de la mensualidad `generated` en adelante).
+  int get remainingCents {
+    var sum = 0;
+    for (var k = generated; k < installments; k++) {
+      sum += installmentCents(k);
+    }
+    return sum;
+  }
+
+  Plan copyWith({
+    String? name,
+    int? generated,
+    int? Function()? accountId,
+    String? Function()? note,
+  }) => Plan(
+    id: id,
+    debtId: debtId,
+    name: name ?? this.name,
+    categoryId: categoryId,
+    purchaseDate: purchaseDate,
+    totalCents: totalCents,
+    installments: installments,
+    frequency: frequency,
+    firstDate: firstDate,
+    accountId: accountId != null ? accountId() : this.accountId,
+    generated: generated ?? this.generated,
+    note: note != null ? note() : this.note,
+    createdAt: createdAt,
+  );
+
+  Map<String, Object?> toMap() => {
+    if (id != null) 'id': id,
+    'debt_id': debtId,
+    'name': name,
+    'category_id': categoryId,
+    'purchase_date': toYmd(purchaseDate),
+    'total_cents': totalCents,
+    'installments': installments,
+    'frequency': frequency?.code,
+    'first_date': firstDate == null ? null : toYmd(firstDate!),
+    'account_id': accountId,
+    'generated': generated,
+    'note': note,
+    'created_at': createdAt.toIso8601String(),
+  };
+
+  factory Plan.fromMap(Map<String, Object?> m) {
+    final installments = _int(m['installments']);
+    final total = _int(m['total_cents']);
+    if (installments < 1 || total < 1) {
+      throw const FormatException('Compra a meses sin pagos');
+    }
+    final freq = m['frequency'] as String?;
+    final first = m['first_date'] as String?;
+    return Plan(
+      id: _intOrNull(m['id']),
+      debtId: _int(m['debt_id']),
+      name: m['name'] as String,
+      categoryId: _int(m['category_id']),
+      purchaseDate: parseYmd(m['purchase_date'] as String),
+      totalCents: total,
+      installments: installments,
+      frequency: freq == null ? null : Frequency.fromCode(freq),
+      firstDate: first == null ? null : parseYmd(first),
+      accountId: _intOrNull(m['account_id']),
+      generated: _intOrNull(m['generated']) ?? 0,
+      note: m['note'] as String?,
+      createdAt: DateTime.parse(m['created_at'] as String),
+    );
+  }
 }
 
 enum DebtMoveKind {
@@ -943,5 +1127,31 @@ class SetAside {
     quincena: m['quincena'] as String,
     amountCents: _int(m['amount_cents']),
     createdAt: DateTime.parse(m['created_at'] as String),
+  );
+}
+
+/// Fechas de las mensualidades o abonos de una compra (§5p): a meses con
+/// tarjeta, una en cada corte desde el del ciclo de la compra (`card` con su
+/// día de corte y sus ciclos guardados); en tienda, desde el primer abono con
+/// su frecuencia. Una tarjeta sin día de corte no tiene fechas.
+List<DateTime> planDates(
+  Plan p, {
+  Debt? card,
+  Iterable<CardCycle> cycles = const [],
+}) {
+  final freq = p.frequency;
+  if (freq != null) {
+    return firstOccurrences(freq, p.firstDate ?? p.purchaseDate, p.installments);
+  }
+  final cutDay = card?.cutDay;
+  if (card == null || cutDay == null) return const [];
+  return installmentCuts(
+    purchase: p.purchaseDate,
+    cutDay: cutDay,
+    cuts: [
+      for (final c in cycles)
+        if (c.debtId == card.id) c.cutDate,
+    ]..sort(),
+    n: p.installments,
   );
 }

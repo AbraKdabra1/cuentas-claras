@@ -54,3 +54,40 @@ List<DateTime> missingCuts({
   }
   return out;
 }
+
+/// Corte al que entra una compra de `date`: el del ciclo guardado que la
+/// contiene (`cuts`, en orden; cada ciclo va del día siguiente al corte
+/// anterior a su corte) o, fuera de ellos, el que toca por el día de corte.
+DateTime cutForDate(DateTime date, int cutDay, List<DateTime> cuts) {
+  final d = dateOnly(date);
+  for (var i = 0; i < cuts.length; i++) {
+    if (d.isAfter(cuts[i])) continue;
+    final start = addDays(
+      i == 0 ? previousCut(cuts[0], cutDay) : cuts[i - 1],
+      1,
+    );
+    if (!d.isBefore(start)) return cuts[i];
+    break;
+  }
+  return cycleCutFor(d, cutDay);
+}
+
+/// Los `n` cortes en que caen las mensualidades de una compra a meses de
+/// `purchase` (§5p): el de su ciclo y los siguientes (los guardados en
+/// `cuts`, en orden, y después los que tocan por el día de corte).
+List<DateTime> installmentCuts({
+  required DateTime purchase,
+  required int cutDay,
+  required List<DateTime> cuts,
+  required int n,
+}) {
+  if (n <= 0) return const [];
+  var c = cutForDate(purchase, cutDay, cuts);
+  final out = [c];
+  while (out.length < n) {
+    final stored = cuts.where((x) => x.isAfter(c)).firstOrNull;
+    c = stored ?? nextCut(c, cutDay);
+    out.add(c);
+  }
+  return out;
+}

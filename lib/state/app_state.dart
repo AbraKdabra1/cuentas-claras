@@ -19,6 +19,7 @@ import 'accounts.dart';
 import 'card_stats.dart';
 import 'debts.dart';
 import 'period_stats.dart';
+import 'plans.dart';
 import 'quincena_plan.dart';
 import 'reminders.dart';
 import 'stats.dart';
@@ -68,6 +69,7 @@ class AppState extends ChangeNotifier {
   List<CardCycle> _cardCycles = const [];
   List<Account> _accounts = const [];
   List<AccountMove> _accountMoves = const [];
+  List<Plan> _plans = const [];
   Map<String, String> _settings = const {};
   late DateTime _month;
   TxnFilter _filter = const TxnFilter();
@@ -237,9 +239,10 @@ class AppState extends ChangeNotifier {
       repo.getAllSettings(),
     ).wait;
     // `.wait` de un registro llega hasta 9 elementos.
-    final (accounts, accountMoves) = await (
+    final (accounts, accountMoves, plans) = await (
       repo.getAccounts(),
       repo.getAccountMoves(),
+      repo.getPlans(),
     ).wait;
     _categories = cats;
     _categoryById = {for (final c in cats) c.id!: c};
@@ -252,6 +255,7 @@ class AppState extends ChangeNotifier {
     _cardCycles = cycles;
     _accounts = accounts;
     _accountMoves = accountMoves;
+    _plans = plans;
     _settings = settings;
     notifyListeners();
     unawaited(_syncReminders());
@@ -577,6 +581,8 @@ class AppState extends ChangeNotifier {
       txns: _txns,
       recurring: _recurring,
       today: today,
+      plans: planSchedulesAll,
+      closedDebts: _closedDebtIds,
     );
   });
 
@@ -756,6 +762,10 @@ class AppState extends ChangeNotifier {
     payday: remindPayday ? nextExpectedPayday : null,
     payments: remindPayments,
     cards: remindCard ? [for (final c in configuredCards) cardStatusOf(c)] : [],
+    installments: installmentsBetween(
+      addDays(today, 1),
+      addDays(today, kReminderHorizonDays),
+    ),
   );
 
   List<Reminder>? _scheduled;
@@ -1048,11 +1058,98 @@ class AppState extends ChangeNotifier {
       moves: _debtMoves,
       recurring: _recurring,
       today: today,
+      plans: planSchedulesAll,
     );
     return d.isConfiguredCard
-        ? status.withBalance(cardStatusOf(d).owed)
+        ? status.withBalance(cardStatusOf(d).owedTotal)
         : status;
   }
+
+  // ------------------------------------ compras a meses y a abonos (§5p)
+
+  List<Plan> get plans => _plans;
+
+  Plan? planById(int id) {
+    for (final p in _plans) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  /// Todas las compras con sus fechas (una vez por cambio de datos o día).
+  List<PlanSchedule> get planSchedulesAll => _cached(
+    'plans',
+    () => planSchedules(plans: _plans, debts: _debts, cycles: _cardCycles),
+  );
+
+  /// Las compras de una tarjeta o tienda, las que faltan primero.
+  List<PlanSchedule> schedulesOf(int debtId) {
+    final list = [
+      for (final ps in planSchedulesAll)
+        if (ps.plan.debtId == debtId) ps,
+    ];
+    list.sort((a, b) {
+      if (a.finished != b.finished) return a.finished ? 1 : -1;
+      return b.plan.purchaseDate.compareTo(a.plan.purchaseDate);
+    });
+    return list;
+  }
+
+  PlanSchedule? scheduleOf(int planId) {
+    for (final ps in planSchedulesAll) {
+      if (ps.plan.id == planId) return ps;
+    }
+    return null;
+  }
+
+  Set<int> get _closedDebtIds => {
+    for (final d in _debts)
+      if (d.closed) d.id!,
+  };
+
+  /// Mensualidades y abonos aún sin registrar entre dos fechas (Próximos
+  /// pagos, avisos).
+  List<Installment> installmentsBetween(DateTime from, DateTime to) =>
+      upcomingInstallments(
+        planSchedulesAll,
+        from,
+        to,
+        skipDebts: _closedDebtIds,
+      );
+
+  /// Registra una compra a meses o a abonos y, si ya vencieron, sus
+  /// primeras mensualidades. Devuelve cuántas registró de una vez.
+  Future<int> addPlan(Plan p) async {
+    await repo.insertPlan(p);
+    final created = await repo.generateDue(today);
+    await reload();
+    return created;
+  }
+
+  Future<void> renamePlan(Plan p, String name) async {
+    await repo.updatePlan(p.copyWith(name: name));
+    await reload();
+  }
+
+  /// Borra una compra; sus mensualidades registradas se conservan salvo que
+  /// `deleteTxns`.
+  Future<void> deletePlan(Plan p, {bool deleteTxns = false}) async {
+    await repo.deletePlan(p.id!, deleteTxns: deleteTxns);
+    await reload();
+  }
+
+  /// Mensualidades o abonos ya registrados de una compra.
+  int txnCountForPlan(int planId) =>
+      _txns.where((t) => t.planId == planId).length;
+
+  /// Lo que sale en "Pagado con" (§5p): tarjetas abiertas y, si `stores`,
+  /// créditos de tienda abiertos (más `including`, ya ligada al editar).
+  List<Debt> creditDebts({bool stores = true, int? including}) => [
+    for (final d in _debts)
+      if ((d.type == DebtType.card || (stores && d.type == DebtType.store)) &&
+          (!d.closed || d.id == including))
+        d,
+  ];
 
   // ------------------------------------------------ tarjeta de crédito (§5h)
 
@@ -1064,44 +1161,93 @@ class AppState extends ChangeNotifier {
       if (d.isConfiguredCard && !d.closed) d,
   ];
 
-  /// La tarjeta del interruptor "Pagado con tarjeta": solo si hay
-  /// exactamente una configurada (con varias se elige en la lista).
-  Debt? get singleCard {
-    final cards = configuredCards;
-    return cards.length == 1 ? cards.single : null;
-  }
-
   CardStatus cardStatusOf(Debt card) => cardStatus(
     card: card,
     cycles: _cardCycles,
     txns: _txns,
     moves: _debtMoves,
     today: today,
+    plans: planSchedulesAll,
   );
 
   /// Corte al que entra una compra con la tarjeta en esa fecha.
   DateTime cardCutOn(Debt card, DateTime date) =>
       cardCutFor(card, _cardCycles, date);
 
+  /// Fecha límite del corte `cut`: la del ciclo guardado o la sugerida.
+  DateTime cardDueOn(Debt card, DateTime cut) {
+    for (final c in _cardCycles) {
+      if (c.debtId == card.id && c.cutDate == cut) return c.dueDate;
+    }
+    return suggestedDueDate(cut, card.dueDays);
+  }
+
   /// La tarjeta del aviso de Inicio: su estado de cuenta está pendiente y
   /// la fecha límite cae a más tardar 16 días después del inicio del periodo
   /// abierto (o ya pasó). `null` si no toca.
-  CardStatus? get cardNotice => _cached('cardNotice', () {
+  CardStatus? get cardNotice => cardNotices.firstOrNull;
+
+  /// Un aviso por cada tarjeta con estado de cuenta pendiente que toca
+  /// (regla de [cardNotice], §5p), por fecha límite.
+  List<CardStatus> get cardNotices => _cached('cardNotices', () {
     final open = openPeriod;
-    if (open == null) return null;
+    if (open == null) return const <CardStatus>[];
     final limit = addDays(open.startDate, kCardNoticeDays);
-    for (final card in configuredCards) {
-      final s = cardStatusOf(card);
-      final st = s.statement;
-      if (s.paymentDue && st != null && !st.dueDate.isAfter(limit)) return s;
-    }
-    return null;
+    final out = <CardStatus>[
+      for (final card in configuredCards)
+        if (cardStatusOf(card) case final s
+            when s.paymentDue && !s.statement!.dueDate.isAfter(limit))
+          s,
+    ];
+    out.sort((a, b) => a.statement!.dueDate.compareTo(b.statement!.dueDate));
+    return out;
   });
 
-  /// Guarda la fecha límite y el monto real de un ciclo.
-  Future<void> saveCardCycle(CardCycle c) async {
-    await repo.updateCardCycle(c);
+  /// Guarda la fecha límite, el monto real y el mínimo de un ciclo. Con
+  /// `setInterest`, también sus intereses y comisiones (§5p): un gasto ligado
+  /// a la tarjeta fechado el día del corte; `null` o 0 lo borra.
+  Future<void> saveCardCycle(
+    CardCycle c, {
+    bool setInterest = false,
+    int? interestCents,
+  }) async {
+    var cycle = c;
+    if (setInterest) {
+      final id = c.interestTxnId;
+      final existing = id == null ? null : _txnById(id);
+      if (interestCents == null || interestCents <= 0) {
+        if (existing != null) await repo.deleteTxn(existing.id!);
+        cycle = cycle.copyWith(interestTxnId: () => null);
+      } else if (existing != null) {
+        await repo.updateTxn(existing.copyWith(amountCents: interestCents));
+      } else {
+        final newId = await repo.insertTxn(
+          Txn(
+            date: c.cutDate,
+            kind: TxnKind.expense,
+            nature: Nature.oneTime,
+            categoryId: debtCategoryId,
+            amountCents: interestCents,
+            note: interestNote(c.cutDate),
+            createdAt: clock(),
+            debtId: c.debtId,
+          ),
+        );
+        cycle = cycle.copyWith(interestTxnId: () => newId);
+      }
+    }
+    await repo.updateCardCycle(cycle);
     await reload();
+  }
+
+  /// "Intereses y comisiones · corte 12 nov".
+  static String interestNote(DateTime cut) =>
+      'Intereses y comisiones · corte ${cut.day} ${kMonthShort[cut.month - 1]}';
+
+  /// Intereses y comisiones capturados de un ciclo (el gasto), o `null`.
+  Txn? interestOf(CardCycle c) {
+    final id = c.interestTxnId;
+    return id == null ? null : _txnById(id);
   }
 
   /// Categoría para los pagos de deudas: "Deudas y tarjetas" o, si la
@@ -1547,6 +1693,8 @@ abstract final class Sections {
   static const moneyArchived = 'dinero_archivadas';
   static const monthByNature = 'mes_tipo';
   static const monthByCategory = 'mes_categorias';
+  static const cardPurchases = 'tarjeta_compras';
+  static const cardPlans = 'tarjeta_meses';
 }
 
 /// Plegadas mientras no se toquen: los totales del mes de Fijos (son puros

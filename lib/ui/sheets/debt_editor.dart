@@ -9,6 +9,7 @@ import '../../core/recurrence.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../../state/debts.dart';
+import '../../state/plans.dart' show formatRate, parseRate;
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
@@ -36,27 +37,35 @@ String _typeHelp(DebtType t) => switch (t) {
     'Moto, auto, préstamo personal o de nómina: un total que baja con cada '
         'pago.',
   DebtType.msi => 'Una compra a meses: refrigerador, celular, pantalla…',
-  DebtType.card => 'El saldo sube con tus compras y baja con tus pagos.',
+  DebtType.card =>
+    'Bancarias y departamentales con corte y fecha límite (Liverpool, '
+        'Palacio): el saldo sube con tus compras y baja con tus pagos.',
   DebtType.person => 'Lo que le debes a alguien, sin intereses ni plazos.',
+  DebtType.store =>
+    'Coppel y parecidas: cada compra se paga en abonos fijos. Agrega las '
+        'compras desde su pantalla o al registrar un gasto.',
 };
 
 String _amountLabel(DebtType t, {required bool isNew}) {
   // Tarjeta: no es su saldo, solo lo que falta por registrar (§5h).
   if (t == DebtType.card) return 'Compras del ciclo sin registrar';
+  if (t == DebtType.store) return 'Lo que ya debías (opcional)';
   if (!isNew) return 'Saldo inicial';
   return switch (t) {
     DebtType.loan => 'Lo que te falta pagar (con intereses)',
     DebtType.msi => 'Lo que te falta pagar',
     DebtType.card => 'Compras del ciclo sin registrar',
     DebtType.person => 'Cuánto le debes',
+    DebtType.store => 'Lo que ya debías (opcional)',
   };
 }
 
 String _nameHint(DebtType t) => switch (t) {
   DebtType.loan => 'Ej. Moto, Préstamo de nómina',
   DebtType.msi => 'Ej. Refrigerador',
-  DebtType.card => 'Ej. BBVA Azul',
+  DebtType.card => 'Ej. BBVA Azul, Liverpool',
   DebtType.person => 'Ej. Tío Juan',
+  DebtType.store => 'Ej. Coppel',
 };
 
 class DebtEditorSheet extends StatefulWidget {
@@ -84,6 +93,11 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
   DateTime? _lastDue;
   String? _cutError;
   String? _lastRealError;
+
+  // Tarjeta (§5p): tasa de interés anual y CAT, opcionales.
+  late final TextEditingController _rate;
+  late final TextEditingController _cat;
+  String? _rateError;
 
   // Plan de pagos (solo préstamo o MSI nuevos).
   bool _withPlan = true;
@@ -124,6 +138,12 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
     _dueDays = TextEditingController(
       text: '${d?.dueDays ?? Debt.kDefaultDueDays}',
     );
+    _rate = TextEditingController(
+      text: d?.rateBp == null ? '' : _rateInput(d!.rateBp!),
+    );
+    _cat = TextEditingController(
+      text: d?.catBp == null ? '' : _rateInput(d!.catBp!),
+    );
     _firstPayment = clampedDate(today.year, today.month + 1, today.day);
   }
 
@@ -139,6 +159,8 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
       _cutDay,
       _dueDays,
       _lastReal,
+      _rate,
+      _cat,
     ]) {
       c.dispose();
     }
@@ -146,6 +168,12 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
   }
 
   bool get _isCard => _type == DebtType.card;
+
+  /// Sin saldo inicial vale $0: tarjeta (compras sin registrar) y tienda.
+  bool get _zeroOk => _isCard || _type == DebtType.store;
+
+  /// "52.5" para el campo de una tasa guardada.
+  static String _rateInput(int bp) => formatRate(bp).replaceAll(' %', '');
 
   /// Día de corte escrito (1–31), o `null`.
   int? get _cutDayValue {
@@ -213,12 +241,22 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
     if (_saving) return;
     final name = _name.text.trim();
     final amountText = _amount.text.trim();
-    // En una tarjeta, sin compras sin registrar = $0.
-    final cents = amountText.isEmpty && _isCard ? 0 : parseMoney(amountText);
-    final amountError = amountText.isEmpty && !_isCard
+    // En una tarjeta (sin compras sin registrar) o una tienda, vacío = $0.
+    final cents = amountText.isEmpty && _zeroOk ? 0 : parseMoney(amountText);
+    final amountError = amountText.isEmpty && !_zeroOk
         ? 'Escribe el monto'
-        : cents == null || (cents == 0 && !_isCard)
+        : cents == null || (cents == 0 && !_zeroOk)
         ? 'Monto no válido'
+        : null;
+    final rateText = _rate.text.trim();
+    final catText = _cat.text.trim();
+    final rate = _isCard && rateText.isNotEmpty ? parseRate(rateText) : null;
+    final cat = _isCard && catText.isNotEmpty ? parseRate(catText) : null;
+    final rateError =
+        _isCard &&
+            ((rateText.isNotEmpty && rate == null) ||
+                (catText.isNotEmpty && cat == null))
+        ? 'Escribe un porcentaje (ej. 52.5)'
         : null;
     final cutText = _cutDay.text.trim();
     final cutDay = _isCard ? _cutDayValue : null;
@@ -245,8 +283,10 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
         limitError != null ||
         planError != null ||
         cutError != null ||
+        rateError != null ||
         lastRealError != null) {
       setState(() {
+        _rateError = rateError;
         _nameError = name.isEmpty ? 'Escribe un nombre' : null;
         _amountError = amountError;
         _limitError = limitError;
@@ -272,6 +312,8 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
       note: old?.note,
       cutDay: cutDay,
       dueDays: dueDays,
+      rateBp: rate,
+      catBp: cat,
     );
     final CardStatement? lastStatement = lastCut == null
         ? null
@@ -433,8 +475,8 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              'No es el saldo que muestra BBVA: solo lo que compraste en este '
-              'ciclo y no registraste en la app. No cuenta como gasto.',
+              'No es el saldo de tu estado de cuenta: solo lo que compraste en '
+              'este ciclo y no registraste en la app. No cuenta como gasto.',
               style: muted,
             ),
           )
@@ -627,6 +669,38 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
           style: muted,
         ),
       ),
+      const SizedBox(height: 12),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _PercentField(
+              fieldKey: const ValueKey('card-rate'),
+              controller: _rate,
+              label: 'Tasa anual (%)',
+              onChanged: (_) => setState(() => _rateError = null),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _PercentField(
+              fieldKey: const ValueKey('card-cat'),
+              controller: _cat,
+              label: 'CAT (%)',
+              onChanged: (_) => setState(() => _rateError = null),
+            ),
+          ),
+        ],
+      ),
+      if (_rateError != null) ErrorText(_rateError!),
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          'Opcionales, vienen en tu estado de cuenta. Con la tasa la app '
+          'estima los intereses si pagas solo el mínimo o no pagas.',
+          style: muted,
+        ),
+      ),
       if (lastCut != null && lastDue != null) ...[
         SectionLabel(
           'Último estado de cuenta (corte del '
@@ -642,8 +716,8 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
         Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Text(
-            'El pago para no generar intereses de la app de BBVA; \$0.00 si '
-            'ya está pagado. Si lo dejas vacío, lo capturas después.',
+            'El pago para no generar intereses de la app de tu banco; \$0.00 '
+            'si ya está pagado. Si lo dejas vacío, lo capturas después.',
             style: muted,
           ),
         ),
@@ -664,6 +738,39 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
         ),
       ],
     ];
+  }
+}
+
+class _PercentField extends StatelessWidget {
+  const _PercentField({
+    required this.fieldKey,
+    required this.controller,
+    required this.label,
+    required this.onChanged,
+  });
+
+  final Key fieldKey;
+  final TextEditingController controller;
+  final String label;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      key: fieldKey,
+      controller: controller,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [
+        FilteringTextInputFormatter.allow(RegExp('[0-9.,]')),
+        LengthLimitingTextInputFormatter(6),
+      ],
+      decoration: InputDecoration(
+        labelText: label,
+        suffixText: '%',
+        border: const OutlineInputBorder(),
+      ),
+      onChanged: onChanged,
+    );
   }
 }
 

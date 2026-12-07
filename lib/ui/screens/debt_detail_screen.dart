@@ -9,6 +9,7 @@ import '../../state/app_state.dart';
 import '../../state/debts.dart';
 import '../sheets/debt_editor.dart';
 import '../sheets/debt_move_sheet.dart';
+import '../sheets/plan_sheet.dart';
 import '../sheets/recurring_editor.dart';
 import '../sheets/txn_editor.dart';
 import '../theme.dart';
@@ -96,7 +97,8 @@ class DebtDetailScreen extends StatelessWidget {
               onPressed: () => _toggleClosed(context, state, debt),
             )
           else ...[
-            if (s.isPaidOff)
+            // Una tienda se sigue usando aunque no deba nada (§5p).
+            if (s.isPaidOff && debt.type != DebtType.store)
               _Banner(
                 text: '¡Ya la cubriste!',
                 action: 'Marcar como liquidada',
@@ -106,6 +108,7 @@ class DebtDetailScreen extends StatelessWidget {
           ],
           if (s.plan != null)
             _PlanTile(plan: s.plan!, next: s.nextPaymentDate, today: today),
+          if (debt.type == DebtType.store) _StorePlans(debt: debt),
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 16),
             child: SectionLabel('Historial'),
@@ -271,11 +274,13 @@ class _Actions extends StatelessWidget {
               type == DebtType.card ? 'Pagar la tarjeta' : 'Registrar pago',
             ),
           ),
-          if (type == DebtType.card)
+          if (type == DebtType.card || type == DebtType.store)
             FilledButton.tonalIcon(
               onPressed: () => showTxnEditor(context, initialDebtId: debt.id),
               icon: const Icon(Icons.shopping_cart_rounded),
-              label: const Text('Registrar compra'),
+              label: Text(
+                type == DebtType.store ? 'Agregar compra' : 'Registrar compra',
+              ),
             ),
           if (type == DebtType.person)
             FilledButton.tonalIcon(
@@ -334,6 +339,57 @@ class _PlanTile extends StatelessWidget {
   }
 }
 
+/// Tienda (§5p): sus compras a abonos, las que faltan primero.
+class _StorePlans extends StatelessWidget {
+  const _StorePlans({required this.debt});
+
+  final Debt debt;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final today = state.today;
+    final list = state.schedulesOf(debt.id!);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16),
+          child: SectionLabel('Compras a abonos'),
+        ),
+        if (list.isEmpty)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              'Sin compras. Agrega una con "Agregar compra" o al registrar un '
+              'gasto con esta tienda en "Pagado con".',
+            ),
+          ),
+        for (final ps in list)
+          ListTile(
+            leading: const Icon(Icons.shopping_bag_rounded),
+            title: Text(
+              ps.plan.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              ps.nextDate == null
+                  ? '${planEveryText(ps)} · pagada'
+                  : '${planEveryText(ps)} · siguiente: '
+                        '${relativeDayLabel(ps.nextDate!, today).toLowerCase()}',
+            ),
+            trailing: Text(
+              formatMoneyShort(ps.remainingCents),
+              style: const TextStyle(fontFeatures: kTabularFigures),
+            ),
+            onTap: () => showPlanSheet(context, planId: ps.plan.id!),
+          ),
+      ],
+    );
+  }
+}
+
 class _EntryTile extends StatelessWidget {
   const _EntryTile({required this.entry, required this.debt});
 
@@ -370,6 +426,17 @@ class _EntryTile extends StatelessWidget {
         subtitle: Text('$day · ${isCard ? 'compra' : 'abono'}, es gasto'),
         trailing: trailing,
         onTap: () => showTxnEditor(context, txn: txn),
+      ),
+      DebtPlanEntry(:final schedule) => ListTile(
+        leading: const Icon(Icons.shopping_bag_rounded),
+        title: Text(
+          schedule.plan.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text('$day · compra a abonos, no es gasto'),
+        trailing: trailing,
+        onTap: () => showPlanSheet(context, planId: schedule.plan.id!),
       ),
       DebtMoveEntry(:final move) => ListTile(
         leading: Icon(switch (move.kind) {

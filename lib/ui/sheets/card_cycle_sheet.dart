@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app.dart';
 import '../../core/card_cycles.dart';
@@ -57,8 +58,17 @@ class _CardCycleSheetState extends State<CardCycleSheet> {
   late final TextEditingController _real = TextEditingController(
     text: _cycle.realCents == null ? '' : formatMoneyInput(_cycle.realCents!),
   );
+  late final TextEditingController _min = TextEditingController(
+    text: _cycle.minCents == null ? '' : formatMoneyInput(_cycle.minCents!),
+  );
+  late final int? _oldInterest = _state.interestOf(_cycle)?.amountCents;
+  late final TextEditingController _interest = TextEditingController(
+    text: _oldInterest == null ? '' : formatMoneyInput(_oldInterest),
+  );
   late DateTime _due = _cycle.dueDate;
   String? _realError;
+  String? _minError;
+  String? _interestError;
   String? _dueError;
   String? _saveError;
   bool _saving = false;
@@ -69,18 +79,27 @@ class _CardCycleSheetState extends State<CardCycleSheet> {
   @override
   void dispose() {
     _real.dispose();
+    _min.dispose();
+    _interest.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
     if (_saving) return;
     final real = readAmountOrZero(_real.text);
+    final min = readAmountOrZero(_min.text);
+    final interest = readAmountOrZero(_interest.text);
     final dueError = _due.isBefore(_cycle.cutDate)
         ? 'La fecha límite no puede ser antes del corte'
         : null;
-    if (real.error != null || dueError != null) {
+    if (real.error != null ||
+        min.error != null ||
+        interest.error != null ||
+        dueError != null) {
       setState(() {
         _realError = real.error;
+        _minError = min.error;
+        _interestError = interest.error;
         _dueError = dueError;
       });
       return;
@@ -96,7 +115,10 @@ class _CardCycleSheetState extends State<CardCycleSheet> {
           dueDate: _due,
           dueManual: _due != _suggested,
           realCents: () => real.cents,
+          minCents: () => min.cents,
         ),
+        setInterest: interest.cents != _oldInterest,
+        interestCents: interest.cents,
       );
       nav.pop(true);
     } catch (e) {
@@ -134,8 +156,41 @@ class _CardCycleSheetState extends State<CardCycleSheet> {
         Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Text(
-            'Cópialo de la app de BBVA; \$0.00 si no debes nada. Vacío, se '
-            'usa lo que suman tus compras: ${formatMoney(estimate)}.',
+            'Cópialo de la app de tu banco; \$0.00 si no debes nada. Vacío, '
+            'se usa lo que suman tus compras: ${formatMoney(estimate)}.',
+            style: muted,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _SmallAmount(
+                fieldKey: const ValueKey('card-min'),
+                controller: _min,
+                label: 'Pago mínimo',
+                errorText: _minError,
+                onChanged: (_) => setState(() => _minError = null),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _SmallAmount(
+                fieldKey: const ValueKey('card-interest'),
+                controller: _interest,
+                label: 'Intereses y comisiones',
+                errorText: _interestError,
+                onChanged: (_) => setState(() => _interestError = null),
+              ),
+            ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'Opcionales. Los intereses y comisiones del corte cuentan como '
+            'gasto (Deudas y tarjetas).',
             style: muted,
           ),
         ),
@@ -187,6 +242,39 @@ class _CardCycleSheetState extends State<CardCycleSheet> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SmallAmount extends StatelessWidget {
+  const _SmallAmount({
+    required this.fieldKey,
+    required this.controller,
+    required this.label,
+    required this.onChanged,
+    this.errorText,
+  });
+
+  final Key fieldKey;
+  final TextEditingController controller;
+  final String label;
+  final String? errorText;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      key: fieldKey,
+      controller: controller,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))],
+      decoration: InputDecoration(
+        labelText: label,
+        prefixText: r'$ ',
+        border: const OutlineInputBorder(),
+        errorText: errorText,
+      ),
+      onChanged: onChanged,
     );
   }
 }

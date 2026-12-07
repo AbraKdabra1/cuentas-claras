@@ -40,7 +40,7 @@ void main() {
     await tapAndSettle(tester, find.text('Tarjeta de crédito'));
     expect(find.text('Compras del ciclo sin registrar'), findsOneWidget);
     expect(
-      find.textContaining('No es el saldo que muestra BBVA'),
+      find.textContaining('No es el saldo de tu estado de cuenta'),
       findsOneWidget,
     );
     await tester.enterText(
@@ -73,9 +73,8 @@ void main() {
     expect(inCard('Registrar pago'), findsOneWidget);
   });
 
-  testWidgets('"Pagado con tarjeta" en un gasto nuevo y en uno ya registrado', (
-    tester,
-  ) async {
+  testWidgets('"Pagado con" la tarjeta en un gasto nuevo y en uno ya '
+      'registrado', (tester) async {
     late int cardId;
     final state = await pumpApp(
       tester,
@@ -98,16 +97,21 @@ void main() {
     await tester.enterText(find.byKey(amountField), '1,200');
     await tapAndSettle(tester, inSheet('Hogar'));
     await tapAndSettle(tester, inSheet('Despensa'));
-    expect(inSheet('Pagado con tarjeta'), findsOneWidget);
-    await tapAndSettle(tester, inSheet('Pagado con tarjeta'));
-    expect(inSheet('Entra al corte del 12 nov'), findsOneWidget);
+    // Sin cuentas viene "Sin cuenta".
+    expect(inSheet('Sin cuenta'), findsOneWidget);
+    await pickPayment(tester, 'Pagado con', 'BBVA Azul');
+    expect(
+      inSheet('Entra al corte del 12 nov · se paga antes del 2 dic'),
+      findsOneWidget,
+    );
     await tapAndSettle(tester, inSheet('Guardar'));
     expect(state.txns.first.debtId, cardId);
+    expect(state.txns.first.accountId, isNull);
 
     // Un gasto viejo: se edita y entra a su ciclo según su fecha.
     await openTab(tester, 'Movimientos');
     await tapAndSettle(tester, textIn(MovementsScreen, 'Tacos'));
-    await tapAndSettle(tester, inSheet('Pagado con tarjeta'));
+    await pickPayment(tester, 'Pagado con', 'BBVA Azul');
     await tapAndSettle(tester, inSheet('Guardar cambios'));
     expect(state.txns.every((t) => t.debtId == cardId), isTrue);
     expect(

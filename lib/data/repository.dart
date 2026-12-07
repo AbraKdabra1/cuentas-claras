@@ -413,7 +413,102 @@ class Repository {
           whereArgs: [r.id],
         );
       }
+      created += await _generatePlans(tx, t, createdAt, defaults);
       return created;
+    });
+  }
+
+  /// Mensualidades y abonos de compras a meses o a abonos (§5p) con fecha
+  /// hasta `today` que falten: un gasto por cada una; sube `generated`. Las
+  /// de deudas liquidadas no se registran.
+  static Future<int> _generatePlans(
+    DatabaseExecutor tx,
+    DateTime today,
+    String createdAt,
+    DefaultAccounts defaults,
+  ) async {
+    final plans = (await tx.query(
+      'plans',
+      where: 'generated < installments',
+    )).map(Plan.fromMap).toList();
+    if (plans.isEmpty) return 0;
+    final debts = {
+      for (final d in (await tx.query('debts')).map(Debt.fromMap)) d.id!: d,
+    };
+    final cycles = (await tx.query(
+      'card_cycles',
+    )).map(CardCycle.fromMap).toList();
+    var created = 0;
+    for (final p in plans) {
+      final debt = debts[p.debtId];
+      if (debt == null || debt.closed) continue;
+      final dates = planDates(
+        p,
+        card: debt.type == DebtType.card ? debt : null,
+        cycles: cycles,
+      );
+      final accounts = resolveAccounts(
+        kind: TxnKind.expense,
+        accountId: p.accountId,
+        toAccountId: null,
+        debtId: p.debtId,
+        defaults: defaults,
+      );
+      var k = p.generated;
+      while (k < dates.length && !dates[k].isAfter(today)) {
+        await tx.insert('txns', {
+          'date': toYmd(dates[k]),
+          'kind': TxnKind.expense.code,
+          'nature': Nature.fixed.code,
+          'category_id': p.categoryId,
+          'amount_cents': p.installmentCents(k),
+          'note': '${p.name} (${k + 1} de ${p.installments})',
+          'created_at': createdAt,
+          'debt_id': p.debtId,
+          'account_id': accounts.from,
+          'plan_id': p.id,
+        });
+        k++;
+      }
+      if (k == p.generated) continue;
+      created += k - p.generated;
+      await tx.update(
+        'plans',
+        {'generated': k},
+        where: 'id = ?',
+        whereArgs: [p.id],
+      );
+    }
+    return created;
+  }
+
+  // ----------------------------------------- compras a meses y abonos (§5p)
+
+  Future<List<Plan>> getPlans() async {
+    final rows = await db.query('plans', orderBy: 'purchase_date, id');
+    return rows.map(Plan.fromMap).toList();
+  }
+
+  Future<int> insertPlan(Plan p) => db.insert('plans', p.toMap());
+
+  Future<void> updatePlan(Plan p) =>
+      db.update('plans', p.toMap(), where: 'id = ?', whereArgs: [p.id]);
+
+  /// Borra la compra; sus mensualidades o abonos registrados se conservan
+  /// (desligados) salvo que `deleteTxns`.
+  Future<void> deletePlan(int id, {bool deleteTxns = false}) {
+    return db.transaction((tx) async {
+      if (deleteTxns) {
+        await tx.delete('txns', where: 'plan_id = ?', whereArgs: [id]);
+      } else {
+        await tx.update(
+          'txns',
+          {'plan_id': null},
+          where: 'plan_id = ?',
+          whereArgs: [id],
+        );
+      }
+      await tx.delete('plans', where: 'id = ?', whereArgs: [id]);
     });
   }
 
@@ -472,8 +567,8 @@ class Repository {
     });
   }
 
-  /// Borra la deuda y sus `debt_moves`. Sus gastos y fijos se conservan, solo
-  /// se desligan.
+  /// Borra la deuda, sus `debt_moves`, ciclos y compras a meses o abonos.
+  /// Sus gastos y fijos se conservan, solo se desligan.
   Future<void> deleteDebt(int id) {
     return db.transaction((tx) async {
       for (final t in ['txns', 'recurring']) {
@@ -486,6 +581,22 @@ class Repository {
       }
       await tx.delete('debt_moves', where: 'debt_id = ?', whereArgs: [id]);
       await tx.delete('card_cycles', where: 'debt_id = ?', whereArgs: [id]);
+      // Sus compras a meses o abonos (§5p); sus gastos quedan desligados.
+      final plans = await tx.query(
+        'plans',
+        columns: ['id'],
+        where: 'debt_id = ?',
+        whereArgs: [id],
+      );
+      for (final r in plans) {
+        await tx.update(
+          'txns',
+          {'plan_id': null},
+          where: 'plan_id = ?',
+          whereArgs: [r['id']],
+        );
+      }
+      await tx.delete('plans', where: 'debt_id = ?', whereArgs: [id]);
       await tx.delete('debts', where: 'id = ?', whereArgs: [id]);
     });
   }
@@ -894,7 +1005,7 @@ class Repository {
   });
 
   /// Deja la app como recién instalada: sin movimientos, fijos, deudas,
-  /// periodos, palomitas, ciclos ni cuentas, y con las categorías de fábrica (más
+  /// periodos, palomitas, ciclos, cuentas ni compras a meses, y con las categorías de fábrica (más
   /// "Ahorro"). Los ajustes (meta de ahorro, avisos, respaldo automático) se
   /// conservan.
   Future<void> resetAll() => db.transaction((tx) async {
@@ -930,6 +1041,7 @@ class Repository {
     'card_cycles',
     'accounts',
     'account_moves',
+    'plans',
   ];
   static const backupFormat = 'cuentas_claras_backup';
   static const backupFormatVersion = 1;
@@ -983,6 +1095,8 @@ class Repository {
       // Los de antes de la v8 no traen cuentas: quedan vacías.
       data['accounts']!.forEach(Account.fromMap);
       data['account_moves']!.forEach(AccountMove.fromMap);
+      // Los de antes de la v9 no traen compras a meses: quedan vacías.
+      data['plans']!.forEach(Plan.fromMap);
     } catch (e) {
       throw BackupException('El respaldo está dañado o incompleto.');
     }

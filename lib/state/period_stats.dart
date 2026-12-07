@@ -5,6 +5,7 @@ library;
 import '../core/dates.dart';
 import '../core/periods.dart';
 import '../data/models.dart';
+import 'plans.dart';
 import 'stats.dart';
 
 /// Lo que se ve en la tarjeta "Libre para gastar" del periodo abierto.
@@ -16,6 +17,7 @@ class PeriodSummary {
     required this.netSaved,
     required this.nextPayday,
     required this.pending,
+    this.installments = const [],
   });
 
   /// El periodo abierto.
@@ -35,11 +37,16 @@ class PeriodSummary {
   /// cobro estimado, por fecha.
   final List<UpcomingPayment> pending;
 
+  /// Mensualidades y abonos de compras a meses o a abonos del mismo rango
+  /// (§5p).
+  final List<Installment> installments;
+
   /// Lo que pasó del periodo anterior (negativo = faltó).
   int get carry => period.carryCents;
 
   int get pendingCents =>
-      pending.fold(0, (sum, p) => sum + p.recurring.amountCents);
+      pending.fold(0, (sum, p) => sum + p.recurring.amountCents) +
+      installments.fold(0, (sum, i) => sum + i.cents);
 
   /// Con lo que cuentas en el periodo: ingresos más lo que pasó.
   int get available => income + carry;
@@ -64,6 +71,8 @@ PeriodSummary periodSummary({
   required Iterable<Txn> txns,
   required Iterable<Recurring> recurring,
   required DateTime today,
+  Iterable<PlanSchedule> plans = const [],
+  Set<int> closedDebts = const {},
 }) {
   var income = 0;
   var expense = 0;
@@ -104,6 +113,12 @@ PeriodSummary periodSummary({
     netSaved: netSaved,
     nextPayday: next,
     pending: pending,
+    installments: upcomingInstallments(
+      plans,
+      addDays(today, 1),
+      addDays(next, -1),
+      skipDebts: closedDebts,
+    ),
   );
 }
 

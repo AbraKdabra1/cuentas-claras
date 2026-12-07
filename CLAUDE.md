@@ -105,6 +105,11 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
 20. **Cuentas y pestaña Dinero** (pedido el 7-dic-2026, fase 18): débito, efectivo, cajas de
     ahorro e inversión que agrega Abraham, con su saldo; transferencias; rendimiento con su GAT;
     barra **$ · Movimientos · Dinero · Análisis** (Fijos dentro de Movimientos). Reglas en §5o.
+21. **Tarjetas completas** (pedido el 7-dic-2026, fase 19): varias tarjetas (bancarias,
+    Liverpool, Palacio) y créditos de tienda con abonos (Coppel); compras a meses dentro de cada
+    tarjeta ("3 de 12") y compras a abonos en la tienda; compras por ciclo con su estado; pago
+    mínimo, intereses y comisiones (gasto) y estimado de intereses con la tasa; "Pagado con" como
+    lista desplegable en la captura. Reglas en §5p.
 
 Fuera de v1 (ideas para después, no las hagas sin que las pida): bloqueo con PIN/huella,
 recordatorio diario para registrar gastos, widget de pantalla de inicio, exportar .xlsx real,
@@ -929,6 +934,127 @@ transferencias y ajustes de ese mes; "Borrar todo" borra las cuentas; el CSV agr
 "Cuenta" ("BBVA › Mercado Pago" en apartados y retiros) y las filas de transferencias, ajustes y
 rendimientos (tipo "Cuenta").
 
+## 5p. Tarjetas completas: varias tarjetas, compras a meses y a abonos (fase 19; pedido el 7-dic-2026)
+
+Respuestas de Abraham (7-dic-2026): la app debe servir para **cualquier tarjeta** (otras
+bancarias, Liverpool o Palacio y Coppel), aunque por ahora solo tiene la BBVA Azul; en la captura,
+**"Pagado con" es una lista desplegable** con sus cuentas y tarjetas (más compacto); el **pago
+mínimo se captura** del estado de cuenta; **intereses y comisiones cuentan como gasto**. Decisión
+anterior (§11): una compra a meses cuenta **una mensualidad por corte**. Sigue todo lo de §5h; esto
+lo amplía. Fuera de alcance: meses con intereses, conexión con bancos, saldo a favor de la tienda.
+
+**Tipos de deuda:**
+- **Tarjeta de crédito** (`'card'`): bancarias y departamentales con corte y fecha límite
+  (Liverpool, Palacio). Cada una con sus ciclos, avisos y pantalla (§5h); el modelo ya soportaba
+  varias, ahora también la interfaz.
+- **Crédito de tienda** (`'store'`, nuevo): Coppel y parecidas, sin corte: **cada compra se paga
+  en abonos fijos** (semanales, quincenales o mensuales). Un gasto ligado es un abono (baja el
+  saldo), como en préstamos. Saldo inicial "Lo que ya debías" (0 por defecto).
+
+**Esquema v9** (migración en `onUpgrade`, sin borrar nada):
+
+```sql
+ALTER TABLE debts ADD COLUMN rate_bp INTEGER;   -- tarjeta: tasa de interés anual (52 % = 5200)
+ALTER TABLE debts ADD COLUMN cat_bp INTEGER;    -- tarjeta: CAT sin IVA, solo informativo
+ALTER TABLE card_cycles ADD COLUMN min_cents INTEGER;       -- pago mínimo del estado de cuenta
+ALTER TABLE card_cycles ADD COLUMN interest_txn_id INTEGER; -- gasto de intereses y comisiones del corte
+CREATE TABLE plans(                  -- compras a meses (tarjeta) o a abonos (tienda)
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  debt_id INTEGER NOT NULL,
+  name TEXT NOT NULL,                -- "Celular", "Refrigerador"
+  category_id INTEGER NOT NULL,      -- categoría de sus mensualidades o abonos
+  purchase_date TEXT NOT NULL,
+  total_cents INTEGER NOT NULL,      -- lo que se paga en total
+  installments INTEGER NOT NULL,     -- número de mensualidades o abonos
+  frequency TEXT,                    -- tienda: weekly | biweekly | monthly; tarjeta: NULL (una por corte)
+  first_date TEXT,                   -- tienda: primer abono; tarjeta: NULL
+  account_id INTEGER,                -- tienda: de qué cuenta salen los abonos (NULL = la principal)
+  generated INTEGER NOT NULL DEFAULT 0,   -- cuántas ya se registraron
+  note TEXT,
+  created_at TEXT NOT NULL
+);
+ALTER TABLE txns ADD COLUMN plan_id INTEGER;  -- mensualidad o abono que registró una compra
+```
+
+**Montos y fechas** (puros, `lib/state/plans.dart`):
+- Mensualidad o abono = total ÷ número, redondeado hacia arriba al centavo (`msiInstallment`); el
+  último es lo que falta (total − los demás). No se guarda.
+- **A meses con tarjeta:** la 1.ª mensualidad cae en el corte del ciclo al que entra la compra
+  (`cardCutFor`) y una en cada corte siguiente (los ciclos guardados y, después, los que tocan por
+  el día de corte). Solo en tarjetas configuradas.
+- **A abonos en tienda:** desde el primer abono con su frecuencia, con las reglas de
+  `recurrence.dart` (semanal cada 7 días; quincenal día y día + 15; mensual el mismo día, topado).
+  El primer abono sugerido es una frecuencia después de la compra (7 días, 15 días o un mes).
+
+**Registro** (en `generateDue`, al abrir, al volver y al guardar): cada mensualidad o abono con
+fecha hasta hoy que falte (índice ≥ `generated`) se registra como **gasto** en la categoría de la
+compra: `nature='fixed'`, `plan_id`, `debt_id` de su tarjeta o tienda, nota "Celular (3 de 12)",
+fechado el día que toca; en tienda con la cuenta de la compra o la principal, en tarjeta sin cuenta
+(es a crédito). Luego sube `generated`. Correr dos veces no duplica; borrar un movimiento
+registrado no lo vuelve a crear; "Borrar un mes" no cambia `generated` (como en los fijos).
+
+**Cómo cuentan:**
+- **A meses (tarjeta):** la compra no es gasto; cada mensualidad sí, el día de su corte, y es una
+  compra del ciclo que corta ese día. La mensualidad del ciclo abierto ya suma en "Llevas" aunque
+  aún no se registre; las de ciclos posteriores suman a lo que debes de la tarjeta (Debes y
+  Deudas), no al estado de cuenta.
+- **Tienda:** saldo = lo que ya debías + el total de sus compras − sus abonos − pagos. Una compra y
+  sus abonos cuentan aunque la compra sea de antes del saldo inicial (el resto de sus movimientos
+  sigue la regla de §5b). Cada abono es gasto de la categoría de la compra.
+- Las mensualidades y abonos por venir entran a los **pendientes de Libre** (§5f) y a **Próximos
+  pagos** de $ ("Celular · 3 de 12"), sin "Ya lo pagué". El aviso "Un día antes de cada pago"
+  incluye los abonos de tienda (las mensualidades se pagan con la tarjeta).
+
+**Captura: "Pagado con"** (`PaymentSourceField`, lista desplegable a la vista, debajo de las
+categorías; reemplaza el interruptor "Pagado con tarjeta" y los chips de cuenta de "Más opciones"):
+- **Gasto:** "Pagado con" lista las cuentas activas (para gastar primero), las tarjetas abiertas y,
+  solo en gastos nuevos, los créditos de tienda; al final "Sin cuenta". Viene la principal (o
+  "Sin cuenta" si no hay cuentas). Elegir una tarjeta liga el gasto a ella sin cuenta; elegir una
+  cuenta lo desliga de la tarjeta. Solo se muestra si hay cuentas, tarjetas o tiendas.
+- **Con tarjeta configurada:** "Entra al corte del 12 nov · se paga antes del 2 dic" y, en gastos
+  nuevos, "De contado | A meses"; A meses elige 3, 6, 9, 12, 18 o 24 y muestra "12 mensualidades
+  de $500 · la primera en el corte del 12 dic". Guardar a meses crea la compra (no un gasto).
+- **Con tienda** (solo nuevos): el monto es el total a pagar en abonos; "Número de abonos",
+  frecuencia (Semanal / Quincenal / Mensual) y "Primer abono", con "52 abonos semanales de $150 ·
+  el primero el vie 14 dic". Guardar crea la compra.
+- **Ingreso:** "Entra a" (cuentas). **Apartado y retiro:** "De" y "A" lado a lado (§5o).
+- En "Más opciones", la Deuda ligada ya no lista tarjetas y se oculta si "Pagado con" es una
+  tarjeta; el resumen plegado ya no nombra la cuenta.
+
+**Ciclo de tarjeta** (hoja del corte): además del pago para no generar intereses, **"Pago mínimo"**
+(opcional) e **"Intereses y comisiones"** (opcional). Los intereses se guardan como un gasto
+(categoría de deudas, Único, ligado a la tarjeta, sin cuenta, fechado el día del corte, nota
+"Intereses y comisiones · corte 12 nov") cuyo id queda en `interest_txn_id`: cambiar el monto lo
+edita, vaciarlo lo borra. Entra al ciclo de ese corte.
+
+**Intereses estimados** (`estimatedInterest`, puro): saldo × tasa ÷ 360 × días × 1.16 (IVA),
+redondeado al peso; días = del corte al siguiente corte. En Tarjeta, con el estado de cuenta
+pendiente y tasa capturada: "Si pagas solo el mínimo ($M): ≈ $X de intereses" (saldo = pendiente −
+mínimo; solo si hay mínimo) y "Si no pagas nada: ≈ $Y de intereses, más la comisión por pago
+tardío" (saldo = pendiente). Sin tasa: "Agrega la tasa de interés de tu tarjeta para estimar
+intereses". Es aproximado (no separa las mensualidades sin intereses).
+
+**Pantalla Tarjeta** (además de §5h): "Mínimo: $M" en el estado de cuenta si se capturó; banda
+**Compras** con el ciclo abierto ("Ciclo actual · corta el 12 nov"), el cortado ("Por pagar antes
+del 3 nov", "Pagado · corte del 12 oct" o "Incluido en el siguiente corte") y sus compras (las
+mensualidades como "Celular · 3 de 12"); banda **A meses** con cada compra: "3 de 12 · $500 al
+mes", barra y "Te faltan $4,500 · termina en sep 2027"; tocarla abre la hoja de la compra
+(nombre, "Borrar compra", que pregunta si borrar también sus mensualidades registradas). Al pie,
+tasa y CAT si se capturaron.
+
+**Pantalla del crédito de tienda** (su detalle de deuda): banda **Compras a abonos** con cada una
+("3 de 52 · $150 cada semana · siguiente: vie 14 dic") y "Agregar compra" (abre la captura con
+"Pagado con" en esa tienda). En Dinero: "Faltan N abonos · termina en mayo 2027".
+
+**Varias tarjetas:** en $, un aviso por cada tarjeta con estado de cuenta pendiente (regla de §5h
+por tarjeta, `cardNotices`); los recordatorios ya eran por tarjeta. El editor de deuda agrega el
+tipo Crédito de tienda y, en tarjetas, "Tasa de interés anual" y "CAT" (opcionales, en %), con la
+nota de que Liverpool y Palacio van como tarjeta de crédito.
+
+**Otros:** borrar una deuda borra sus compras a meses o abonos (sus gastos se conservan
+desligados); "Borrar todo" las borra; el respaldo JSON incluye `plans` (uno v8 sin ellas se
+restaura igual); el CSV no cambia (las mensualidades y abonos son gastos).
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18
@@ -1111,6 +1237,18 @@ varios años son pocos miles) y recarga después de cada cambio.
   v7 sin ellas; CSV con la columna Cuenta; migración v7→v8. Widgets: agregar cuenta en Dinero y
   verla en $, la captura con la principal y otra cuenta, transferir y actualizar saldo, la oferta
   de pasar lo apartado, Fijos dentro de Movimientos.
+- Fase 19: fechas de mensualidades (corte del ciclo de la compra, compra el día de corte y al día
+  siguiente, cortes guardados y calculados, día 31) y de abonos (semanal, quincenal, mensual);
+  montos con el último ajustado; registro al abrir (no duplica, sube `generated`, nota "3 de 12",
+  sin cuenta en tarjeta y con la principal en tienda, borrar uno no lo regenera); la mensualidad
+  del ciclo abierto en "Llevas" y las posteriores en lo que debes; saldo de tienda (compras −
+  abonos, compra anterior al saldo inicial); pendientes de Libre y Próximos pagos con
+  mensualidades y abonos; aviso de abonos un día antes; intereses (gasto ligado al corte que se
+  edita y se borra) y su estimado (mínimo, sin pagar, sin tasa); un aviso por tarjeta en $; borrar
+  una deuda borra sus compras; "Borrar todo"; respaldo con compras y respaldo v8 sin ellas;
+  migración v8→v9. Widgets: "Pagado con" (cuenta, tarjeta, sin cuenta, editar), compra a meses y
+  a abonos desde la captura, Entra a y De/A, pantalla Tarjeta con compras y A meses, hoja del
+  ciclo con mínimo e intereses, tienda con sus compras, tasa y CAT en el editor.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -1191,7 +1329,8 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 16 | Ajustes en un engrane, 4 pestañas, transiciones tipo iPhone, hojas más ligeras (§5m) | Pruebas de §8 en verde; release 1.5.0 (publicado el 7-dic-2026) |
 | 17 | Categorías y subcategorías (§5n): esquema v7, captura en 2 toques con recientes, presupuesto por subcategoría, árbol en Categorías, Movimientos y Análisis, CSV | Pruebas de §8 en verde; migración v6→v7 sin perder movimientos; release 1.6.0 |
 | 18 | Cuentas y Dinero (§5o): esquema v8, cuentas manuales con principal, saldo, transferencias (apartado, retiro o neutra), actualizar saldo y rendimiento, lo apartado sin cuenta, barra $ · Movimientos · Dinero · Análisis, Fijos dentro de Movimientos | Pruebas de §8 en verde; migración v7→v8 sin pérdida; release 1.7.0 |
-| 19–20 | Ver el plan de §11 | — |
+| 19 | Tarjetas completas (§5p): esquema v9, varias tarjetas y créditos de tienda, compras a meses (una mensualidad por corte) y a abonos, compras por ciclo, mínimo, intereses como gasto y su estimado, "Pagado con" desplegable, un aviso por tarjeta | Pruebas de §8 en verde; migración v8→v9 sin pérdida; va en la siguiente versión grande |
+| 20 | Ver el plan de §11 | — |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.
@@ -1233,5 +1372,7 @@ desde el 1-dic-2026.
 - 17: contestadas (presupuesto por subcategoría; cada movimiento en una subcategoría). La lista de
   §5n la propuso Claude: preguntarle si quiere cambiarla.
 - 18: contestadas (las agrega él; el efectivo es una cuenta más si la agrega). Ver §5o.
-- 19: qué tarjetas tiene (además de BBVA Azul) y sus datos (corte, límite, CAT, tasa).
+- 19: contestadas (todas las tarjetas, aunque por ahora solo tiene la BBVA Azul; "Pagado con"
+  desplegable; mínimo capturado; intereses como gasto). Ver §5p. Sus datos de tasa y CAT los
+  captura él en el editor.
 

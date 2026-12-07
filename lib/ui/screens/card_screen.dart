@@ -3,14 +3,23 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
+import '../../core/card_cycles.dart';
+import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../core/periods.dart';
 import '../../data/models.dart';
+import '../../state/app_state.dart';
 import '../../state/card_stats.dart';
+import '../../state/plans.dart';
 import '../sheets/card_cycle_sheet.dart';
 import '../sheets/debt_editor.dart';
 import '../sheets/debt_move_sheet.dart';
+import '../sheets/plan_sheet.dart';
+import '../sheets/txn_editor.dart';
 import '../theme.dart';
+import '../widgets/category_avatar.dart';
+import '../widgets/charts.dart';
+import '../widgets/collapsible_section.dart';
 import '../widgets/common.dart';
 import '../widgets/glass.dart';
 import 'debt_detail_screen.dart';
@@ -82,6 +91,7 @@ class CardScreen extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 32),
               children: [
                 _StatementCard(card: card, status: s, today: today),
+                if (s.paymentDue) _InterestCard(card: card, status: s),
                 if (open != null) _OpenCycleCard(open: open, today: today),
                 if (days != null && open != null)
                   Padding(
@@ -103,6 +113,25 @@ class CardScreen extends StatelessWidget {
                           ),
                         ),
                       ],
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                _PurchasesSection(card: card, status: s),
+                if (state.schedulesOf(card.id!).isNotEmpty)
+                  _PlansSection(card: card),
+                if (card.rateBp != null || card.catBp != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                    child: Text(
+                      [
+                        if (card.rateBp != null)
+                          'Tasa anual ${formatRate(card.rateBp!)}',
+                        if (card.catBp != null)
+                          'CAT ${formatRate(card.catBp!)} sin IVA',
+                      ].join(' · '),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
               ],
@@ -159,7 +188,7 @@ class _StatementCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             'Corte del $cut: el pago para no generar intereses que muestra '
-            'la app de BBVA.',
+            'la app de tu banco.',
             style: muted,
           ),
         ];
@@ -174,6 +203,11 @@ class _StatementCard extends StatelessWidget {
             ),
           ),
           Text('antes del $due', style: theme.textTheme.titleMedium),
+          if (st.cycle.minCents != null)
+            Text(
+              'Mínimo: ${formatMoneyShort(st.cycle.minCents!)}',
+              style: muted,
+            ),
           const SizedBox(height: 4),
           Text(
             st.paidAfterCut > 0
@@ -305,6 +339,253 @@ class _OpenCycleCard extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Intereses aproximados si solo pagas el mínimo o no pagas (§5p).
+class _InterestCard extends StatelessWidget {
+  const _InterestCard({required this.card, required this.status});
+
+  final Debt card;
+  final CardStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final st = status.statement!;
+    final rate = card.rateBp;
+    final List<Widget> lines;
+    if (rate == null || rate <= 0) {
+      lines = [
+        Text(
+          'Agrega la tasa de interés de tu tarjeta para estimar intereses.',
+          style: muted,
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () => showDebtEditor(context, debt: card),
+            child: const Text('Agregar tasa'),
+          ),
+        ),
+      ];
+    } else {
+      final next = status.open?.cutDate ?? nextCut(st.cutDate, card.cutDay!);
+      final days = daysBetween(st.cutDate, next);
+      final min = st.cycle.minCents;
+      lines = [
+        if (min != null && min < st.pending)
+          Text(
+            'Si pagas solo el mínimo (${formatMoneyShort(min)}): ≈ '
+            '${formatMoneyShort(estimatedInterest(st.pending - min, rate, days))}'
+            ' de intereses',
+            style: theme.textTheme.bodyLarge,
+          ),
+        Text(
+          'Si no pagas nada: ≈ '
+          '${formatMoneyShort(estimatedInterest(st.pending, rate, days))} de '
+          'intereses, más la comisión por pago tardío',
+          style: theme.textTheme.bodyLarge,
+        ),
+        const SizedBox(height: 4),
+        Text('Aproximado, con la tasa de tu tarjeta.', style: muted),
+      ];
+    }
+    return Card.outlined(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.percent_rounded, color: theme.colorScheme.error),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: lines,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Compras del ciclo abierto y del último corte, con su estado (§5p).
+class _PurchasesSection extends StatelessWidget {
+  const _PurchasesSection({required this.card, required this.status});
+
+  final Debt card;
+  final CardStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final today = state.today;
+    final open = status.open;
+    final st = status.statement;
+    String statementTitle(CycleStatus c) {
+      final cut = formatDayMonthShort(c.cutDate, today);
+      return switch (c.state) {
+        CycleState.due =>
+          'Por pagar antes del ${formatDayMonthShort(c.dueDate, today)}',
+        CycleState.paid => 'Pagado · corte del $cut',
+        CycleState.included => 'Incluido en el siguiente corte · corte del $cut',
+        CycleState.uncaptured => 'Corte del $cut · por capturar',
+        CycleState.open => 'Corte del $cut',
+      };
+    }
+
+    return CollapsibleSection(
+      id: Sections.cardPurchases,
+      title: 'Compras',
+      padChild: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (open != null)
+            _CycleGroup(
+              title:
+                  'Ciclo actual · corta el '
+                  '${formatDayMonthShort(open.cutDate, today)}',
+              purchases: cyclePurchases(
+                open,
+                card: card,
+                txns: state.txns,
+                plans: state.planSchedulesAll,
+              ),
+            ),
+          if (st != null)
+            _CycleGroup(
+              title: statementTitle(st),
+              purchases: cyclePurchases(
+                st,
+                card: card,
+                txns: state.txns,
+                plans: state.planSchedulesAll,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CycleGroup extends StatelessWidget {
+  const _CycleGroup({required this.title, required this.purchases});
+
+  final String title;
+  final List<CardPurchase> purchases;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Text(title, style: theme.textTheme.titleSmall),
+        ),
+        if (purchases.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text('Sin compras', style: muted),
+          ),
+        for (final p in purchases)
+          ListTile(
+            dense: true,
+            leading: CategoryAvatar(
+              category: state.categoryById(p.categoryId),
+              size: 32,
+            ),
+            title: Text(
+              p.label?.isNotEmpty == true
+                  ? p.label!
+                  : state.categoryById(p.categoryId)?.name ?? 'Compra',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              p.installment != null
+                  ? '${relativeDayLabel(p.date, state.today)} · mensualidad'
+                  : relativeDayLabel(p.date, state.today),
+            ),
+            trailing: Text(
+              formatMoneyShort(p.cents),
+              style: const TextStyle(fontFeatures: kTabularFigures),
+            ),
+            onTap: () {
+              final t = p.txn;
+              final i = p.installment;
+              if (t != null) {
+                unawaited(showTxnEditor(context, txn: t));
+              } else if (i != null) {
+                unawaited(showPlanSheet(context, planId: i.schedule.plan.id!));
+              }
+            },
+          ),
+      ],
+    );
+  }
+}
+
+/// Compras a meses de la tarjeta: "3 de 12 · $500 al mes" (§5p).
+class _PlansSection extends StatelessWidget {
+  const _PlansSection({required this.card});
+
+  final Debt card;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final theme = Theme.of(context);
+    final colors = context.appColors;
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return CollapsibleSection(
+      id: Sections.cardPlans,
+      title: 'A meses',
+      padChild: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final ps in state.schedulesOf(card.id!))
+            InkWell(
+              onTap: () => showPlanSheet(context, planId: ps.plan.id!),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      ps.plan.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    Text(planEveryText(ps), style: muted),
+                    const SizedBox(height: 6),
+                    RoundedProgress(value: ps.progress, color: colors.income),
+                    const SizedBox(height: 4),
+                    Text(planRemainingText(ps), style: muted),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

@@ -152,3 +152,14 @@ void sendToBackgroundAndBack(WidgetTester tester) {
 
 const amountField = ValueKey('txn-amount');
 const noteField = ValueKey('txn-note');
+
+/// Elige una opción de "Pagado con", "Entra a", "De" o "A" en la captura
+/// (listas desplegables, §5p).
+Future<void> pickPayment(
+  WidgetTester tester,
+  String label,
+  String option,
+) async {
+  await tapAndSettle(tester, find.byKey(ValueKey('txn-pay-$label')));
+  await tapAndSettle(tester, find.text(option).last);
+}

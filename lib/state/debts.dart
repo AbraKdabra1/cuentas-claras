@@ -5,6 +5,7 @@ library;
 import '../core/dates.dart';
 import '../core/money.dart';
 import '../data/models.dart';
+import 'plans.dart';
 import 'stats.dart';
 
 /// Efecto de un gasto ligado en el saldo de su deuda: en tarjeta es una
@@ -47,6 +48,20 @@ final class DebtTxnEntry extends DebtEntry {
   DateTime get createdAt => txn.createdAt;
 }
 
+/// Compra a abonos en una tienda (§5p): sube el saldo por su total. No es
+/// gasto (lo son sus abonos).
+final class DebtPlanEntry extends DebtEntry {
+  const DebtPlanEntry(this.schedule);
+
+  final PlanSchedule schedule;
+  @override
+  int get effectCents => schedule.plan.totalCents;
+  @override
+  DateTime get date => schedule.plan.purchaseDate;
+  @override
+  DateTime get createdAt => schedule.plan.createdAt;
+}
+
 /// Pago sin gasto, préstamo adicional o ajuste. No cuenta como gasto.
 final class DebtMoveEntry extends DebtEntry {
   const DebtMoveEntry(this.move);
@@ -72,6 +87,7 @@ class DebtStatus {
     required this.nextPaymentDate,
     required this.estimatedEnd,
     required this.history,
+    this.plans = const [],
   });
 
   final Debt debt;
@@ -104,6 +120,9 @@ class DebtStatus {
   /// Desde el saldo inicial, del más reciente al más antiguo.
   final List<DebtEntry> history;
 
+  /// Tienda: sus compras a abonos (§5p).
+  final List<PlanSchedule> plans;
+
   bool get isPaidOff => balanceCents <= 0;
 
   /// El mismo estado con otro saldo (el de una tarjeta configurada sale de
@@ -119,6 +138,7 @@ class DebtStatus {
     nextPaymentDate: nextPaymentDate,
     estimatedEnd: estimatedEnd,
     history: history,
+    plans: plans,
   );
 
   /// Avance 0..1: lo pagado contra todo lo que se ha debido.
@@ -142,15 +162,28 @@ DebtStatus debtStatus(
   required Iterable<DebtMove> moves,
   required Iterable<Recurring> recurring,
   required DateTime today,
+  Iterable<PlanSchedule> plans = const [],
 }) {
+  // Tienda: sus compras a abonos y sus abonos cuentan siempre, aunque la
+  // compra sea de antes del saldo inicial (§5p).
+  final own = d.type == DebtType.store
+      ? [
+          for (final ps in plans)
+            if (ps.plan.debtId == d.id) ps,
+        ]
+      : const <PlanSchedule>[];
+  final ownIds = {for (final ps in own) ps.plan.id};
   final history = <DebtEntry>[
     // Solo desde el saldo inicial: lo anterior ya está incluido en él.
     for (final t in txns)
-      if (t.debtId == d.id && !t.date.isBefore(d.openingDate))
+      if (t.debtId == d.id &&
+          (!t.date.isBefore(d.openingDate) ||
+              (t.planId != null && ownIds.contains(t.planId))))
         if (txnEffectOnDebt(t, d.type) case final e when e != 0)
           DebtTxnEntry(t, e),
     for (final m in moves)
       if (m.debtId == d.id && !m.date.isBefore(d.openingDate)) DebtMoveEntry(m),
+    for (final ps in own) DebtPlanEntry(ps),
   ];
   history.sort((a, b) {
     final c = b.date.compareTo(a.date);
@@ -168,6 +201,7 @@ DebtStatus debtStatus(
       final isPayment = switch (e) {
         DebtTxnEntry() => true,
         DebtMoveEntry(:final move) => move.kind == DebtMoveKind.payment,
+        DebtPlanEntry() => false,
       };
       if (isPayment) payments++;
     } else {
@@ -206,6 +240,25 @@ DebtStatus debtStatus(
     }
   }
 
+  // Tienda con compras a abonos: los abonos que faltan, el siguiente y el
+  // último.
+  DateTime? nextAbono;
+  final pendingPlans = [
+    for (final ps in own)
+      if (!ps.finished) ps,
+  ];
+  if (pendingPlans.isNotEmpty) {
+    left = pendingPlans.fold<int>(0, (sum, ps) => sum + ps.left);
+    for (final ps in pendingPlans) {
+      final n = ps.nextDate;
+      if (n != null && (nextAbono == null || n.isBefore(nextAbono))) {
+        nextAbono = n;
+      }
+      final e = ps.endDate;
+      if (e != null && (end == null || e.isAfter(end))) end = e;
+    }
+  }
+
   return DebtStatus(
     debt: d,
     balanceCents: balance,
@@ -214,9 +267,10 @@ DebtStatus debtStatus(
     paymentsMade: payments,
     paymentsLeft: left,
     plan: plan,
-    nextPaymentDate: next,
+    nextPaymentDate: nextAbono ?? next,
     estimatedEnd: end,
     history: history,
+    plans: own,
   );
 }
 
@@ -231,6 +285,8 @@ int totalOwed(Iterable<DebtStatus> statuses) => statuses
 String debtProgressText(DebtStatus s) {
   final d = s.debt;
   if (d.closed) return 'Liquidada';
+  // Una tienda se sigue usando: sin saldo solo no tiene abonos pendientes.
+  if (d.type == DebtType.store && s.isPaidOff) return 'Sin abonos pendientes';
   if (s.isPaidOff) return '¡Ya la cubriste! Puedes marcarla como liquidada';
   switch (d.type) {
     case DebtType.card:
@@ -238,11 +294,14 @@ String debtProgressText(DebtStatus s) {
       return usage == null
           ? 'Sin límite registrado'
           : 'Usado ${formatPercent(usage)} de tu límite';
-    case DebtType.loan || DebtType.msi || DebtType.person:
+    case DebtType.loan || DebtType.msi || DebtType.person || DebtType.store:
       final left = s.paymentsLeft;
       final end = s.estimatedEnd;
+      final store = d.type == DebtType.store;
       if (left != null && left > 0) {
-        final pagos = left == 1 ? 'Falta 1 pago' : 'Faltan $left pagos';
+        final pagos = store
+            ? (left == 1 ? 'Falta 1 abono' : 'Faltan $left abonos')
+            : (left == 1 ? 'Falta 1 pago' : 'Faltan $left pagos');
         return end == null
             ? pagos
             : '$pagos · termina en ${formatMonthYear(end.year, end.month)}';

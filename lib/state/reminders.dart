@@ -8,6 +8,7 @@ import '../core/money.dart';
 import '../core/recurrence.dart';
 import '../data/models.dart';
 import 'card_stats.dart';
+import 'plans.dart';
 import 'stats.dart';
 
 /// Hora del aviso "¿Ya te pagaron?".
@@ -84,6 +85,7 @@ List<Reminder> buildReminders({
   DateTime? payday,
   bool payments = true,
   Iterable<CardStatus> cards = const [],
+  Iterable<Installment> installments = const [],
 }) {
   final today = dateOnly(now);
   final until = addDays(today, kReminderHorizonDays);
@@ -110,30 +112,43 @@ List<Reminder> buildReminders({
   }
 
   if (payments) {
-    final byDate = <DateTime, List<Recurring>>{};
+    final byDate = <DateTime, List<({String name, int cents})>>{};
     for (final p in upcomingPayments(recurring, addDays(today, 1), until)) {
       final r = p.recurring;
       if (r.kind != TxnKind.expense || r.frequency == Frequency.weekly) {
         continue;
       }
-      (byDate[p.date] ??= []).add(r);
+      (byDate[p.date] ??= []).add((name: r.name, cents: r.amountCents));
     }
-    for (final MapEntry(key: date, value: list) in byDate.entries) {
+    // Abonos de tienda (§5p); las mensualidades se pagan con la tarjeta.
+    for (final i in installments) {
+      if (!i.schedule.plan.isStore) continue;
+      if (i.date.isBefore(addDays(today, 1)) || i.date.isAfter(until)) {
+        continue;
+      }
+      (byDate[i.date] ??= []).add((
+        name: 'abono de ${i.schedule.plan.name}',
+        cents: i.cents,
+      ));
+    }
+    final dates = byDate.keys.toList()..sort();
+    for (final date in dates) {
+      final list = byDate[date]!;
       final when = at(addDays(date, -1), kPaymentReminderHour);
       if (!when.isAfter(now)) continue;
       final String title;
       final String body;
       if (list.length == 1) {
         final r = list.single;
-        title = 'Mañana se cobra ${r.name}: ${formatMoneyShort(r.amountCents)}';
+        title = 'Mañana se cobra ${r.name}: ${formatMoneyShort(r.cents)}';
         body = 'Se registrará solo en la app.';
       } else {
-        final total = list.fold(0, (sum, r) => sum + r.amountCents);
+        final total = list.fold(0, (sum, r) => sum + r.cents);
         title =
             'Mañana se cobran ${list.length} pagos: '
             '${formatMoneyShort(total)}';
         body =
-            '${_joinAll([for (final r in list) '${r.name} ${formatMoneyShort(r.amountCents)}'])}.';
+            '${_joinAll([for (final r in list) '${r.name} ${formatMoneyShort(r.cents)}'])}.';
       }
       out.add(Reminder(id: id++, when: when, title: title, body: body));
     }

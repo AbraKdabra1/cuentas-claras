@@ -135,6 +135,21 @@ DateTime? nthOccurrence(
   return d;
 }
 
+/// Las primeras `n` fechas desde `first` con la frecuencia, con las reglas
+/// de los fijos (el día sale de `first`). Sirve para los abonos de una
+/// tienda (§5p).
+List<DateTime> firstOccurrences(Frequency frequency, DateTime first, int n) {
+  final out = <DateTime>[];
+  var from = dateOnly(first);
+  while (out.length < n) {
+    final d = nextOccurrence(frequency, first.day, first, null, from);
+    if (d == null) break;
+    out.add(d);
+    from = addDays(d, 1);
+  }
+  return out;
+}
+
 /// Monto mensual equivalente (para totales de "Fijos"), redondeado al centavo.
 int monthlyEquivalent(int amountCents, Frequency frequency) =>
     switch (frequency) {
