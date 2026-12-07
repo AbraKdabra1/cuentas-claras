@@ -5,6 +5,7 @@ library;
 
 import '../core/dates.dart';
 import '../core/money.dart';
+import '../core/recurrence.dart';
 import '../data/models.dart';
 
 /// Una compra con las fechas de sus mensualidades o abonos.
