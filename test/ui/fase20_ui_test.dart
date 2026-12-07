@@ -1,4 +1,5 @@
 import 'package:cuentas_claras/core/afore.dart';
+import 'package:cuentas_claras/ui/screens/money_screen.dart';
 import 'package:cuentas_claras/ui/screens/afore_screen.dart';
 import 'package:cuentas_claras/ui/sheets/afore_editor.dart';
 import 'package:flutter/material.dart';
@@ -40,6 +41,12 @@ void main() {
       clock: () => DateTime(2026, 12, 7, 10),
     );
     await openTab(tester, 'Dinero');
+    await scrollDown(
+      tester,
+      find.text('Calcular'),
+      200,
+      scrollable: listIn(MoneyScreen),
+    );
     expect(find.text('AFORE'), findsOneWidget);
     await tapAndSettle(tester, find.text('Calcular'));
     expect(inEditor('Tu AFORE'), findsOneWidget);
@@ -57,7 +64,12 @@ void main() {
       seed: (s) => s.saveAfore(aforeData()),
     );
     await openTab(tester, 'Dinero');
-    expect(find.text(r'Saldo $150,000.00'), findsOneWidget);
+    await scrollDown(
+      tester,
+      find.text(r'Saldo $150,000.00'),
+      200,
+      scrollable: listIn(MoneyScreen),
+    );
     expect(find.textContaining('a los 65: ≈ \$25,152 al mes'), findsOneWidget);
 
     await tapAndSettle(tester, find.text(r'Saldo $150,000.00'));
@@ -95,6 +107,12 @@ void main() {
       seed: (s) => s.saveAfore(aforeData()),
     );
     await openTab(tester, 'Dinero');
+    await scrollDown(
+      tester,
+      find.text(r'Saldo $150,000.00'),
+      200,
+      scrollable: listIn(MoneyScreen),
+    );
     await tapAndSettle(tester, find.text(r'Saldo $150,000.00'));
     await tapAndSettle(tester, find.byTooltip('Editar datos'));
     await tester.enterText(find.byKey(const ValueKey('afore-salary')), '30,000');

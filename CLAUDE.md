@@ -1115,7 +1115,7 @@ voluntaria mensual en centavos). Sin sueldo o sin fecha de nacimiento no hay pro
 todo" los borra (son datos, no ajustes).
 
 **Pantallas:**
-- **Dinero:** banda **AFORE** después de Ahorro e inversión. Sin datos: "Calcula cuánto tendrías
+- **Dinero:** banda **AFORE** después de Deudas y tarjetas (se consulta menos). Sin datos: "Calcula cuánto tendrías
   para tu retiro" con el botón "Calcular". Con datos: el saldo ("al 30 nov") y "A los 65: ≈ $X al
   mes". Tocarla abre la pantalla AFORE.
 - **AFORE** (`AforeScreen`): arriba "A los 65 tendrías ≈ $X" y "≈ $Y al mes hasta los 85" (pesos
@@ -1170,7 +1170,7 @@ liquidar). En la captura, un gasto se puede ligar a una deuda ("Abono a…" / "C
 **Ahorros (se abre desde la barra de ahorro de Inicio y desde Dinero):** ver §5f; con cuentas,
 "Tienes ahorrado" y sus cuentas de ahorro (§5o).
 
-**Dinero (fase 18, §5o):** neto, Cuentas, Ahorro e inversión, AFORE (§5q), Deudas y tarjetas,
+**Dinero (fase 18, §5o):** neto, Cuentas, Ahorro e inversión, Deudas y tarjetas, AFORE (§5q),
 archivadas; pantalla de cada cuenta con su historial, Transferir y Actualizar saldo.
 
 **Análisis > Mes (mes seleccionado, ‹ octubre 2026 ›, tocar el mes abre un selector de mes/año;

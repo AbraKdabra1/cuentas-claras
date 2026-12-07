@@ -160,19 +160,19 @@ class MoneyScreen extends StatelessWidget {
                   ],
                 ),
               ),
-              // Aparte: no suma a Tienes ni a Ahorro (§5q).
-              const CollapsibleSection(
-                id: Sections.moneyAfore,
-                title: 'AFORE',
-                padChild: false,
-                child: AforeBand(),
-              ),
               const CollapsibleSection(
                 id: Sections.debts,
                 title: 'Deudas y tarjetas',
                 trailing: AddDebtButton(),
                 padChild: false,
                 child: DebtsBand(),
+              ),
+              // Aparte: no suma a Tienes ni a Ahorro (§5q).
+              const CollapsibleSection(
+                id: Sections.moneyAfore,
+                title: 'AFORE',
+                padChild: false,
+                child: AforeBand(),
               ),
               if (archived.isNotEmpty)
                 CollapsibleSection(
