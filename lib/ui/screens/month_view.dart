@@ -413,38 +413,58 @@ class _CategoryList extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              CategoryAvatar(category: category, size: avatar),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  category.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: sub ? theme.textTheme.bodyMedium : null,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text.rich(
-                TextSpan(
-                  text: formatMoney(spent),
-                  style: TextStyle(
-                    fontFeatures: kTabularFigures,
-                    fontSize: sub ? theme.textTheme.bodyMedium?.fontSize : null,
+          // El monto se encoge si no cabe (en la subcategoría hay menos
+          // ancho) y el nombre conserva al menos 56 dp.
+          LayoutBuilder(
+            builder: (context, box) {
+              final moneyMax = box.maxWidth - avatar - 12 - 8 - 56;
+              return Row(
+              children: [
+                CategoryAvatar(category: category, size: avatar),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    category.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: sub ? theme.textTheme.bodyMedium : null,
                   ),
-                  children: [
-                    if (budget != null)
-                      TextSpan(
-                        text: ' de ${formatMoney(budget, withCents: false)}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: muted,
-                        ),
-                      ),
-                  ],
                 ),
-              ),
-            ],
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: moneyMax > 0 ? moneyMax : 0.0,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text.rich(
+                      TextSpan(
+                        text: formatMoney(spent),
+                        style: TextStyle(
+                          fontFeatures: kTabularFigures,
+                          fontSize: sub
+                              ? theme.textTheme.bodyMedium?.fontSize
+                              : null,
+                        ),
+                        children: [
+                          if (budget != null)
+                            TextSpan(
+                              text:
+                                  ' de ${formatMoney(budget, withCents: false)}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: muted,
+                              ),
+                            ),
+                        ],
+                      ),
+                      maxLines: 1,
+                    ),
+                  ),
+                ),
+              ],
+            );
+            },
           ),
           if (budget != null) ...[
             const SizedBox(height: 6),

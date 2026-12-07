@@ -212,6 +212,18 @@ void main() {
 
       // Por categoría.
       await tapAndSettle(tester, find.byTooltip('Filtrar por categoría'));
+      // La lista trae cada grupo con sus subcategorías: hay que bajar.
+      await scrollDown(
+        tester,
+        find.text('Transporte público'),
+        200,
+        scrollable: find
+            .ancestor(
+              of: find.text('Todas las categorías'),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tapAndSettle(tester, find.text('Transporte público'));
       expect(state.filter.categoryId, categoryId(state, 'Transporte público'));
       expect(find.text('Gasolina'), findsOneWidget);
