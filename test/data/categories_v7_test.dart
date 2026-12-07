@@ -202,7 +202,8 @@ void main() {
         for (final r in await repo.db.query(table, orderBy: 'id'))
           {...r}
             ..remove('account_id')
-            ..remove('to_account_id'),
+            ..remove('to_account_id')
+            ..remove('plan_id'),
       ];
       expect(await rows('txns'), txnsBefore);
       expect(await rows('recurring'), recurringBefore);

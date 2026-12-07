@@ -1063,7 +1063,8 @@ dentro de Movimientos (selector Movimientos | Fijos).
 
 **Captura (hoja inferior, desde "+ Gasto" de Inicio, el + de Movimientos y Ahorros)**
 - A la vista: título, monto grande con teclado numérico y foco automático, categorías como chips
-  con ícono y Guardar. Lo demás va en "Más opciones" (§5f).
+  con ícono, "Pagado con" (o "Entra a", "De" y "A"; §5p) y Guardar. Lo demás va en "Más
+  opciones" (§5f).
 - Más opciones: Gasto / Ingreso / Ahorro (`SegmentedButton`); tipo Variable (por defecto) / Único /
   Fijo, con una línea de ayuda que cambia según el tipo; fecha (Hoy por defecto, selector en
   español); concepto opcional; deuda ligada.
@@ -1136,16 +1137,16 @@ lib/
              reminder_scheduler.dart  auto_backup_gateway.dart  file_gateway.dart
              update_gateway.dart
   state/     app_state.dart  stats.dart  period_stats.dart  quincena_plan.dart  debts.dart
-             card_stats.dart  reminders.dart  accounts.dart  (puros salvo app_state)
+             card_stats.dart  reminders.dart  accounts.dart  plans.dart  (puros salvo app_state)
   ui/        home_shell.dart (PageView de 4 pestañas)  theme.dart
              backup_actions.dart  update_actions.dart  reset_actions.dart
              screens/ summary ($), movements_hub (Movimientos | Fijos), movements, recurring,
                       money (Dinero), account, analysis + month_view, settings, debts_view
                       (banda), savings, categories, debt_detail, card
              sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor,
-                      card_cycle_sheet, account_editor, transfer_sheet
+                      card_cycle_sheet, account_editor, transfer_sheet, plan_sheet
              widgets/ glass, collapsible_section, period_switcher, category_avatar, txn_tile,
-                      charts, common
+                      charts, common, payment_source_field
 test/
 ```
 

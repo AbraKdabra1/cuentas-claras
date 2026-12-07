@@ -631,6 +631,24 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           ),
         ],
       ],
+      if (widget.txn?.planId case final planId?)
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Row(
+            children: [
+              Icon(Icons.shopping_bag_rounded, size: 18, color: colors.fixed),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Es un pago de la compra '
+                  '«${state.planById(planId)?.name ?? 'borrada'}». Cambiarlo '
+                  'aquí no cambia los siguientes.',
+                  style: mutedSmall,
+                ),
+              ),
+            ],
+          ),
+        ),
       // Un cobro ya explica lo suyo arriba.
       if (recurringId != null && _openedPeriod == null)
         Padding(
@@ -817,7 +835,14 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   /// Con tarjeta configurada: a qué corte entra y, en gastos nuevos, "De
   /// contado | A meses" (§5p).
   List<Widget> _cardFields(AppState state, Debt card, TextStyle? muted) {
-    if (!card.isConfiguredCard) return const [];
+    if (!card.isConfiguredCard) {
+      return [
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(debtLinkHelp(card), style: muted),
+        ),
+      ];
+    }
     final today = state.today;
     final cut = state.cardCutOn(card, _date);
     final due = state.cardDueOn(card, cut);
@@ -909,15 +934,19 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
         onChanged: (_) => setState(() => _abonosError = null),
       ),
       const SizedBox(height: 8),
-      SegmentedButton<Frequency>(
-        key: const ValueKey('txn-store-frequency'),
-        segments: [
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
           for (final f in kStoreFrequencies)
-            ButtonSegment(value: f, label: Text(f.label)),
+            ChoiceChip(
+              key: ValueKey('txn-store-${f.code}'),
+              label: Text(f.label),
+              selected: _storeFrequency == f,
+              showCheckmark: false,
+              onSelected: (_) => setState(() => _storeFrequency = f),
+            ),
         ],
-        selected: {_storeFrequency},
-        showSelectedIcon: false,
-        onSelectionChanged: (v) => setState(() => _storeFrequency = v.first),
       ),
       ListTile(
         contentPadding: EdgeInsets.zero,
