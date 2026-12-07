@@ -330,7 +330,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     _kind.label,
     if (!_isWithdrawal) _nature.label,
     relativeDayLabel(_date, today),
-    if (_accountSummary case final account?) account,
+    ?_accountSummary,
   ].join(' · ');
 
   /// La cuenta para el resumen: la del gasto o ingreso, o a dónde va el

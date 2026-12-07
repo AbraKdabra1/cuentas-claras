@@ -224,8 +224,6 @@ class AppState extends ChangeNotifier {
       periods,
       setAsides,
       cycles,
-      accounts,
-      accountMoves,
       settings,
     ) = await (
       repo.getCategories(),
@@ -236,9 +234,12 @@ class AppState extends ChangeNotifier {
       repo.getPeriods(),
       repo.getSetAsides(),
       repo.getCardCycles(),
+      repo.getAllSettings(),
+    ).wait;
+    // `.wait` de un registro llega hasta 9 elementos.
+    final (accounts, accountMoves) = await (
       repo.getAccounts(),
       repo.getAccountMoves(),
-      repo.getAllSettings(),
     ).wait;
     _categories = cats;
     _categoryById = {for (final c in cats) c.id!: c};
