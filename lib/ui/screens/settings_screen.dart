@@ -10,10 +10,12 @@ import '../../state/app_state.dart';
 import '../backup_actions.dart';
 import '../reset_actions.dart';
 import '../update_actions.dart';
+import '../widgets/glass.dart';
 import 'categories_screen.dart';
 
 /// Ajustes: categorías, meta de ahorro, avisos, respaldo, exportación a
-/// Excel, versión y actualizaciones y, hasta abajo, borrar datos.
+/// Excel, versión y actualizaciones y, hasta abajo, borrar datos. Desde la
+/// fase 16 es una pantalla que se abre con el engrane de Inicio (§5m).
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -71,260 +73,263 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
 
-    return Column(
-      children: [
-        AppBar(title: const Text('Ajustes')),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.only(bottom: 48),
-            children: [
-              header('Categorías'),
-              ListTile(
-                leading: const Icon(Icons.category_rounded),
-                title: const Text('Categorías'),
-                subtitle: Text(
-                  '$expenseCats de gastos · $incomeCats de ingresos · '
-                  '$savingCats de ahorro',
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const CategoriesScreen(),
-                  ),
-                ),
+    // Pantalla propia (se abre con el engrane de Inicio, §5m), con su fondo
+    // de cristal y el botón Atrás.
+    return GlassScaffold(
+      appBar: AppBar(title: const Text('Ajustes')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 48),
+        children: [
+          header('Categorías'),
+          ListTile(
+            leading: const Icon(Icons.category_rounded),
+            title: const Text('Categorías'),
+            subtitle: Text(
+              '$expenseCats de gastos · $incomeCats de ingresos · '
+              '$savingCats de ahorro',
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const CategoriesScreen(),
               ),
-              header('Meta de ahorro'),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  'Ahorrar el ${goal.round()} % de lo que entra cada mes. '
-                  'Inicio y Análisis te muestran cómo vas.',
-                ),
-              ),
-              SliderTheme(
-                // Sin las 50 marquitas: el valor ya se lee arriba.
-                data: SliderTheme.of(context)
-                    .copyWith(tickMarkShape: SliderTickMarkShape.noTickMark),
-                child: Slider(
-                  value: goal,
-                  max: 50,
-                  divisions: 50,
-                  label: '${goal.round()} %',
-                  onChanged: (v) => setState(() => _goal = v),
-                  onChangeEnd: (v) async {
-                    await state.setSavingsGoal(v.round());
-                    if (mounted) setState(() => _goal = null);
-                  },
-                ),
-              ),
-              header('Avisos'),
-              SwitchListTile(
-                secondary: const Icon(Icons.notifications_active_outlined),
-                title: const Text('¿Ya te pagaron?'),
-                subtitle: const Text(
-                  'A las 9:00 del día en que sueles cobrar, si aún no '
-                  'registras el cobro.',
-                ),
-                value: state.remindPayday,
-                onChanged: (v) => _setReminder(state.setRemindPayday, v),
-              ),
-              SwitchListTile(
-                secondary: const Icon(Icons.event_note_outlined),
-                title: const Text('Un día antes de cada pago'),
-                subtitle: const Text('A las 19:00: qué se cobra mañana.'),
-                value: state.remindPayments,
-                onChanged: (v) => _setReminder(state.setRemindPayments, v),
-              ),
-              SwitchListTile(
-                secondary: const Icon(Icons.credit_card_rounded),
-                title: const Text('Tarjeta de crédito'),
-                subtitle: const Text(
-                  'A las 9:00: el día de corte, 3 días antes del límite y ese '
-                  'día si aún no pagas.',
-                ),
-                value: state.remindCard,
-                onChanged: (v) => _setReminder(state.setRemindCard, v),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  'Si no te llegan en un Huawei: Ajustes del teléfono, '
-                  'Batería, Inicio de aplicaciones, Cuentas Claras. Apaga '
-                  '"Gestionar automáticamente" y deja encendidas las tres '
-                  'opciones.',
-                  style: muted,
-                ),
-              ),
-              header('Respaldo'),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Row(
-                  children: [
-                    Icon(
-                      state.backupReminderDue
-                          ? Icons.warning_amber_rounded
-                          : Icons.verified_user_outlined,
-                      size: 20,
-                      color: state.backupReminderDue
-                          ? theme.colorScheme.error
-                          : theme.colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(lastBackupText(last, state.today))),
-                  ],
-                ),
-              ),
-              ListTile(
-                leading: const Icon(Icons.save_alt_rounded),
-                title: const Text('Guardar respaldo'),
-                subtitle: const Text(
-                  'Un archivo .json con todo: guárdalo fuera del teléfono '
-                  '(Drive, correo, la PC).',
-                ),
-                onTap: () => unawaited(saveBackup(context)),
-              ),
-              ListTile(
-                leading: const Icon(Icons.restore_rounded),
-                title: const Text('Restaurar respaldo'),
-                subtitle: const Text('Reemplaza todo con un respaldo .json.'),
-                onTap: () => unawaited(restoreBackup(context)),
-              ),
-              SwitchListTile(
-                secondary: const Icon(Icons.update_rounded),
-                title: const Text('Respaldo automático semanal'),
-                subtitle: Text(
-                  state.autoBackupError != null
-                      ? 'No se pudo guardar: ${state.autoBackupError}'
-                      : state.autoBackupEnabled
-                      ? 'En $kAutoBackupFolder (se queda en el teléfono). '
-                            '${lastAutoBackupText(state.lastAutoBackup, state.today)}.'
-                      : 'Apagado.',
-                  style: state.autoBackupError != null
-                      ? TextStyle(color: theme.colorScheme.error)
-                      : null,
-                ),
-                isThreeLine: true,
-                value: state.autoBackupEnabled,
-                onChanged: (v) => unawaited(state.setAutoBackup(v)),
-              ),
-              header('Exportar a Excel'),
-              ListTile(
-                leading: const Icon(Icons.table_view_rounded),
-                title: Text('Movimientos de $year (.csv)'),
-                onTap: () => unawaited(exportCsv(context, year: year)),
-              ),
-              ListTile(
-                leading: const Icon(Icons.table_view_outlined),
-                title: const Text('Todos los movimientos (.csv)'),
-                onTap: () => unawaited(exportCsv(context)),
-              ),
-              header('Versión y actualizaciones'),
-              ListTile(
-                leading: const Icon(Icons.info_outline_rounded),
-                title: Text('$kAppName $kAppVersion'),
-                subtitle: const Text(
-                  'Tus datos se guardan solo en este teléfono. Guarda un '
-                  'respaldo de vez en cuando.',
-                ),
-              ),
-              if (state.canUpdate) ...[
-                ListTile(
-                  key: const ValueKey('update-tile'),
-                  leading: Icon(
-                    update == null
-                        ? Icons.system_update_outlined
-                        : Icons.system_update_rounded,
-                    color: update == null ? null : theme.colorScheme.primary,
-                  ),
-                  title: Text(
-                    update == null
-                        ? 'Buscar actualización'
-                        : 'Actualizar a la ${update.version}',
-                  ),
-                  subtitle: Text(
-                    state.checkingUpdate
-                        ? 'Buscando…'
-                        : state.downloadingUpdate
-                        ? 'Descargando…'
-                        : lastUpdateCheckText(
-                            state.lastUpdateCheck,
-                            state.today,
-                          ),
-                  ),
-                  onTap: state.checkingUpdate || state.downloadingUpdate
-                      ? null
-                      : () => unawaited(
-                          update == null
-                              ? checkForUpdates(context)
-                              : startUpdate(context),
-                        ),
-                ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.travel_explore_rounded),
-                  title: const Text('Buscar al abrir la app'),
-                  subtitle: const Text(
-                    'Si hay una versión nueva te avisa en Inicio.',
-                  ),
-                  value: state.autoUpdateCheck,
-                  onChanged: (v) => unawaited(state.setAutoUpdateCheck(v)),
-                ),
-              ],
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  '${state.txns.length} movimientos · '
-                  '${state.recurring.length} fijos · '
-                  '${state.debts.length} deudas',
-                  style: muted,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 32, 16, 4),
-                child: Text(
-                  'Borrar datos',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  'Antes de borrar se guarda un respaldo en '
-                  '$kAutoBackupFolder.',
-                  style: muted,
-                ),
-              ),
-              ListTile(
-                leading: Icon(
-                  Icons.delete_sweep_outlined,
-                  color: theme.colorScheme.error,
-                ),
-                title: const Text('Borrar movimientos de un mes'),
-                subtitle: const Text(
-                  'Eliges el mes y ves qué se borra antes de confirmar.',
-                ),
-                onTap: () => unawaited(deleteMonthData(context)),
-              ),
-              ListTile(
-                leading: Icon(
-                  Icons.delete_forever_outlined,
-                  color: theme.colorScheme.error,
-                ),
-                title: Text(
-                  'Borrar todos los datos',
-                  style: TextStyle(color: theme.colorScheme.error),
-                ),
-                subtitle: const Text(
-                  'Deja la app como recién instalada. Pide escribir '
-                  '$kResetWord.',
-                ),
-                onTap: () => unawaited(deleteAllData(context)),
-              ),
-            ],
+            ),
           ),
-        ),
-      ],
+          header('Meta de ahorro'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'Ahorrar el ${goal.round()} % de lo que entra cada mes. '
+              'Inicio y Análisis te muestran cómo vas.',
+            ),
+          ),
+          SliderTheme(
+            // Sin las 50 marquitas: el valor ya se lee arriba.
+            data: SliderTheme.of(context)
+                .copyWith(tickMarkShape: SliderTickMarkShape.noTickMark),
+            child: Slider(
+              value: goal,
+              max: 50,
+              divisions: 50,
+              label: '${goal.round()} %',
+              onChanged: (v) => setState(() => _goal = v),
+              onChangeEnd: (v) async {
+                await state.setSavingsGoal(v.round());
+                if (mounted) setState(() => _goal = null);
+              },
+            ),
+          ),
+          header('Avisos'),
+          SwitchListTile(
+            secondary: const Icon(Icons.notifications_active_outlined),
+            title: const Text('¿Ya te pagaron?'),
+            subtitle: const Text(
+              'A las 9:00 del día en que sueles cobrar, si aún no '
+              'registras el cobro.',
+            ),
+            value: state.remindPayday,
+            onChanged: (v) => _setReminder(state.setRemindPayday, v),
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.event_note_outlined),
+            title: const Text('Un día antes de cada pago'),
+            subtitle: const Text('A las 19:00: qué se cobra mañana.'),
+            value: state.remindPayments,
+            onChanged: (v) => _setReminder(state.setRemindPayments, v),
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.credit_card_rounded),
+            title: const Text('Tarjeta de crédito'),
+            subtitle: const Text(
+              'A las 9:00: el día de corte, 3 días antes del límite y ese '
+              'día si aún no pagas.',
+            ),
+            value: state.remindCard,
+            onChanged: (v) => _setReminder(state.setRemindCard, v),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'Si no te llegan en un Huawei: Ajustes del teléfono, '
+              'Batería, Inicio de aplicaciones, Cuentas Claras. Apaga '
+              '"Gestionar automáticamente" y deja encendidas las tres '
+              'opciones.',
+              style: muted,
+            ),
+          ),
+          header('Respaldo'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Icon(
+                  state.backupReminderDue
+                      ? Icons.warning_amber_rounded
+                      : Icons.verified_user_outlined,
+                  size: 20,
+                  color: state.backupReminderDue
+                      ? theme.colorScheme.error
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Text(lastBackupText(last, state.today))),
+              ],
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.save_alt_rounded),
+            title: const Text('Guardar respaldo'),
+            subtitle: const Text(
+              'Un archivo .json con todo: guárdalo fuera del teléfono '
+              '(Drive, correo, la PC).',
+            ),
+            onTap: () => unawaited(saveBackup(context)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.restore_rounded),
+            title: const Text('Restaurar respaldo'),
+            subtitle: const Text('Reemplaza todo con un respaldo .json.'),
+            onTap: () => unawaited(restoreBackup(context)),
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.update_rounded),
+            title: const Text('Respaldo automático semanal'),
+            subtitle: Text(
+              state.autoBackupError != null
+                  ? 'No se pudo guardar: ${state.autoBackupError}'
+                  : state.autoBackupEnabled
+                  ? 'En $kAutoBackupFolder (se queda en el teléfono). '
+                        '${lastAutoBackupText(state.lastAutoBackup, state.today)}.'
+                  : 'Apagado.',
+              style: state.autoBackupError != null
+                  ? TextStyle(color: theme.colorScheme.error)
+                  : null,
+            ),
+            isThreeLine: true,
+            value: state.autoBackupEnabled,
+            onChanged: (v) => unawaited(state.setAutoBackup(v)),
+          ),
+          header('Exportar a Excel'),
+          ListTile(
+            leading: const Icon(Icons.table_view_rounded),
+            title: Text('Movimientos de $year (.csv)'),
+            onTap: () => unawaited(exportCsv(context, year: year)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.table_view_outlined),
+            title: const Text('Todos los movimientos (.csv)'),
+            onTap: () => unawaited(exportCsv(context)),
+          ),
+          header('Versión y actualizaciones'),
+          ListTile(
+            leading: const Icon(Icons.info_outline_rounded),
+            title: Text('$kAppName $kAppVersion'),
+            subtitle: const Text(
+              'Tus datos se guardan solo en este teléfono. Guarda un '
+              'respaldo de vez en cuando.',
+            ),
+          ),
+          if (state.canUpdate) ...[
+            ListTile(
+              key: const ValueKey('update-tile'),
+              leading: Icon(
+                update == null
+                    ? Icons.system_update_outlined
+                    : Icons.system_update_rounded,
+                color: update == null ? null : theme.colorScheme.primary,
+              ),
+              title: Text(
+                update == null
+                    ? 'Buscar actualización'
+                    : 'Actualizar a la ${update.version}',
+              ),
+              subtitle: Text(
+                state.checkingUpdate
+                    ? 'Buscando…'
+                    : state.downloadingUpdate
+                    ? 'Descargando…'
+                    : lastUpdateCheckText(
+                        state.lastUpdateCheck,
+                        state.today,
+                      ),
+              ),
+              onTap: state.checkingUpdate || state.downloadingUpdate
+                  ? null
+                  : () => unawaited(
+                      update == null
+                          ? checkForUpdates(context)
+                          : startUpdate(context),
+                    ),
+            ),
+            SwitchListTile(
+              secondary: const Icon(Icons.travel_explore_rounded),
+              title: const Text('Buscar al abrir la app'),
+              subtitle: const Text(
+                'Si hay una versión nueva te avisa en Inicio.',
+              ),
+              value: state.autoUpdateCheck,
+              onChanged: (v) => unawaited(state.setAutoUpdateCheck(v)),
+            ),
+          ],
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              '${state.txns.length} movimientos · '
+              '${state.recurring.length} fijos · '
+              '${state.debts.length} deudas',
+              style: muted,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 32, 16, 4),
+            child: Text(
+              'Borrar datos',
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'Antes de borrar se guarda un respaldo en '
+              '$kAutoBackupFolder.',
+              style: muted,
+            ),
+          ),
+          ListTile(
+            leading: Icon(
+              Icons.delete_sweep_outlined,
+              color: theme.colorScheme.error,
+            ),
+            title: const Text('Borrar movimientos de un mes'),
+            subtitle: const Text(
+              'Eliges el mes y ves qué se borra antes de confirmar.',
+            ),
+            onTap: () => unawaited(deleteMonthData(context)),
+          ),
+          ListTile(
+            leading: Icon(
+              Icons.delete_forever_outlined,
+              color: theme.colorScheme.error,
+            ),
+            title: Text(
+              'Borrar todos los datos',
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+            subtitle: const Text(
+              'Deja la app como recién instalada. Pide escribir '
+              '$kResetWord.',
+            ),
+            onTap: () => unawaited(deleteAllData(context)),
+          ),
+        ],
+      ),
     );
   }
 }
+
+/// Abre Ajustes encima de las pestañas (engrane de Inicio, §5m).
+Future<void> openSettings(BuildContext context) => Navigator.of(
+  context,
+).push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()));

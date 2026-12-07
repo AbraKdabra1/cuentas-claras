@@ -16,6 +16,7 @@ import '../backup_actions.dart';
 import '../sheets/payday_sheet.dart';
 import '../theme.dart';
 import '../update_actions.dart';
+import 'settings_screen.dart';
 import '../widgets/charts.dart';
 import '../widgets/collapsible_section.dart';
 import '../widgets/glass.dart';
@@ -44,7 +45,18 @@ class SummaryScreen extends StatelessWidget {
     // El fondo de cristal lo pone HomeShell, detrás de todas las pestañas.
     return Column(
       children: [
-        AppBar(title: const Text(kAppName)),
+        AppBar(
+          title: const Text(kAppName),
+          actions: [
+            // Ajustes ya no va en la barra de abajo (§5m).
+            IconButton(
+              tooltip: 'Ajustes',
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: () => unawaited(openSettings(context)),
+            ),
+            const SizedBox(width: 4),
+          ],
+        ),
         Expanded(
           child: ListView(
             // Espacio para que el botón "+ Gasto" no tape lo último.

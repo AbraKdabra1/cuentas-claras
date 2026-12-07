@@ -72,6 +72,15 @@ ThemeData buildTheme(Brightness brightness) {
       indicatorColor: scheme.primary.withValues(alpha: dark ? 0.28 : 0.16),
     ),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    // Cambios de pantalla como en iPhone (§5m): la nueva entra deslizándose
+    // desde la derecha y se regresa arrastrando desde el borde izquierdo. Es
+    // más ligero que el zoom con desvanecido de Android.
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      },
+    ),
   );
 }
 

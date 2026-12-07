@@ -97,11 +97,13 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
 17. **Fluidez y barras animadas** (pedido el 1-dic-2026 al probar la 1.4.0, fase 15): Inicio se
     sentía lento y trabado; quitarlo. Todas las barras de porcentaje se llenan con una animación.
     Reglas en §5l.
+18. **Ajustes en un engrane y cambios de pantalla tipo iPhone** (pedido el 7-dic-2026, fase 16).
+    Reglas en §5m. Es la primera fase del plan de §11 (fases 16 a 20).
 
 Fuera de v1 (ideas para después, no las hagas sin que las pida): bloqueo con PIN/huella,
 recordatorio diario para registrar gastos, widget de pantalla de inicio, exportar .xlsx real,
-sincronizar con la PC, varias monedas, saldos de cuentas de débito/efectivo (las tarjetas de
-crédito sí se siguen, como deudas).
+sincronizar con la PC, varias monedas. Las cuentas de débito/efectivo, ahorro e inversión ya se
+pidieron (7-dic-2026): están en el plan de §11.
 
 ## 3. Decisiones tomadas
 
@@ -713,10 +715,27 @@ Con la 1.4.0 Abraham notó Inicio lento y trabado. Causas y reglas:
   "reducir animaciones" del teléfono todo aparece de golpe. La barra de descarga de una
   actualización no se anima (es avance real).
 
+## 5m. Ajustes en un engrane y cambios de pantalla (fase 16; pedido el 7-dic-2026)
+
+- **Barra inferior:** Inicio · Movimientos · Fijos · Análisis. **Ajustes** sale de la barra: se
+  abre con un engrane (tooltip "Ajustes") arriba a la derecha de Inicio, como pantalla propia
+  (`openSettings`, `GlassScaffold` con Atrás). En la fase 18 la barra queda en **Inicio ·
+  Movimientos · Dinero · Análisis** (§11).
+- **Cambios de pantalla como en iPhone:** `CupertinoPageTransitionsBuilder` en el tema (la pantalla
+  nueva entra deslizándose y se regresa arrastrando desde el borde izquierdo). Es más ligero que
+  el zoom con desvanecido de Android.
+- **Hojas:** el desenfoque se enciende cuando la hoja terminó de subir (`BackdropFilter.enabled`
+  según el estado de la animación de su ruta); mientras sube, baja o se arrastra va sin
+  desenfoque y más opaca. El `BackdropFilter` siempre está en el árbol para no perder el estado de
+  la hoja.
+- Pruebas: `openTab(tester, 'Ajustes')` del arnés toca el engrane; `closeScreens` cierra lo que
+  esté encima antes de cambiar de pestaña.
+
 ## 6. Pantallas
 
-Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 12 (§5g):
-**Inicio · Movimientos · Fijos · Análisis · Ajustes**.
+Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 16
+(§5m): **Inicio · Movimientos · Fijos · Análisis**; Ajustes con el engrane de Inicio. En la fase 18
+pasa a **Inicio · Movimientos · Dinero · Análisis** (§11).
 
 **Captura (hoja inferior, desde "+ Gasto" de Inicio, el + de Movimientos y Ahorros)**
 - A la vista: título, monto grande con teclado numérico y foco automático, categorías como chips
@@ -765,7 +784,7 @@ más caro. Gráficas: barras agrupadas ingresos vs gastos por mes; barras apilad
 categoría (7 mayores + "Otras") con lista y %; línea de ahorro acumulado (hasta el mes actual si es
 el año en curso). Tabla compacta mes por mes. Tooltips táctiles con montos completos.
 
-**Ajustes (pestaña):** Categorías (pestañas Gastos/Ingresos/Ahorro; crear, editar, borrar; si
+**Ajustes (engrane de Inicio, §5m):** Categorías (pestañas Gastos/Ingresos/Ahorro; crear, editar, borrar; si
 tiene movimientos se **archiva** en lugar de borrar), meta de ahorro (deslizador 0–50 %), avisos
 ("¿Ya te pagaron?", "Un día antes de cada pago" y "Tarjeta de crédito"), Guardar respaldo (.json),
 Restaurar respaldo (confirmar: reemplaza todo), Exportar a Excel (.csv del año o de todo, UTF-8
@@ -868,6 +887,8 @@ varios años son pocos miles) y recarga después de cada cambio.
   aparecen de golpe con "reducir animaciones"; el porcentaje que sube; la barra apilada que crece
   en proporción; Inicio sin `BackdropFilter` y con el fondo en su capa; la revisión automática sin
   reconstrucciones de más; el periodo calculado una vez por cambio o por día.
+- Fase 16: Ajustes con el engrane y Atrás, 4 pestañas, engrane solo en Inicio, transiciones tipo
+  iPhone, la hoja sin desenfoque mientras sube y con desenfoque al terminar.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las 5
   pestañas y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -939,7 +960,48 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 12 | Rediseño (§5g): 5 pestañas con deslizamiento, Inicio con barras y cristal, bandas plegables, palomitas de quincena en Fijos, Deudas como banda, borrar manteniendo presionado | Pruebas de §8 en verde; APK de prueba compilado; Abraham lo aprueba en el teléfono |
 | 13 | Tarjeta de crédito (§5h): esquema v6, ciclos de corte y fecha límite, monto real, pagos que no son gasto (con adelantos y arrastre), pantalla Tarjeta, interruptor en la captura, aviso en Inicio, recordatorios | Pruebas de §8 en verde; migración v5→v6 sin pérdida; release publicado |
 | 14 | Actualizaciones dentro de la app (§5i), borrar datos (§5j) y cristal en toda la app (§5k); repo público | Pruebas de §8 en verde; release 1.4.0 publicado; desde ella, la app se actualiza sola |
-| 15 | Fluidez de Inicio y barras animadas (§5l) | Pruebas de §8 en verde; release 1.4.1; Abraham lo nota fluido en el teléfono |
+| 15 | Fluidez de Inicio y barras animadas (§5l) | Pruebas de §8 en verde (la 1.4.1 no se publicó; va dentro de la 1.5.0) |
+| 16 | Ajustes en un engrane, 4 pestañas, transiciones tipo iPhone, hojas más ligeras (§5m) | Pruebas de §8 en verde; release 1.5.0 |
+| 17–20 | Ver el plan de §11 | — |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.
+
+## 11. Plan acordado el 7-dic-2026 (fases 16 a 20)
+
+Abraham pidió 11 mejoras. Orden acordado (cada fase se prueba en el teléfono antes de la
+siguiente) y decisiones que ya tomó. Al empezar cada fase, escribe sus reglas en §5 con detalle y
+pregúntale lo que falte (las preguntas pendientes están abajo).
+
+| Fase | Qué | Pedido |
+|---|---|---|
+| 16 | Ajustes en un engrane de Inicio; transiciones más fluidas (§5m) | 6, 11 |
+| 17 | **Categorías y subcategorías:** "Hogar → Despensa"; la captura elige categoría y luego subcategoría en 2 toques | 2 |
+| 18 | **Cuentas** (débito, efectivo, cajas de ahorro e inversión): saldo de cada una, ingresos y gastos por cuenta, transferencias que no son gasto, "Actualizar saldo", rendimiento estimado con su GAT, total "lo que tienes − lo que debes"; nueva pestaña **Dinero** | 5, 7, 10 |
+| 19 | **Tarjetas completas:** varias TDC y departamentales (Liverpool/Palacio como TDC; Coppel con abonos fijos por compra), compras con estado (ciclo actual, por pagar en tal fecha, pagada) y MSI dentro de cada tarjeta ("3 de 12"), en qué fecha se paga cada compra, corte y límite con avisos por tarjeta, CAT y tasa anual para estimar intereses si solo paga el mínimo o no paga | 3, 4, 8, 9 |
+| 20 | **Calculadora de AFORE:** saldo (capturado del estado de cuenta), salario, edad, aportaciones obligatorias (suben hasta 2030 por la reforma de 2020; verificar tasas vigentes antes de programar), voluntarias y rendimiento estimado; proyección a los 65 y "qué pasa si aporto $X más" | 5 |
+
+Lo que se mantiene en todas: la estética de cristal (§5k) y la fluidez (§5l, §5m).
+El punto 1 (descargar e instalar desde la app) ya está desde la 1.4.0 (§5i); funciona cuando el
+repo sea público (Abraham aún no lo cambia).
+
+**Decisiones de Abraham (7-dic-2026):**
+- **MSI:** una compra a meses cuenta como gasto **una mensualidad por corte**, no completa el día
+  de la compra (así "Libre" no se desploma). Las compras normales con tarjeta siguen contando el
+  día de la compra (§5h).
+- **Cuentas:** todo ingreso y gasto lleva cuenta; la **principal viene preseleccionada** en la
+  captura para que siga igual de rápida. El saldo inicial de cada cuenta es el de hoy (lo pasado
+  no lo cambia).
+- **Ahorro:** "apartar" pasa a ser **mover dinero a una cuenta de ahorro** (p. ej. la caja de
+  Mercado Pago); lo apartado hasta hoy se pasa a una cuenta "Ahorro".
+- **Barra:** **Inicio · Movimientos · Dinero · Análisis** (contestó "$, Movimientos, Dinero,
+  Análisis"; se entendió "$" como Inicio, confirmarlo). Fijos, con sus palomitas de quincena, pasa
+  a estar dentro de Movimientos. Dinero reúne cuentas, tarjetas, créditos, ahorro e inversión y
+  AFORE.
+
+**Preguntas pendientes** (hacerlas al empezar cada fase):
+- 17: lista de categorías y subcategorías (proponer una a partir de las actuales); ¿presupuesto por
+  categoría o por subcategoría?; ¿la subcategoría es obligatoria?
+- 18: qué cuentas tiene y cuál es la principal; ¿efectivo como cuenta?
+- 19: qué tarjetas tiene (además de BBVA Azul) y sus datos (corte, límite, CAT, tasa).
+

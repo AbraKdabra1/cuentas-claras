@@ -7,10 +7,11 @@ import '../support/harness.dart';
 import '../support/test_state.dart';
 
 void main() {
-  testWidgets('arranca en teléfono, recorre las 5 pestañas y abre la '
+  testWidgets('arranca en teléfono, recorre las pestañas y Ajustes y abre la '
       'captura sin desbordes', (tester) async {
     await pumpApp(tester);
-    expect(find.byType(NavigationDestination), findsNWidgets(5));
+    // Ajustes se abre con el engrane de Inicio (§5m).
+    expect(find.byType(NavigationDestination), findsNWidgets(4));
     for (final tab in [
       'Movimientos',
       'Fijos',

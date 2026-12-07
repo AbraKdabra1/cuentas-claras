@@ -98,9 +98,25 @@ Future<void> openMoreOptions(WidgetTester tester) =>
 Future<void> goBack(WidgetTester tester) =>
     tapAndSettle(tester, find.byTooltip('Atrás'));
 
-/// Abre una pestaña de la barra inferior.
-Future<void> openTab(WidgetTester tester, String label) =>
-    tapAndSettle(tester, navItem(label));
+/// Cierra las pantallas abiertas encima de las pestañas (Ajustes, Tarjeta…).
+Future<void> closeScreens(WidgetTester tester) async {
+  tester
+      .state<NavigatorState>(find.byType(Navigator).first)
+      .popUntil((route) => route.isFirst);
+  await tester.pumpAndSettle();
+}
+
+/// Abre una pestaña de la barra inferior, cerrando antes lo que esté encima.
+/// "Ajustes" ya no es pestaña (§5m): se abre con el engrane de Inicio.
+Future<void> openTab(WidgetTester tester, String label) async {
+  await closeScreens(tester);
+  if (label == 'Ajustes') {
+    await tapAndSettle(tester, navItem('Inicio'));
+    await tapAndSettle(tester, find.byTooltip('Ajustes'));
+    return;
+  }
+  await tapAndSettle(tester, navItem(label));
+}
 
 /// Despliega una banda plegada (su encabezado tiene el título).
 Future<void> expandSection(WidgetTester tester, String title) =>

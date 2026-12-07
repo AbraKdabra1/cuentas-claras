@@ -235,45 +235,84 @@ class _GlassSheet extends StatelessWidget {
     final fill = dark
         ? scheme.surfaceContainerHigh
         : scheme.surfaceContainerLowest;
+    final animation = ModalRoute.of(context)?.animation;
+    final content = _SheetBody(scheme: scheme, child: child);
+    // El desenfoque solo cuando la hoja ya terminó de subir (§5m): mientras
+    // se mueve, recalcularlo en cada cuadro la trababa. El BackdropFilter se
+    // queda en su lugar y solo se apaga, para no perder el estado de la hoja.
     return ClipRRect(
       borderRadius: radius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-        // Sin borderRadius aquí: un borde solo arriba no admite esquinas
-        // redondas; ya las recorta el ClipRRect.
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: fill.withValues(alpha: dark ? 0.82 : 0.84),
-            border: Border(
-              top: BorderSide(color: glassBorder(theme.brightness)),
+      child: animation == null
+          ? _panel(theme, fill, dark, blur: true, child: content)
+          : AnimatedBuilder(
+              animation: animation,
+              builder: (context, content) => _panel(
+                theme,
+                fill,
+                dark,
+                blur: animation.status == AnimationStatus.completed,
+                child: content!,
+              ),
+              child: content,
             ),
-          ),
-          // Material transparente encima del relleno: los ListTile pintan
-          // su fondo y sus toques en él (si no, el relleno los taparía).
-          child: Material(
-            type: MaterialType.transparency,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Asa, como la de Material pero más baja.
-                SizedBox(
-                  height: 28,
-                  child: Center(
-                    child: Container(
-                      width: 32,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: scheme.onSurfaceVariant.withValues(alpha: 0.4),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                ),
-                Flexible(child: child),
-              ],
-            ),
-          ),
+    );
+  }
+
+  static Widget _panel(
+    ThemeData theme,
+    Color fill,
+    bool dark, {
+    required bool blur,
+    required Widget child,
+  }) => BackdropFilter(
+    enabled: blur,
+    filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+    // Sin borderRadius aquí: un borde solo arriba no admite esquinas
+    // redondas; ya las recorta el ClipRRect. Sin desenfoque, más opaca.
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: fill.withValues(
+          alpha: blur ? (dark ? 0.82 : 0.84) : (dark ? 0.94 : 0.95),
         ),
+        border: Border(top: BorderSide(color: glassBorder(theme.brightness))),
+      ),
+      child: child,
+    ),
+  );
+}
+
+/// Asa y contenido de la hoja. El Material transparente va encima del
+/// relleno: los ListTile pintan su fondo y sus toques en él (si no, el relleno
+/// los taparía).
+class _SheetBody extends StatelessWidget {
+  const _SheetBody({required this.scheme, required this.child});
+
+  final ColorScheme scheme;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      type: MaterialType.transparency,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Asa, como la de Material pero más baja.
+          SizedBox(
+            height: 28,
+            child: Center(
+              child: Container(
+                width: 32,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: scheme.onSurfaceVariant.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+          ),
+          Flexible(child: child),
+        ],
       ),
     );
   }

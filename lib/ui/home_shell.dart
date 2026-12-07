@@ -8,16 +8,15 @@ import 'screens/analysis_screen.dart';
 import 'screens/card_screen.dart';
 import 'screens/movements_screen.dart';
 import 'screens/recurring_screen.dart';
-import 'screens/settings_screen.dart';
 import 'screens/summary_screen.dart';
 import 'sheets/recurring_editor.dart';
 import 'sheets/txn_editor.dart';
 import 'theme.dart';
 import 'widgets/glass.dart';
 
-/// Barra inferior con las 5 pestañas (CLAUDE.md §5g): Inicio, Movimientos,
-/// Fijos, Análisis y Ajustes. Se pasa de una a otra tocando la barra o
-/// deslizando a los lados. Un solo `Scaffold` para que los avisos (SnackBar)
+/// Barra inferior con las pestañas (CLAUDE.md §5g y §5m): Inicio,
+/// Movimientos, Fijos y Análisis; Ajustes se abre con el engrane de Inicio.
+/// Se pasa de una a otra tocando la barra o deslizando a los lados. Un solo `Scaffold` para que los avisos (SnackBar)
 /// suban el botón + en lugar de taparlo.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
@@ -119,16 +118,11 @@ class _HomeShellState extends State<HomeShell> {
       selectedIcon: Icon(Icons.insights_rounded),
       label: 'Análisis',
     ),
-    NavigationDestination(
-      icon: Icon(Icons.settings_outlined),
-      selectedIcon: Icon(Icons.settings_rounded),
-      label: 'Ajustes',
-    ),
   ];
 
   @override
   Widget build(BuildContext context) {
-    // Un solo fondo de cristal detrás de las 5 pestañas: queda quieto al
+    // Un solo fondo de cristal detrás de las pestañas: queda quieto al
     // deslizar entre ellas (CLAUDE.md §5k).
     return GlassScaffold(
       body: PageView(
@@ -139,7 +133,6 @@ class _HomeShellState extends State<HomeShell> {
           const _KeepAlive(child: MovementsScreen()),
           const _KeepAlive(child: RecurringScreen()),
           _KeepAlive(child: AnalysisScreen(onShowMovements: () => _goTo(1))),
-          const _KeepAlive(child: SettingsScreen()),
         ],
       ),
       floatingActionButton: switch (_index) {
