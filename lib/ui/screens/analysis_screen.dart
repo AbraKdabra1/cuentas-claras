@@ -5,7 +5,6 @@ import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../data/models.dart';
 import '../../state/stats.dart';
-import '../../state/txn_filter.dart';
 import '../theme.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';

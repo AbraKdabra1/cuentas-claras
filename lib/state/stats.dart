@@ -400,12 +400,14 @@ List<CategoryGroupSpend> categoryGroupSpending(
       continue;
     }
     final subs = categorySpending(summary, children);
-    final spent = own + subs.fold(0, (sum, r) => sum + r.spent);
+    final spent = own + subs.fold<int>(0, (sum, r) => sum + r.spent);
     final budgets = [
       for (final c in children)
         if (!c.archived && c.budgetCents != null) c.budgetCents!,
     ];
-    final budget = budgets.isEmpty ? null : budgets.fold(0, (a, b) => a + b);
+    final budget = budgets.isEmpty
+        ? null
+        : budgets.fold<int>(0, (a, b) => a + b);
     if (spent > 0 || budget != null) {
       rows.add((category: top, spent: spent, budget: budget, subs: subs));
     }
