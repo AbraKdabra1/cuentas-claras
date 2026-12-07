@@ -321,7 +321,11 @@ void main() {
       );
       expect(await repo.db.getVersion(), kDbVersion);
       expect(await totals(repo.db), before);
-      expect(await repo.db.query('debt_moves'), moves);
+      // La v8 agrega la cuenta (vacía) a los pagos.
+      expect([
+        for (final m in await repo.db.query('debt_moves'))
+          {...m}..remove('account_id'),
+      ], moves);
       final debt = (await repo.getDebts()).single;
       expect(
         (
@@ -357,6 +361,48 @@ void main() {
       await repo.close();
     },
   );
+
+  test('migrar v7 → v8: sin cuentas y sin perder nada', () async {
+    final v7 = await openAppDatabase(
+      factory: databaseFactoryFfi,
+      path: path,
+      version: 7,
+    );
+    final cat = (await v7.query(
+      'categories',
+      where: "name = 'Despensa'",
+    )).first['id'];
+    await v7.insert('txns', {
+      'date': '2026-12-01',
+      'kind': 'expense',
+      'nature': 'variable',
+      'category_id': cat,
+      'amount_cents': 124530,
+      'created_at': '2026-12-01T10:00:00.000',
+    });
+    await v7.insert('txns', {
+      'date': '2026-12-02',
+      'kind': 'saving',
+      'nature': 'variable',
+      'category_id': (await v7.query(
+        'categories',
+        where: "kind = 'saving'",
+      )).first['id'],
+      'amount_cents': 300000,
+      'created_at': '2026-12-02T10:00:00.000',
+    });
+    final before = await totals(v7);
+    await v7.close();
+
+    final repo = await Repository.open(factory: databaseFactoryFfi, path: path);
+    expect(await repo.db.getVersion(), kDbVersion);
+    expect(await totals(repo.db), before);
+    expect(await repo.getAccounts(), isEmpty);
+    expect(await repo.getAccountMoves(), isEmpty);
+    final txns = await repo.getAllTxns();
+    expect(txns.every((t) => t.accountId == null && t.toAccountId == null), isTrue);
+    await repo.close();
+  });
 
   test('una BD nueva y una migrada tienen el mismo esquema', () async {
     final old = await openAppDatabase(

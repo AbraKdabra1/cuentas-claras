@@ -926,9 +926,9 @@ rendimientos (tipo "Cuenta").
 
 ## 6. Pantallas
 
-Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 16
-(§5m): **Inicio · Movimientos · Fijos · Análisis**; Ajustes con el engrane de Inicio. En la fase 18
-pasa a **Inicio · Movimientos · Dinero · Análisis** (§11).
+Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18
+(§5o): **$ · Movimientos · Dinero · Análisis** ("$" es Inicio); Ajustes con el engrane de $; Fijos
+dentro de Movimientos (selector Movimientos | Fijos).
 
 **Captura (hoja inferior, desde "+ Gasto" de Inicio, el + de Movimientos y Ahorros)**
 - A la vista: título, monto grande con teclado numérico y foco automático, categorías como chips
@@ -961,7 +961,11 @@ por cubrir, barra de avance, y según el tipo "faltan N pagos · termina en mayo
 del límite". Detalle con su historial y acciones (abonar, pagar tarjeta, actualizar saldo,
 liquidar). En la captura, un gasto se puede ligar a una deuda ("Abono a…" / "Con tarjeta…").
 
-**Ahorros (se abre desde la barra de ahorro de Inicio):** ver §5f.
+**Ahorros (se abre desde la barra de ahorro de Inicio y desde Dinero):** ver §5f; con cuentas,
+"Tienes ahorrado" y sus cuentas de ahorro (§5o).
+
+**Dinero (fase 18, §5o):** neto, Cuentas, Ahorro e inversión, Deudas y tarjetas, archivadas;
+pantalla de cada cuenta con su historial, Transferir y Actualizar saldo.
 
 **Análisis > Mes (mes seleccionado, ‹ octubre 2026 ›, tocar el mes abre un selector de mes/año;
 lo que antes estaba en Inicio):**
@@ -1001,13 +1005,14 @@ lib/
              reminder_scheduler.dart  auto_backup_gateway.dart  file_gateway.dart
              update_gateway.dart
   state/     app_state.dart  stats.dart  period_stats.dart  quincena_plan.dart  debts.dart
-             card_stats.dart  reminders.dart  (puros salvo app_state)
-  ui/        home_shell.dart (PageView de 5 pestañas)  theme.dart
+             card_stats.dart  reminders.dart  accounts.dart  (puros salvo app_state)
+  ui/        home_shell.dart (PageView de 4 pestañas)  theme.dart
              backup_actions.dart  update_actions.dart  reset_actions.dart
-             screens/ summary (Inicio), movements, recurring (Fijos), analysis + month_view,
-                      settings, debts_view (banda), savings, categories, debt_detail, card
+             screens/ summary ($), movements_hub (Movimientos | Fijos), movements, recurring,
+                      money (Dinero), account, analysis + month_view, settings, debts_view
+                      (banda), savings, categories, debt_detail, card
              sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor,
-                      card_cycle_sheet
+                      card_cycle_sheet, account_editor, transfer_sheet
              widgets/ glass, collapsible_section, period_switcher, category_avatar, txn_tile,
                       charts, common
 test/
@@ -1091,10 +1096,21 @@ varios años son pocos miles) y recarga después de cada cambio.
   movimientos; borrar o archivar un grupo; CSV con subcategoría. Widgets: captura en 2 toques
   (error sin subcategoría, recientes, editar), filtro y búsqueda por grupo, Categorías (árbol,
   agregar subcategoría, pasar movimientos, grupo sin presupuesto propio).
+- Fase 18: saldo (inicial + lo fechado desde ese día, sin lo que no tiene cuenta, pagos de deudas
+  desde la cuenta), rendimiento estimado, GAT, tipo de transferencia, lo apartado sin cuenta; la
+  principal (la primera para gastar, cambiarla, al archivar pasa a la siguiente; una de ahorro no
+  lo es); cuenta por defecto en fijos generados, "Me pagaron" y apartados fijos, sin cuenta en
+  compras con tarjeta; transferir (apartado, retiro, neutra; borrar una mitad borra las dos);
+  actualizar saldo (rendimiento o ajuste, no es ingreso); pasar lo apartado ("ya están" y
+  "súmalos"); Tienes, Debes y Ahorro; borrar un mes y borrar todo; respaldo con cuentas, respaldo
+  v7 sin ellas; CSV con la columna Cuenta; migración v7→v8. Widgets: agregar cuenta en Dinero y
+  verla en $, la captura con la principal y otra cuenta, transferir y actualizar saldo, la oferta
+  de pasar lo apartado, Fijos dentro de Movimientos.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
-  (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las 5
-  pestañas y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
-  `tester.runAsync`. Ayudas de `test/support/harness.dart`: `openTab`, `scrollDown` (las pestañas
+  (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
+  pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
+  `tester.runAsync`. Ayudas de `test/support/harness.dart`: `openTab` ('Inicio' es la pestaña $,
+  'Fijos' toca el selector de Movimientos, 'Ajustes' el engrane), `scrollDown` (las pestañas
   son un PageView horizontal y `tester.scrollUntilVisible` no sabría qué lista mover), `tapAndSettle`
   (no usa `tester.ensureVisible`, que movería el PageView) y `goBack` (tooltip "Atrás";
   `tester.pageBack()` busca "Back").

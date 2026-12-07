@@ -213,24 +213,24 @@ void main() {
       expect(
         lines.first,
         'Fecha,Tipo,Naturaleza,Categoría,Subcategoría,Concepto,Monto,'
-        'Monto con signo,Fijo,Deuda',
+        'Monto con signo,Fijo,Deuda,Cuenta',
       );
       expect(
         lines,
         contains(
           '2026-08-01,Gasto,Fijo,Hogar,Renta,Renta,8500.00,-8500.00,'
-          'Renta,',
+          'Renta,,',
         ),
       );
       expect(
         lines,
         contains(
           '2026-10-03,Gasto,Variable,Café,,"Café con ""leche"", '
-          'grande",120.00,-120.00,,',
+          'grande",120.00,-120.00,,,',
         ),
       );
       // Pago de tarjeta: no es gasto, sin monto con signo.
-      expect(lines, contains('2026-10-10,Deuda,Pago,,,,1000.00,,,BBVA'));
+      expect(lines, contains('2026-10-10,Deuda,Pago,,,,1000.00,,,BBVA,'));
       // En orden de fecha.
       final dates = [
         for (final l in lines.skip(1))

@@ -196,9 +196,16 @@ void main() {
       );
       addTearDown(repo.close);
       expect(await repo.db.getVersion(), kDbVersion);
-      // Movimientos y fijos tal cual: mismas categorías (por id).
-      expect(await repo.db.query('txns', orderBy: 'id'), txnsBefore);
-      expect(await repo.db.query('recurring', orderBy: 'id'), recurringBefore);
+      // Movimientos y fijos tal cual: mismas categorías (por id). La v8 les
+      // agrega columnas de cuenta (vacías).
+      Future<List<Map<String, Object?>>> rows(String table) async => [
+        for (final r in await repo.db.query(table, orderBy: 'id'))
+          {...r}
+            ..remove('account_id')
+            ..remove('to_account_id'),
+      ];
+      expect(await rows('txns'), txnsBefore);
+      expect(await rows('recurring'), recurringBefore);
 
       final cats = await repo.getCategories();
       Category byId(int id) => cats.firstWhere((c) => c.id == id);
