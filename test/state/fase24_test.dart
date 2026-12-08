@@ -42,7 +42,7 @@ void main() {
       txn(s, date: d(2026, 10, 19), cents: cents, category: 'Restaurantes'),
     );
 
-    test('lo de $: cuánto queda, libre y el próximo cobro', () async {
+    test(r'lo de $: cuánto queda, libre y el próximo cobro', () async {
       expect(widget.shown?.title, 'Registra tu último cobro');
 
       await s.registerPayday(cents: 1000000, date: d(2026, 10, 15));
