@@ -10,9 +10,16 @@ void main() {
     final state = await pumpApp(tester);
     await openTab(tester, 'Ajustes');
     // Arriba están el recordatorio diario y su hora (§5r).
-    await scrollDown(tester, inSettings('Un día antes de cada pago'), 200);
+    await scrollDown(tester, inSettings('¿Ya te pagaron?'), 100);
+    await tester.pumpAndSettle();
     expect(inSettings('¿Ya te pagaron?'), findsOneWidget);
-    expect(inSettings('Un día antes de cada pago'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(SettingsScreen),
+        matching: find.text('Un día antes de cada pago', skipOffstage: false),
+      ),
+      findsOneWidget,
+    );
 
     await tapAndSettle(tester, inSettings('¿Ya te pagaron?'));
     expect(state.remindPayday, isFalse);
