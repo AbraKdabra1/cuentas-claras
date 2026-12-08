@@ -50,7 +50,7 @@ int pesosFromForeign(int foreignCents, int rateE4) {
 
 /// Lee un tipo de cambio: "17.85", "17,8512" o "$17.85". Hasta 4 decimales;
 /// `null` si no es un número mayor que 0 (o es absurdo: 100,000 o más).
-int? parseRate(String text) {
+int? parseFxRate(String text) {
   var s = text.trim().replaceAll(r'$', '').replaceAll(' ', '');
   if (s.isEmpty) return null;
   // Coma decimal si no hay punto ("17,85"); si hay punto, las comas son de
@@ -66,7 +66,7 @@ int? parseRate(String text) {
 }
 
 /// "17.85" (al menos 2 decimales, hasta 4).
-String formatRate(int rateE4) {
+String formatFxRate(int rateE4) {
   final whole = rateE4 ~/ kRateScale;
   var frac = (rateE4 % kRateScale).toString().padLeft(4, '0');
   while (frac.length > 2 && frac.endsWith('0')) {
@@ -87,4 +87,4 @@ String formatForeign(int foreignCents, String code) {
 }
 
 /// "1 USD = $17.85".
-String rateLabel(String code, int rateE4) => '1 $code = \$${formatRate(rateE4)}';
+String fxRateLabel(String code, int rateE4) => '1 $code = \$${formatFxRate(rateE4)}';

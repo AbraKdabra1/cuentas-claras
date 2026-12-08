@@ -186,7 +186,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     _date = t?.date ?? _state.today;
     if (t != null && t.isForeign) {
       _currency = t.currency;
-      _rate.text = formatRate(t.rateE4!);
+      _rate.text = formatFxRate(t.rateE4!);
     }
     _amount = TextEditingController(
       text: t == null
@@ -222,7 +222,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     _rateError = null;
     if (code != null && changed) {
       final last = _state.lastRate(code);
-      _rate.text = last == null ? '' : formatRate(last);
+      _rate.text = last == null ? '' : formatFxRate(last);
     }
   });
 
@@ -327,7 +327,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
         ? 'Escribe cuántos abonos'
         : null;
     final foreign = _foreign;
-    final rate = foreign == null ? null : parseRate(_rate.text);
+    final rate = foreign == null ? null : parseFxRate(_rate.text);
     final rateError = foreign != null && rate == null
         ? 'Escribe el tipo de cambio (pesos por 1 $foreign)'
         : null;
@@ -770,7 +770,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   /// Moneda y, en otra moneda, el tipo de cambio y cuánto es en pesos (§5t).
   List<Widget> _currencyFields(TextStyle? muted) {
     final code = _currency;
-    final rate = parseRate(_rate.text);
+    final rate = parseFxRate(_rate.text);
     final amount = readAmount(_amount.text).cents;
     return [
       const SizedBox(height: 16),

@@ -15,28 +15,28 @@ void main() {
   });
 
   test('leer el tipo de cambio', () {
-    expect(parseRate('17.85'), 178500);
-    expect(parseRate('17,85'), 178500);
-    expect(parseRate(r' $17.8512 '), 178512);
-    expect(parseRate('18'), 180000);
-    expect(parseRate('0.1234'), 1234);
-    expect(parseRate('1,234.5'), 12345000);
-    expect(parseRate('17.85123'), isNull, reason: 'más de 4 decimales');
-    expect(parseRate('0'), isNull);
-    expect(parseRate(''), isNull);
-    expect(parseRate('abc'), isNull);
-    expect(parseRate('100000'), isNull);
+    expect(parseFxRate('17.85'), 178500);
+    expect(parseFxRate('17,85'), 178500);
+    expect(parseFxRate(r' $17.8512 '), 178512);
+    expect(parseFxRate('18'), 180000);
+    expect(parseFxRate('0.1234'), 1234);
+    expect(parseFxRate('1,234.5'), 12345000);
+    expect(parseFxRate('17.85123'), isNull, reason: 'más de 4 decimales');
+    expect(parseFxRate('0'), isNull);
+    expect(parseFxRate(''), isNull);
+    expect(parseFxRate('abc'), isNull);
+    expect(parseFxRate('100000'), isNull);
   });
 
   test('escribir el tipo de cambio y montos en otra moneda', () {
-    expect(formatRate(178500), '17.85');
-    expect(formatRate(178512), '17.8512');
-    expect(formatRate(180000), '18.00');
-    expect(formatRate(1234), '0.1234');
+    expect(formatFxRate(178500), '17.85');
+    expect(formatFxRate(178512), '17.8512');
+    expect(formatFxRate(180000), '18.00');
+    expect(formatFxRate(1234), '0.1234');
     expect(formatForeign(2000, 'USD'), '20.00 USD');
     expect(formatForeign(123456789, 'EUR'), '1,234,567.89 EUR');
     expect(formatForeign(150000, 'JPY'), '1,500 JPY');
-    expect(rateLabel('USD', 178500), r'1 USD = $17.85');
+    expect(fxRateLabel('USD', 178500), r'1 USD = $17.85');
   });
 
   test('las monedas de la lista', () {
