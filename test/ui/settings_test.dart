@@ -67,7 +67,8 @@ void main() {
     );
     expect(state.txns, hasLength(n));
 
-    // Exportar el año a CSV.
+    // Exportar el año a CSV (debajo del libro de Excel, §5s).
+    await scrollDown(tester, inSettings('Movimientos de 2026 (.csv)'), 200);
     await tapAndSettle(tester, inSettings('Movimientos de 2026 (.csv)'));
     final csv = files.saved.last;
     expect(csv.fileName, 'CuentasClaras-movimientos-2026.csv');

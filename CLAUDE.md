@@ -1196,6 +1196,63 @@ Además del CSV (que se queda), Ajustes > Exportar a Excel tiene **"Libro de Exc
 - Revisado con openpyxl (el formato lo abre Excel); las pruebas descomprimen el archivo y revisan
   el XML.
 
+## 5t. Gastos en otra moneda (fase 23; pedido el 7-dic-2026)
+
+Abraham eligió **"Gastos en otra moneda"**: capturar, p. ej., 20 USD (viajes, compras en línea) y
+que la app lo guarde en pesos con el tipo de cambio que él pone. No hay cuentas en otra moneda ni
+tipo de cambio automático (sin internet ni servicios).
+
+**Esquema v10** (migración en `onUpgrade`, sin borrar nada):
+
+```sql
+ALTER TABLE txns ADD COLUMN currency TEXT;          -- 'USD'…; NULL = pesos
+ALTER TABLE txns ADD COLUMN foreign_cents INTEGER;  -- el monto en esa moneda, en centésimas
+ALTER TABLE txns ADD COLUMN rate_e4 INTEGER;        -- pesos por 1 unidad × 10,000 (17.85 = 178500)
+```
+
+- `amount_cents` **sigue en pesos** (= `pesosFromForeign(foreign_cents, rate_e4)`, redondeado al
+  centavo): totales, Libre, cuentas, tarjetas, Análisis y presupuestos no cambian nada.
+- Monedas (`kCurrencies`, `lib/core/currency.dart`): USD, EUR, CAD, GBP, JPY (sin decimales) y CNY.
+  Funciones puras: `pesosFromForeign`, `parseFxRate` ("17.85", "17,85", hasta 4 decimales),
+  `formatFxRate` ("17.85"), `formatForeign` ("20.00 USD", "1,500 JPY") y `fxRateLabel`.
+- **Captura:** en "Más opciones", lista **Moneda** (Pesos mexicanos por defecto) en gastos e
+  ingresos sueltos (no en apartados, compras a meses o a abonos, fijos nuevos ni cobros). Con otra
+  moneda: el monto lleva el código ("USD") en lugar de "$", aparece **Tipo de cambio** ("1 USD =
+  $", trae el último usado de esa moneda, `fx_rate_USD` en `settings`) y la línea "Son $357.00 en
+  pesos". Sin tipo de cambio no se guarda. El resumen plegado dice la moneda. Al editar, el monto
+  sale en la otra moneda.
+- **Movimientos:** el renglón agrega "· 20.00 USD".
+- **CSV y Excel:** si algún movimiento exportado está en otra moneda, se agregan las columnas
+  "Moneda original", "Monto original" y "Tipo de cambio" (`CsvExport.table`); si no, quedan como
+  antes. El respaldo JSON las lleva solas.
+
+## 5u. Widget de la pantalla de inicio (fase 24; pedido el 7-dic-2026)
+
+Abraham eligió **"Libre y botón de gasto"**: "Te queda el 62 %", una barra, "Libre: $9,300 · cobro
+≈ 30 oct" y el botón **+ Gasto**.
+
+- **Android** (`LibreWidget.kt`, `res/layout/widget_libre.xml`, `res/xml/widget_libre_info.xml`,
+  colores en `values/widget.xml` y `values-night/widget.xml`): un `AppWidgetProvider` sin
+  paquetes extra (RemoteViews con TextView, ProgressBar y Button). No calcula nada: pinta lo que la
+  app guardó en sus `SharedPreferences` (`cuentas_claras_widget`). Fondo de cristal claro (oscuro
+  en modo oscuro), esquinas de 24; título en ámbar si queda menos del 20 % y en rojo si te pasaste.
+  Tocar el widget abre la app; **+ Gasto** la abre con la captura de un gasto encima.
+- **Texto** (puro, `lib/state/home_widget_data.dart`, `homeWidgetData`): lo mismo que la barra de
+  $ (§5g): "Te queda el X %" y "Libre: $X · cobro ≈ 30 oct"; "Te pasaste por $X"; "Aún no entra
+  nada"; sin periodos, "Registra tu último cobro". Se actualiza después de cada cambio y al volver a
+  la app, solo si cambió lo que muestra (`_syncHomeWidget`). Si la app no se abre, el widget se
+  queda con lo último.
+- **Canal** `cuentas_claras/widget` (`MainActivity.kt`, `HomeWidgetGateway`): `update` guarda y
+  repinta; `takeLaunchAction` da "gasto" si el botón abrió la app; con la app abierta, el botón
+  llega por `onNewIntent` como `action`. "gasto" usa lo mismo que el recordatorio diario
+  (`kCapturePayload`, `captureJump`, §5r). Con el bloqueo encendido, primero se desbloquea.
+- **Ajustes > Widget:** "Mostrar cifras en el widget" (`widget_amounts`, encendido si falta);
+  apagado, el widget solo dice "Cuentas Claras" y el botón (con el bloqueo encendido lo advierte:
+  las cifras se ven aunque la app esté bloqueada). Cómo ponerlo: mantener presionada la pantalla de
+  inicio, Widgets, Cuentas Claras.
+- Pruebas con `FakeHomeWidget`; lo de Kotlin se comprueba al compilar el APK en GitHub y en el
+  teléfono.
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18

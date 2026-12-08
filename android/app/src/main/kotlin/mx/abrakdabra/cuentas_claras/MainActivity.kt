@@ -23,8 +23,37 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterFragmentActivity() {
     private val io = Executors.newSingleThreadExecutor()
 
+    /** Canal del widget (§5u) y la acción con que el widget abrió la app. */
+    private var widgetChannel: MethodChannel? = null
+    private var launchAction: String? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Widget de la pantalla de inicio (CLAUDE.md §5u):
+        // lib/data/home_widget_gateway.dart.
+        launchAction = widgetAction(intent)
+        widgetChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, WIDGET_CHANNEL)
+            .also { channel ->
+                channel.setMethodCallHandler { call, result ->
+                    when (call.method) {
+                        "update" -> {
+                            try {
+                                LibreWidget.save(this, call.arguments as? Map<*, *>)
+                                LibreWidget.updateAll(this)
+                                result.success(null)
+                            } catch (e: Exception) {
+                                result.error("widget", e.message, null)
+                            }
+                        }
+                        "takeLaunchAction" -> {
+                            result.success(launchAction)
+                            launchAction = null
+                        }
+                        else -> result.notImplemented()
+                    }
+                }
+            }
+
         // Respaldo automático (CLAUDE.md §5e): lib/data/auto_backup_gateway.dart.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -109,6 +138,17 @@ class MainActivity : FlutterFragmentActivity() {
             }
     }
 
+    /** Con la app ya abierta, el "+ Gasto" del widget llega aquí. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val action = widgetAction(intent) ?: return
+        widgetChannel?.invokeMethod("action", action)
+    }
+
+    private fun widgetAction(intent: Intent?): String? =
+        if (intent?.action == LibreWidget.ACTION_NEW_EXPENSE) "gasto" else null
+
     /** Android 8+ pide permiso por app para instalar APKs ("apps desconocidas"). */
     private fun canInstallPackages(): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -170,5 +210,6 @@ class MainActivity : FlutterFragmentActivity() {
         private const val PREFIX = "cuentas-claras-auto-"
         private const val UPDATES_CHANNEL = "cuentas_claras/updates"
         private const val UPDATES_DIR = "updates"
+        private const val WIDGET_CHANNEL = "cuentas_claras/widget"
     }
 }

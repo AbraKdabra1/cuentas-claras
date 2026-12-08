@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget de la pantalla de inicio (CLAUDE.md §5u). -->
+<resources>
+    <string name="widget_description">Cuánto te queda libre hasta tu próximo cobro y un botón para registrar un gasto</string>
+    <color name="widget_bg">#EBFFFFFF</color>
+    <color name="widget_stroke">#33FFFFFF</color>
+    <color name="widget_text">#1F2937</color>
+    <color name="widget_muted">#5B6472</color>
+    <color name="widget_accent">#0F766E</color>
+    <color name="widget_track">#260F766E</color>
+    <color name="widget_low">#B45309</color>
+    <color name="widget_over">#DC2626</color>
+</resources>

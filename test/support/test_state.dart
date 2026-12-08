@@ -1,4 +1,5 @@
 import 'package:cuentas_claras/data/auto_backup_gateway.dart';
+import 'package:cuentas_claras/data/home_widget_gateway.dart';
 import 'package:cuentas_claras/data/lock_gateway.dart';
 import 'package:cuentas_claras/data/models.dart';
 import 'package:cuentas_claras/data/reminder_scheduler.dart';
@@ -20,6 +21,7 @@ Future<AppState> openTestState({
   AutoBackupGateway? autoBackup,
   UpdateGateway? updates,
   LockGateway? lock,
+  HomeWidgetGateway? homeWidget,
   String currentVersion = '1.4.0',
 }) async {
   sqfliteFfiInit();
@@ -35,6 +37,7 @@ Future<AppState> openTestState({
     autoBackup: autoBackup,
     updates: updates,
     lock: lock,
+    homeWidget: homeWidget,
     currentVersion: currentVersion,
   );
   await state.init();

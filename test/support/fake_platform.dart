@@ -2,9 +2,11 @@ import 'dart:typed_data';
 
 import 'package:cuentas_claras/core/updates.dart';
 import 'package:cuentas_claras/data/auto_backup_gateway.dart';
+import 'package:cuentas_claras/data/home_widget_gateway.dart';
 import 'package:cuentas_claras/data/lock_gateway.dart';
 import 'package:cuentas_claras/data/reminder_scheduler.dart';
 import 'package:cuentas_claras/data/update_gateway.dart';
+import 'package:cuentas_claras/state/home_widget_data.dart';
 import 'package:cuentas_claras/state/reminders.dart';
 
 /// Doble de los avisos: guarda lo que se programó.
@@ -127,4 +129,26 @@ class FakeLock implements LockGateway {
     reasons.add(reason);
     return next;
   }
+}
+
+/// Doble del widget de inicio: guarda cada actualización.
+class FakeHomeWidget implements HomeWidgetGateway {
+  final updates = <HomeWidgetData>[];
+  String? launchAction;
+  void Function(String action)? handler;
+
+  HomeWidgetData? get shown => updates.isEmpty ? null : updates.last;
+
+  @override
+  Future<void> update(HomeWidgetData data) async => updates.add(data);
+
+  @override
+  Future<String?> takeLaunchAction() async {
+    final a = launchAction;
+    launchAction = null;
+    return a;
+  }
+
+  @override
+  void onAction(void Function(String action) handler) => this.handler = handler;
 }

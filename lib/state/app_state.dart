@@ -13,6 +13,7 @@ import '../core/recurrence.dart';
 import '../core/updates.dart';
 import '../data/auto_backup_gateway.dart';
 import '../data/backup.dart';
+import '../data/home_widget_gateway.dart';
 import '../data/lock_gateway.dart';
 import '../data/models.dart';
 import '../data/reminder_scheduler.dart';
@@ -22,6 +23,7 @@ import '../data/xlsx_report.dart';
 import 'accounts.dart';
 import 'card_stats.dart';
 import 'debts.dart';
+import 'home_widget_data.dart';
 import 'period_stats.dart';
 import 'plans.dart';
 import 'quincena_plan.dart';
@@ -49,6 +51,7 @@ class AppState extends ChangeNotifier {
     this.autoBackup,
     this.updates,
     this.lock,
+    this.homeWidget,
     this.currentVersion = kAppVersion,
   }) : clock = clock ?? DateTime.now {
     final t = today;
@@ -71,6 +74,9 @@ class AppState extends ChangeNotifier {
 
   /// Huella o bloqueo del teléfono (§5r); `null` = sin bloqueo (pruebas).
   final LockGateway? lock;
+
+  /// Widget de la pantalla de inicio (§5u); `null` = sin widget (pruebas).
+  final HomeWidgetGateway? homeWidget;
 
   /// Versión instalada (la de `app_info.dart`; las pruebas la cambian).
   final String currentVersion;
@@ -278,6 +284,7 @@ class AppState extends ChangeNotifier {
     _settings = settings;
     notifyListeners();
     unawaited(_syncReminders());
+    unawaited(_syncHomeWidget());
   }
 
   // ------------------------------------------------------------ navegación
@@ -879,6 +886,35 @@ class AppState extends ChangeNotifier {
   /// el movimiento).
   Future<void> rememberRate(String code, int rateE4) =>
       _putSetting(SettingKeys.fxRate(code), '$rateE4');
+
+  // ----------------------------------------------- widget de inicio (§5u)
+
+  /// Cifras en el widget (encendido por defecto); apagado solo muestra el
+  /// botón "+ Gasto".
+  bool get widgetShowAmounts => _flag(SettingKeys.widgetAmounts);
+
+  Future<void> setWidgetShowAmounts(bool on) =>
+      _setFlag(SettingKeys.widgetAmounts, on);
+
+  /// Lo que debe mostrar el widget ahora.
+  HomeWidgetData get homeWidgetNow =>
+      homeWidgetData(periodNow, today, showAmounts: widgetShowAmounts);
+
+  HomeWidgetData? _widgetShown;
+
+  /// Actualiza el widget solo si cambió lo que muestra.
+  Future<void> _syncHomeWidget() async {
+    final gateway = homeWidget;
+    if (gateway == null) return;
+    final data = homeWidgetNow;
+    if (data == _widgetShown) return;
+    _widgetShown = data;
+    try {
+      await gateway.update(data);
+    } catch (_) {
+      _widgetShown = null; // Se intenta de nuevo en la siguiente recarga.
+    }
+  }
 
   // --------------------------------------------------- libro de Excel (§5s)
 

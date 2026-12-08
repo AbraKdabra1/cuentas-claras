@@ -252,6 +252,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
               style: muted,
             ),
           ),
+          header('Widget'),
+          SwitchListTile(
+            key: const ValueKey('widget-amounts'),
+            secondary: const Icon(Icons.widgets_outlined),
+            title: const Text('Mostrar cifras en el widget'),
+            subtitle: Text(
+              state.lockEnabled
+                  ? 'Cuánto te queda, a la vista en la pantalla de inicio '
+                        'aunque la app esté bloqueada. Apagado, solo el botón '
+                        '+ Gasto.'
+                  : 'Cuánto te queda y el botón + Gasto. Apagado, solo el '
+                        'botón.',
+            ),
+            value: state.widgetShowAmounts,
+            onChanged: (v) => unawaited(state.setWidgetShowAmounts(v)),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'Para ponerlo: mantén presionada la pantalla de inicio del '
+              'teléfono, toca Widgets y busca Cuentas Claras.',
+              style: muted,
+            ),
+          ),
           header('Respaldo'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),

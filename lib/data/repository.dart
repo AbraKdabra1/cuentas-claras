@@ -46,6 +46,10 @@ abstract final class SettingKeys {
   static const appLock = 'app_lock';
   static const appLockAfter = 'app_lock_after';
 
+  /// Fase 24 (§5u): cifras en el widget de inicio ('0'/'1', encendido si
+  /// falta).
+  static const widgetAmounts = 'widget_amounts';
+
   /// Fase 23 (§5t): último tipo de cambio usado de cada moneda
   /// (diezmilésimos de peso), p. ej. `fx_rate_USD`.
   static String fxRate(String code) => 'fx_rate_$code';
