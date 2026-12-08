@@ -1129,6 +1129,44 @@ todo" los borra (son datos, no ajustes).
   fecha de nacimiento, edad de retiro (60 | 65), rendimiento real (%, 4 por defecto) y aportación
   voluntaria al mes (opcional).
 
+## 5r. Recordatorio diario y bloqueo con huella (fase 21; pedido el 7-dic-2026)
+
+Abraham pidió los pendientes de "Fuera de v1" y eligió: bloqueo con **la huella o el bloqueo del
+teléfono** (sin PIN propio que olvidar).
+
+**Recordatorio diario** (avisos de §5e, mismo `ReminderScheduler`):
+- Todos los días a las **21:00** (hora editable en Ajustes): "¿Ya anotaste tus gastos de hoy?".
+  Hoy no se recuerda si ya se registró algo a mano hoy (`loggedToday`: un movimiento con
+  `created_at` de hoy que no registró solo un fijo ni una compra a meses o a abonos; puede tener
+  otra fecha). Se programan los de hoy a 35 días, como los demás avisos, y se reprograman con
+  cada cambio (registrar algo quita el de hoy).
+- Tocarlo abre $ con la captura de un gasto encima (`kCapturePayload = 'gasto'`,
+  `AppState.captureJump`; el widget de la fase 24 usa lo mismo).
+- Ajustes > Avisos: interruptor "Registrar tus gastos" (`reminders_daily`, encendido si falta) y
+  "Hora del recordatorio" (`daily_reminder_time`, "21:00"; selector de hora).
+
+**Bloqueo** (`local_auth` 3.x con `local_auth_android` para los textos en español; usa el
+BiometricPrompt de AndroidX, sin GMS; `MainActivity` hereda de `FlutterFragmentActivity`):
+- Ajustes > **Seguridad** (solo si hay `LockGateway`): "Bloquear con huella" (`app_lock`, `'1'` =
+  encendido; **apagado** si falta). Encenderlo pide la huella para confirmar; si el teléfono no
+  tiene huella ni bloqueo de pantalla, no se enciende y lo explica. "Pedirla de nuevo al volver a
+  la app": Al salir, **1 minuto** (por defecto) o 5 minutos (`app_lock_after`, en segundos).
+- Al abrir la app con el bloqueo encendido empieza bloqueada. Al volver a primer plano se bloquea
+  si estuvo fuera (desde `onHide`) al menos ese tiempo. No cuenta el tiempo mientras se pide la
+  huella ni mientras la propia app abre otra pantalla de Android: selector de archivos, permiso de
+  notificaciones, instalador y ajuste de "apps desconocidas" (`AppState.whileExternal`).
+- La pantalla de bloqueo (`LockGate` en `MaterialApp.builder`) tapa todo, también hojas y
+  diálogos, sin quitar lo de abajo (al desbloquear sigue donde estaba). Pide la huella sola al
+  aparecer; si la cancela, botón "Desbloquear". El diálogo es del sistema: huella y, si falla, el
+  PIN, patrón o contraseña del teléfono.
+- Si el teléfono ya no tiene ningún bloqueo: "Entrar y quitar el bloqueo" (cualquiera entra al
+  teléfono, así que no protege nada).
+- No cifra la base de datos ni oculta la vista previa de Recientes; los avisos siguen llegando.
+  El tema de arranque no es AppCompat: en Android 8 o menos el diálogo podría fallar (el Pura 70
+  usa uno más nuevo).
+- Lo de Android va detrás de `LockGateway` (`lib/data/lock_gateway.dart`) para probarlo con un
+  doble (`FakeLock`).
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18

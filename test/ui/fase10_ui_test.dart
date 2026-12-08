@@ -9,6 +9,8 @@ void main() {
   testWidgets('Ajustes: avisos y respaldo automático', (tester) async {
     final state = await pumpApp(tester);
     await openTab(tester, 'Ajustes');
+    // Arriba están el recordatorio diario y su hora (§5r).
+    await scrollDown(tester, inSettings('Un día antes de cada pago'), 200);
     expect(inSettings('¿Ya te pagaron?'), findsOneWidget);
     expect(inSettings('Un día antes de cada pago'), findsOneWidget);
 
