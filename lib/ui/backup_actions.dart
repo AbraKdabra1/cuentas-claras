@@ -15,10 +15,14 @@ Future<void> saveBackup(BuildContext context) async {
   final state = AppScope.read(context);
   final messenger = ScaffoldMessenger.of(context);
   try {
-    final saved = await FileGateway.instance.save(
-      fileName: Backup.suggestedFileName(state.clock()),
-      bytes: await Backup.toJsonBytes(state.repo),
-      mimeType: 'application/json',
+    final bytes = await Backup.toJsonBytes(state.repo);
+    // El selector de archivos es otra pantalla: al volver no pide la huella.
+    final saved = await state.whileExternal(
+      () => FileGateway.instance.save(
+        fileName: Backup.suggestedFileName(state.clock()),
+        bytes: bytes,
+        mimeType: 'application/json',
+      ),
     );
     if (!saved) return;
     await state.markBackedUp();
@@ -56,7 +60,7 @@ Future<void> restoreBackup(BuildContext context) async {
   );
   if (ok != true) return;
   try {
-    final bytes = await FileGateway.instance.open();
+    final bytes = await state.whileExternal(FileGateway.instance.open);
     if (bytes == null) return;
     await state.restoreBackup(bytes);
     final n = state.txns.length;
@@ -76,19 +80,22 @@ Future<void> exportCsv(BuildContext context, {int? year}) async {
   final state = AppScope.read(context);
   final messenger = ScaffoldMessenger.of(context);
   try {
-    final saved = await FileGateway.instance.save(
-      fileName: CsvExport.suggestedFileName(state.clock(), year: year),
-      bytes: CsvExport.bytes(
-        txns: state.txns,
-        debtMoves: state.debtMoves,
-        categories: state.categories,
-        recurring: state.recurring,
-        debts: state.debts,
-        accounts: state.accounts,
-        accountMoves: state.accountMoves,
-        year: year,
+    final bytes = CsvExport.bytes(
+      txns: state.txns,
+      debtMoves: state.debtMoves,
+      categories: state.categories,
+      recurring: state.recurring,
+      debts: state.debts,
+      accounts: state.accounts,
+      accountMoves: state.accountMoves,
+      year: year,
+    );
+    final saved = await state.whileExternal(
+      () => FileGateway.instance.save(
+        fileName: CsvExport.suggestedFileName(state.clock(), year: year),
+        bytes: bytes,
+        mimeType: 'text/csv',
       ),
-      mimeType: 'text/csv',
     );
     if (saved) _say(messenger, 'Archivo para Excel guardado');
   } catch (e) {

@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:cuentas_claras/core/updates.dart';
 import 'package:cuentas_claras/data/auto_backup_gateway.dart';
+import 'package:cuentas_claras/data/lock_gateway.dart';
 import 'package:cuentas_claras/data/reminder_scheduler.dart';
 import 'package:cuentas_claras/data/update_gateway.dart';
 import 'package:cuentas_claras/state/reminders.dart';
@@ -109,5 +110,21 @@ class FakeUpdates implements UpdateGateway {
   @override
   Future<void> cleanUp() async {
     cleanUps++;
+  }
+}
+
+/// Doble del bloqueo con huella: responde [next] y anota cada motivo.
+class FakeLock implements LockGateway {
+  bool supported = true;
+  LockResult next = LockResult.success;
+  final reasons = <String>[];
+
+  @override
+  Future<bool> isSupported() async => supported;
+
+  @override
+  Future<LockResult> authenticate(String reason) async {
+    reasons.add(reason);
+    return next;
   }
 }

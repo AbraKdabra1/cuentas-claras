@@ -52,6 +52,8 @@ class _HomeShellState extends State<HomeShell> {
   /// pudo quedarse abierta en segundo plano de un día para otro).
   late final AppLifecycleListener _lifecycle = AppLifecycleListener(
     onResume: () => unawaited(AppScope.read(context).onResumed()),
+    // Para el bloqueo (§5r): cuánto tiempo pasa fuera de la app.
+    onHide: () => AppScope.read(context).onHidden(),
   );
 
   AppState? _state;
@@ -78,6 +80,16 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  /// Al tocar el recordatorio diario (o el botón del widget): Inicio y la
+  /// captura de un gasto (§5r).
+  void _onCaptureJump() {
+    final s = _state;
+    if (s == null || !s.captureJump.value) return;
+    s.captureJump.value = false;
+    _goTo(0);
+    unawaited(showTxnEditor(context));
+  }
+
   @override
   void initState() {
     super.initState();
@@ -87,8 +99,10 @@ class _HomeShellState extends State<HomeShell> {
       final s = _state = AppScope.read(context);
       s.homeJump.addListener(_onHomeJump);
       s.cardJump.addListener(_onCardJump);
+      s.captureJump.addListener(_onCaptureJump);
       _onHomeJump();
       _onCardJump();
+      _onCaptureJump();
       unawaited(s.askNotificationPermissionOnce());
     });
   }
@@ -97,6 +111,7 @@ class _HomeShellState extends State<HomeShell> {
   void dispose() {
     _state?.homeJump.removeListener(_onHomeJump);
     _state?.cardJump.removeListener(_onCardJump);
+    _state?.captureJump.removeListener(_onCaptureJump);
     _lifecycle.dispose();
     _pages.dispose();
     super.dispose();

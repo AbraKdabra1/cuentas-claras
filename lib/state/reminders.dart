@@ -1,4 +1,5 @@
-/// Avisos de cobro, de pagos y de la tarjeta (CLAUDE.md §5e, §5f y §5h).
+/// Avisos de cobro, de pagos, de la tarjeta y el recordatorio diario
+/// (CLAUDE.md §5e, §5f, §5h y §5r).
 /// Funciones puras: qué
 /// avisar, cuándo y con qué texto. Programarlos le toca a `ReminderScheduler`.
 library;
@@ -28,6 +29,28 @@ const int kCardReminderHour = 9;
 
 /// Días antes de la fecha límite del aviso "Paga $X de tu tarjeta".
 const int kCardDueReminderDays = 3;
+
+/// Hora del recordatorio diario si no se eligió otra: 21:00 (§5r), en
+/// minutos desde la medianoche.
+const int kDailyReminderDefaultMinutes = 21 * 60;
+
+/// El recordatorio diario abre la captura de un gasto.
+const String kCapturePayload = 'gasto';
+
+/// "21:00" para 1260 minutos.
+String formatHm(int minutes) =>
+    '${minutes ~/ 60}:${(minutes % 60).toString().padLeft(2, '0')}';
+
+/// Minutos desde la medianoche de "21:00" o "9:05"; `null` si no se puede
+/// leer.
+int? parseHm(String? text) {
+  final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(text?.trim() ?? '');
+  if (m == null) return null;
+  final h = int.parse(m.group(1)!);
+  final min = int.parse(m.group(2)!);
+  if (h > 23 || min > 59) return null;
+  return h * 60 + min;
+}
 
 /// Los avisos de una tarjeta abren su pantalla.
 String cardPayload(int debtId) => 'tarjeta:$debtId';
@@ -78,7 +101,10 @@ String _joinAll(List<String> parts) => parts.length == 1
 /// Avisos a programar desde `now` (hora local) hasta [kReminderHorizonDays]
 /// días después. Los que ya pasaron no se incluyen. `payday` es la fecha
 /// habitual del próximo cobro (`null` = sin aviso de cobro); `cards`, las
-/// tarjetas configuradas con avisos (vacío = sin avisos de tarjeta).
+/// tarjetas configuradas con avisos (vacío = sin avisos de tarjeta);
+/// `dailyAt`, la hora del recordatorio diario en minutos (`null` = sin
+/// recordatorio) y `loggedToday`, si hoy ya se registró algo a mano (entonces
+/// hoy no se recuerda).
 List<Reminder> buildReminders({
   required DateTime now,
   required Iterable<Recurring> recurring,
@@ -86,6 +112,8 @@ List<Reminder> buildReminders({
   bool payments = true,
   Iterable<CardStatus> cards = const [],
   Iterable<Installment> installments = const [],
+  int? dailyAt,
+  bool loggedToday = false,
 }) {
   final today = dateOnly(now);
   final until = addDays(today, kReminderHorizonDays);
@@ -194,6 +222,29 @@ List<Reminder> buildReminders({
         st.dueDate,
         'Hoy es el límite de tu tarjeta: $amount',
         '$name · paga hoy para no generar intereses.',
+      );
+    }
+  }
+
+  if (dailyAt != null) {
+    for (var day = today; !day.isAfter(until); day = addDays(day, 1)) {
+      if (day == today && loggedToday) continue;
+      final when = DateTime(
+        day.year,
+        day.month,
+        day.day,
+        dailyAt ~/ 60,
+        dailyAt % 60,
+      );
+      if (!when.isAfter(now)) continue;
+      out.add(
+        Reminder(
+          id: id++,
+          when: when,
+          title: '¿Ya anotaste tus gastos de hoy?',
+          body: 'Toca aquí para registrarlos en un momento.',
+          payload: kCapturePayload,
+        ),
       );
     }
   }

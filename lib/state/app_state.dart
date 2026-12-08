@@ -12,6 +12,7 @@ import '../core/recurrence.dart';
 import '../core/updates.dart';
 import '../data/auto_backup_gateway.dart';
 import '../data/backup.dart';
+import '../data/lock_gateway.dart';
 import '../data/models.dart';
 import '../data/reminder_scheduler.dart';
 import '../data/repository.dart';
@@ -26,6 +27,15 @@ import 'reminders.dart';
 import 'stats.dart';
 import 'txn_filter.dart';
 
+export '../data/lock_gateway.dart' show LockResult;
+
+/// Segundos fuera de la app que vuelven a pedir el desbloqueo si no se
+/// eligió otra cosa (§5r).
+const int kDefaultLockAfterSeconds = 60;
+
+/// Opciones de Ajustes: al salir, 1 minuto, 5 minutos.
+const List<int> kLockAfterOptions = [0, 60, 300];
+
 /// Estado global. Tiene en memoria categorías, fijos y **todos** los
 /// movimientos (aun con años de uso son pocos miles) y recarga de la BD
 /// después de cada cambio.
@@ -36,6 +46,7 @@ class AppState extends ChangeNotifier {
     this.reminders,
     this.autoBackup,
     this.updates,
+    this.lock,
     this.currentVersion = kAppVersion,
   }) : clock = clock ?? DateTime.now {
     final t = today;
@@ -55,6 +66,9 @@ class AppState extends ChangeNotifier {
 
   /// Actualizaciones desde GitHub; `null` = sin actualizaciones (pruebas).
   final UpdateGateway? updates;
+
+  /// Huella o bloqueo del teléfono (§5r); `null` = sin bloqueo (pruebas).
+  final LockGateway? lock;
 
   /// Versión instalada (la de `app_info.dart`; las pruebas la cambian).
   final String currentVersion;
@@ -188,6 +202,8 @@ class AppState extends ChangeNotifier {
   Future<void> init() async {
     await repo.generateDue(today);
     await reload();
+    // Al abrir la app, con el bloqueo encendido, se pide primero (§5r).
+    if (lockEnabled) locked.value = true;
   }
 
   /// Carga todo de la BD. Antes recalcula los periodos (cualquier cambio en
@@ -392,6 +408,7 @@ class AppState extends ChangeNotifier {
   /// Al volver a primer plano: pudo cambiar el día, así que registra lo que
   /// haya vencido mientras la app estaba en segundo plano.
   Future<void> onResumed() async {
+    _checkLockOnResume();
     await repo.generateDue(today);
     await reload();
     await runAutoBackupIfDue();
@@ -746,14 +763,51 @@ class AppState extends ChangeNotifier {
   /// deuda.
   final ValueNotifier<int?> cardJump = ValueNotifier(null);
 
-  /// Lo que pide un aviso según su `payload` (ver [cardPayload]).
+  /// Se pide al tocar el recordatorio diario (y, desde la fase 24, el botón
+  /// del widget): Inicio y, encima, la captura de un gasto.
+  final ValueNotifier<bool> captureJump = ValueNotifier(false);
+
+  /// Lo que pide un aviso según su `payload` (ver [cardPayload] y
+  /// [kCapturePayload]).
   void openFromReminder(String payload) {
+    if (payload == kCapturePayload) {
+      captureJump.value = true;
+      return;
+    }
     final cardId = cardIdFromPayload(payload);
     if (cardId == null) {
       requestShowHome();
     } else {
       cardJump.value = cardId;
     }
+  }
+
+  /// Recordatorio diario para registrar los gastos (§5r).
+  bool get remindDaily => _flag(SettingKeys.remindersDaily);
+
+  Future<void> setRemindDaily(bool on) =>
+      _setFlag(SettingKeys.remindersDaily, on);
+
+  /// Hora del recordatorio diario, en minutos desde la medianoche.
+  int get dailyReminderMinutes =>
+      parseHm(_settings[SettingKeys.dailyReminderTime]) ??
+      kDailyReminderDefaultMinutes;
+
+  Future<void> setDailyReminderMinutes(int minutes) async {
+    await repo.setSetting(SettingKeys.dailyReminderTime, formatHm(minutes));
+    await reload();
+  }
+
+  /// ¿Hoy ya se registró algo a mano? (no cuenta lo que registró solo un fijo
+  /// o una compra a meses o a abonos).
+  bool get loggedToday {
+    final day = today;
+    return _txns.any(
+      (t) =>
+          t.recurringId == null &&
+          t.planId == null &&
+          dateOnly(t.createdAt) == day,
+    );
   }
 
   /// Los avisos que tocan ahora (ver [buildReminders]).
@@ -767,6 +821,8 @@ class AppState extends ChangeNotifier {
       addDays(today, 1),
       addDays(today, kReminderHorizonDays),
     ),
+    dailyAt: remindDaily ? dailyReminderMinutes : null,
+    loggedToday: loggedToday,
   );
 
   List<Reminder>? _scheduled;
@@ -790,23 +846,126 @@ class AppState extends ChangeNotifier {
     final scheduler = reminders;
     if (scheduler == null ||
         _settings[SettingKeys.notifPermissionAsked] == '1' ||
-        !(remindPayday || remindPayments || remindCard)) {
+        !(remindPayday || remindPayments || remindCard || remindDaily)) {
       return;
     }
     await repo.setSetting(SettingKeys.notifPermissionAsked, '1');
     await reload();
     try {
-      await scheduler.requestPermission();
+      await whileExternal(scheduler.requestPermission);
     } catch (_) {}
   }
 
   /// Pide el permiso (al encender un aviso). `true` si se tiene.
   Future<bool> requestNotificationPermission() async {
     try {
-      return await reminders?.requestPermission() ?? false;
+      return await whileExternal(
+        () async => await reminders?.requestPermission() ?? false,
+      );
     } catch (_) {
       return false;
     }
+  }
+
+  // -------------------------------------------------------- bloqueo (§5r)
+
+  /// La app está bloqueada: la pantalla de bloqueo tapa todo.
+  final ValueNotifier<bool> locked = ValueNotifier(false);
+
+  /// Hay con qué bloquear (en las pruebas sin doble, no).
+  bool get canLock => lock != null;
+
+  /// Bloqueo encendido en Ajustes (apagado por defecto).
+  bool get lockEnabled =>
+      lock != null && _settings[SettingKeys.appLock] == '1';
+
+  /// Tiempo fuera de la app que vuelve a pedir el desbloqueo (1 minuto si no
+  /// se eligió otro; 0 = al salir).
+  Duration get lockAfter => Duration(
+    seconds:
+        int.tryParse(_settings[SettingKeys.appLockAfter] ?? '') ??
+        kDefaultLockAfterSeconds,
+  );
+
+  DateTime? _hiddenAt;
+  bool _authenticating = false;
+  int _external = 0;
+
+  /// La app dejó de verse (otra app, la pantalla de inicio o el teléfono
+  /// apagado). No cuenta mientras se pide la huella o se usa un selector de
+  /// archivos, el instalador o un permiso de la propia app.
+  void onHidden() {
+    if (_authenticating || _external > 0 || locked.value) return;
+    _hiddenAt ??= clock();
+  }
+
+  void _checkLockOnResume() {
+    final at = _hiddenAt;
+    _hiddenAt = null;
+    if (at == null || !lockEnabled) return;
+    if (clock().difference(at) >= lockAfter) locked.value = true;
+  }
+
+  /// Corre algo que abre otra pantalla de Android (selector de archivos,
+  /// instalador, permisos) sin que al volver se pida el desbloqueo.
+  Future<T> whileExternal<T>(Future<T> Function() action) async {
+    _external++;
+    try {
+      return await action();
+    } finally {
+      _external--;
+    }
+  }
+
+  Future<LockResult> _authenticate(String reason) async {
+    final gateway = lock;
+    if (gateway == null) return LockResult.notAvailable;
+    if (_authenticating) return LockResult.canceled;
+    _authenticating = true;
+    try {
+      return await gateway.authenticate(reason);
+    } finally {
+      _authenticating = false;
+    }
+  }
+
+  /// Pide la huella o el bloqueo del teléfono y, si sale bien, desbloquea.
+  Future<LockResult> unlock() async {
+    final r = await _authenticate('Desbloquea Cuentas Claras');
+    if (r == LockResult.success) {
+      _hiddenAt = null;
+      locked.value = false;
+    }
+    return r;
+  }
+
+  /// Enciende el bloqueo después de confirmar con la huella (así se sabe que
+  /// funciona en este teléfono) o lo apaga.
+  Future<LockResult> setLockEnabled(bool on) async {
+    if (on) {
+      final gateway = lock;
+      if (gateway == null || !await gateway.isSupported()) {
+        return LockResult.notAvailable;
+      }
+      final r = await _authenticate('Confirma para activar el bloqueo');
+      if (r != LockResult.success) return r;
+    }
+    await repo.setSetting(SettingKeys.appLock, on ? '1' : '0');
+    await reload();
+    return LockResult.success;
+  }
+
+  /// Entra sin desbloquear y apaga el bloqueo: solo cuando el teléfono ya no
+  /// tiene huella ni bloqueo de pantalla (cualquiera entra al teléfono).
+  Future<void> disableLockWithoutPhoneLock() async {
+    await repo.setSetting(SettingKeys.appLock, '0');
+    await reload();
+    locked.value = false;
+  }
+
+  Future<void> setLockAfterSeconds(int seconds) async {
+    await repo.setSetting(SettingKeys.appLockAfter, '$seconds');
+    await reload();
   }
 
   bool get autoBackupEnabled => _flag(SettingKeys.autoBackup);
@@ -954,7 +1113,9 @@ class AppState extends ChangeNotifier {
 
   /// Abre el ajuste del teléfono para permitirlo.
   Future<void> openInstallSettings() async {
-    await updates?.openInstallSettings();
+    await whileExternal(() async {
+      await updates?.openInstallSettings();
+    });
   }
 
   /// Descarga la versión nueva y abre el instalador de Android, que pide
@@ -971,7 +1132,7 @@ class AppState extends ChangeNotifier {
         release,
         onProgress: (p) => updateProgress.value = p,
       );
-      await gateway.install(path);
+      await whileExternal(() => gateway.install(path));
     } finally {
       _downloadingUpdate = false;
       updateProgress.value = null;

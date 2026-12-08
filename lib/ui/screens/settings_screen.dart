@@ -7,6 +7,7 @@ import '../../core/app_info.dart';
 import '../../data/auto_backup_gateway.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
+import '../../state/reminders.dart';
 import '../backup_actions.dart';
 import '../reset_actions.dart';
 import '../update_actions.dart';
@@ -44,6 +45,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
     );
+  }
+
+  /// Enciende el bloqueo (pide la huella para confirmar) o lo apaga.
+  Future<void> _setLock(bool on) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final r = await AppScope.read(context).setLockEnabled(on);
+    final text = switch (r) {
+      LockResult.success => null,
+      LockResult.notAvailable =>
+        'Primero configura una huella o un bloqueo de pantalla (PIN, patrón '
+            'o contraseña) en tu teléfono.',
+      LockResult.canceled => 'No se activó: no se confirmó la huella.',
+      LockResult.error => 'No se pudo pedir la huella en este teléfono.',
+    };
+    if (text != null) {
+      messenger.showSnackBar(SnackBar(content: Text(text)));
+    }
+  }
+
+  Future<void> _pickDailyTime() async {
+    final state = AppScope.read(context);
+    final m = state.dailyReminderMinutes;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: m ~/ 60, minute: m % 60),
+      helpText: 'Hora del recordatorio',
+    );
+    if (picked == null) return;
+    await state.setDailyReminderMinutes(picked.hour * 60 + picked.minute);
   }
 
   @override
@@ -124,7 +154,67 @@ class _SettingsScreenState extends State<SettingsScreen> {
               },
             ),
           ),
+          if (state.canLock) ...[
+            header('Seguridad'),
+            SwitchListTile(
+              key: const ValueKey('lock-switch'),
+              secondary: const Icon(Icons.fingerprint_rounded),
+              title: const Text('Bloquear con huella'),
+              subtitle: const Text(
+                'Al abrir la app la pide; si falla, usa el PIN o patrón de '
+                'tu teléfono.',
+              ),
+              value: state.lockEnabled,
+              onChanged: (v) => unawaited(_setLock(v)),
+            ),
+            if (state.lockEnabled)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Pedirla de nuevo al volver a la app:'),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final secs in kLockAfterOptions)
+                          ChoiceChip(
+                            key: ValueKey('lock-after-$secs'),
+                            label: Text(lockAfterLabel(secs)),
+                            selected: state.lockAfter.inSeconds == secs,
+                            onSelected: (_) =>
+                                unawaited(state.setLockAfterSeconds(secs)),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+          ],
           header('Avisos'),
+          SwitchListTile(
+            key: const ValueKey('daily-switch'),
+            secondary: const Icon(Icons.edit_note_rounded),
+            title: const Text('Registrar tus gastos'),
+            subtitle: Text(
+              'A las ${formatHm(state.dailyReminderMinutes)} todos los días, '
+              'solo si ese día no registraste nada.',
+            ),
+            value: state.remindDaily,
+            onChanged: (v) => _setReminder(state.setRemindDaily, v),
+          ),
+          if (state.remindDaily)
+            ListTile(
+              key: const ValueKey('daily-time'),
+              contentPadding: const EdgeInsets.only(left: 72, right: 24),
+              title: const Text('Hora del recordatorio'),
+              trailing: Text(
+                formatHm(state.dailyReminderMinutes),
+                style: theme.textTheme.titleMedium,
+              ),
+              onTap: () => unawaited(_pickDailyTime()),
+            ),
           SwitchListTile(
             secondary: const Icon(Icons.notifications_active_outlined),
             title: const Text('¿Ya te pagaron?'),
@@ -333,6 +423,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 }
+
+/// "Al salir", "1 minuto", "5 minutos".
+String lockAfterLabel(int seconds) => switch (seconds) {
+  0 => 'Al salir',
+  60 => '1 minuto',
+  _ when seconds % 60 == 0 => '${seconds ~/ 60} minutos',
+  _ => '$seconds segundos',
+};
 
 /// Abre Ajustes encima de las pestañas (engrane de Inicio, §5m).
 Future<void> openSettings(BuildContext context) => Navigator.of(

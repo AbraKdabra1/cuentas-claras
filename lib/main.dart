@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'app.dart';
 import 'data/auto_backup_gateway.dart';
+import 'data/lock_gateway.dart';
 import 'data/reminder_scheduler.dart';
 import 'data/repository.dart';
 import 'data/update_gateway.dart';
@@ -19,6 +20,7 @@ Future<void> main() async {
     reminders: reminders,
     autoBackup: const MediaStoreAutoBackup(),
     updates: updates,
+    lock: LocalAuthGateway(),
   );
   // Si los avisos fallan, la app sigue funcionando sin ellos.
   try {

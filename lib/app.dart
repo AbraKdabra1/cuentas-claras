@@ -5,6 +5,7 @@ import 'core/app_info.dart';
 import 'state/app_state.dart';
 import 'ui/home_shell.dart';
 import 'ui/theme.dart';
+import 'ui/widgets/lock_gate.dart';
 
 const Locale kLocale = Locale('es', 'MX');
 
@@ -28,6 +29,8 @@ class CuentasClarasApp extends StatelessWidget {
         supportedLocales: const [kLocale],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: const HomeShell(),
+        // El bloqueo tapa todo, también hojas y diálogos (§5r).
+        builder: (context, child) => LockGate(child: child!),
       ),
     );
   }

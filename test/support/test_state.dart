@@ -1,4 +1,5 @@
 import 'package:cuentas_claras/data/auto_backup_gateway.dart';
+import 'package:cuentas_claras/data/lock_gateway.dart';
 import 'package:cuentas_claras/data/models.dart';
 import 'package:cuentas_claras/data/reminder_scheduler.dart';
 import 'package:cuentas_claras/data/repository.dart';
@@ -18,6 +19,7 @@ Future<AppState> openTestState({
   ReminderScheduler? reminders,
   AutoBackupGateway? autoBackup,
   UpdateGateway? updates,
+  LockGateway? lock,
   String currentVersion = '1.4.0',
 }) async {
   sqfliteFfiInit();
@@ -32,6 +34,7 @@ Future<AppState> openTestState({
     reminders: reminders,
     autoBackup: autoBackup,
     updates: updates,
+    lock: lock,
     currentVersion: currentVersion,
   );
   await state.init();

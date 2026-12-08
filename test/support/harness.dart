@@ -1,5 +1,6 @@
 import 'package:cuentas_claras/app.dart';
 import 'package:cuentas_claras/data/auto_backup_gateway.dart';
+import 'package:cuentas_claras/data/lock_gateway.dart';
 import 'package:cuentas_claras/data/models.dart';
 import 'package:cuentas_claras/data/update_gateway.dart';
 import 'package:cuentas_claras/state/app_state.dart';
@@ -16,6 +17,7 @@ Future<AppState> pumpApp(
   DateTime Function() clock = testNow,
   UpdateGateway? updates,
   AutoBackupGateway? autoBackup,
+  LockGateway? lock,
 }) async {
   tester.view.physicalSize = const Size(1080, 2340);
   tester.view.devicePixelRatio = 2.75;
@@ -25,6 +27,7 @@ Future<AppState> pumpApp(
       clock: clock,
       updates: updates,
       autoBackup: autoBackup,
+      lock: lock,
     );
     if (seed != null) await seed(s);
     return s;

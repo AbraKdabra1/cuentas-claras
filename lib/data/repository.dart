@@ -38,6 +38,14 @@ abstract final class SettingKeys {
   /// de ahorro (centavos).
   static const savingsAbsorbed = 'savings_absorbed';
 
+  /// Fase 21 (§5r): recordatorio diario ('0'/'1', encendido si falta) y su
+  /// hora ("21:00"); bloqueo con huella ('1' = encendido; apagado si falta) y
+  /// cuántos segundos fuera de la app lo vuelven a pedir.
+  static const remindersDaily = 'reminders_daily';
+  static const dailyReminderTime = 'daily_reminder_time';
+  static const appLock = 'app_lock';
+  static const appLockAfter = 'app_lock_after';
+
   /// Fase 20 (§5q): datos de la calculadora de AFORE.
   static const aforeBalance = 'afore_balance';
   static const aforeBalanceDate = 'afore_balance_date';

@@ -27,6 +27,9 @@ void main() {
     setUp(() async {
       fake = FakeReminders();
       s = await openTestState(reminders: fake);
+      // Sin el recordatorio diario (§5r), que tiene sus propias pruebas.
+      await s.setRemindDaily(false);
+      fake.calls.removeRange(0, fake.calls.length - 1);
     });
     tearDown(() => s.repo.close());
 

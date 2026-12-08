@@ -104,4 +104,55 @@ void main() {
   test('apagados no hay avisos', () {
     expect(build([sueldo, renta, canva], payments: false), isEmpty);
   });
+
+  group('recordatorio diario (§5r)', () {
+    List<Reminder> daily({
+      DateTime? at,
+      int minutes = kDailyReminderDefaultMinutes,
+      bool logged = false,
+    }) => buildReminders(
+      now: at ?? now,
+      recurring: const [],
+      dailyAt: minutes,
+      loggedToday: logged,
+    );
+
+    test('todos los días a las 21:00 de hoy a 35 días, abre la captura', () {
+      final list = daily();
+      expect(list, hasLength(36));
+      expect(list.first.when, DateTime(2026, 10, 19, 21));
+      expect(list.last.when, DateTime(2026, 11, 23, 21));
+      expect(list.first.title, '¿Ya anotaste tus gastos de hoy?');
+      expect(list.every((r) => r.payload == kCapturePayload), isTrue);
+      expect(list.map((r) => r.id).toSet(), hasLength(36));
+    });
+
+    test('hoy no, si ya registraste algo o si ya pasó la hora', () {
+      expect(daily(logged: true).first.when, DateTime(2026, 10, 20, 21));
+      expect(
+        daily(at: DateTime(2026, 10, 19, 22)).first.when,
+        DateTime(2026, 10, 20, 21),
+      );
+    });
+
+    test('a la hora elegida', () {
+      final list = daily(minutes: 8 * 60 + 30);
+      expect(list.first.when, DateTime(2026, 10, 20, 8, 30));
+    });
+
+    test('sin hora no hay recordatorio', () {
+      expect(build([]), isEmpty);
+    });
+
+    test('la hora se escribe y se lee como 21:00', () {
+      expect(formatHm(21 * 60), '21:00');
+      expect(formatHm(9 * 60 + 5), '9:05');
+      expect(parseHm('21:00'), 1260);
+      expect(parseHm(' 9:05 '), 545);
+      expect(parseHm('24:00'), isNull);
+      expect(parseHm('9:60'), isNull);
+      expect(parseHm('nada'), isNull);
+      expect(parseHm(null), isNull);
+    });
+  });
 }
