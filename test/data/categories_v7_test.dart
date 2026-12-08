@@ -203,7 +203,10 @@ void main() {
           {...r}
             ..remove('account_id')
             ..remove('to_account_id')
-            ..remove('plan_id'),
+            ..remove('plan_id')
+            ..remove('currency')
+            ..remove('foreign_cents')
+            ..remove('rate_e4'),
       ];
       expect(await rows('txns'), txnsBefore);
       expect(await rows('recurring'), recurringBefore);

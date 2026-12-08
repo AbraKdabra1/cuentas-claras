@@ -8,7 +8,7 @@ const String kDbFileName = 'cuentas_claras.db';
 
 /// Versión actual del esquema. Para cambiarlo: súbela y agrega la migración
 /// correspondiente en [_migrations]; nunca borres ni recrees tablas con datos.
-const int kDbVersion = 9;
+const int kDbVersion = 10;
 
 /// Datos de la v5 (CLAUDE.md §5f): los ingresos fijos quincenales pasan a
 /// cobro manual y, si no hay periodos, el primero empieza en el último
@@ -349,6 +349,13 @@ CREATE TABLE plans(
   created_at TEXT NOT NULL
 )''',
     'ALTER TABLE txns ADD COLUMN plan_id INTEGER',
+  ],
+  // v10: gastos en otra moneda (fase 23, §5t): la moneda, el monto en ella
+  // y el tipo de cambio; amount_cents sigue en pesos.
+  10: [
+    'ALTER TABLE txns ADD COLUMN currency TEXT',
+    'ALTER TABLE txns ADD COLUMN foreign_cents INTEGER',
+    'ALTER TABLE txns ADD COLUMN rate_e4 INTEGER',
   ],
 };
 

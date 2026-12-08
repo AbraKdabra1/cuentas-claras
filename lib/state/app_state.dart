@@ -869,6 +869,17 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  // ------------------------------------------------ otras monedas (§5t)
+
+  /// El último tipo de cambio que se usó para esa moneda, o `null`.
+  int? lastRate(String code) =>
+      int.tryParse(_settings[SettingKeys.fxRate(code)] ?? '');
+
+  /// Lo recuerda para la siguiente vez (sin recargar: lo hace quien guarda
+  /// el movimiento).
+  Future<void> rememberRate(String code, int rateE4) =>
+      _putSetting(SettingKeys.fxRate(code), '$rateE4');
+
   // --------------------------------------------------- libro de Excel (§5s)
 
   /// El libro de Excel con lo de `year` o, sin él, todo: movimientos, cada

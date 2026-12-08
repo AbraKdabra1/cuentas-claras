@@ -45,23 +45,21 @@ abstract final class XlsxExport {
       for (final t in txns)
         if (year == null || t.date.year == year) t,
     ];
+    final movements = CsvExport.table(
+      txns: inRange,
+      debtMoves: debtMoves,
+      categories: categories,
+      recurring: recurring,
+      debts: debts,
+      accounts: accounts,
+      accountMoves: accountMoves,
+      year: year,
+    );
     return [
       XlsxSheet(
         'Movimientos',
-        rows: [
-          CsvExport.header,
-          ...CsvExport.rows(
-            txns: inRange,
-            debtMoves: debtMoves,
-            categories: categories,
-            recurring: recurring,
-            debts: debts,
-            accounts: accounts,
-            accountMoves: accountMoves,
-            year: year,
-          ),
-        ],
-        widths: const [11, 17, 14, 16, 24, 28, 13, 16, 18, 18, 22],
+        rows: [movements.header, ...movements.rows],
+        widths: const [11, 17, 14, 16, 24, 28, 13, 16, 18, 18, 22, 16, 15, 14],
       ),
       _byMonth(inRange, year),
       _byCategory(inRange, categories, year),

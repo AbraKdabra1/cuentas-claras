@@ -23,6 +23,36 @@ final class Cents {
   String toString() => 'Cents($cents)';
 }
 
+/// Número con decimales fijos sin formato de pesos (un monto en otra
+/// moneda, un tipo de cambio): `Decimal(2000, 2)` = 20.00.
+final class Decimal {
+  const Decimal(this.scaled, this.places);
+  final int scaled;
+  final int places;
+
+  /// "20.00", "-17.8500".
+  String get text {
+    final sign = scaled < 0 ? '-' : '';
+    final abs = scaled.abs();
+    if (places == 0) return '$sign$abs';
+    var unit = 1;
+    for (var i = 0; i < places; i++) {
+      unit *= 10;
+    }
+    return '$sign${abs ~/ unit}.${(abs % unit).toString().padLeft(places, '0')}';
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is Decimal && other.scaled == scaled && other.places == places;
+
+  @override
+  int get hashCode => Object.hash(scaled, places);
+
+  @override
+  String toString() => 'Decimal($text)';
+}
+
 /// Proporción (0.25 = 25 %): en Excel sale con formato de porcentaje.
 final class Percent {
   const Percent(this.value);
@@ -37,7 +67,7 @@ final class Percent {
 
 /// Una hoja. La fila 0 es el encabezado (negritas, fija al desplazar y con
 /// filtro). Las celdas pueden ser `String`, `int`, `double`, `DateTime`
-/// (solo la fecha), [Cents], [Percent] o `null` (vacía).
+/// (solo la fecha), [Cents], [Decimal], [Percent] o `null` (vacía).
 class XlsxSheet {
   XlsxSheet(
     this.name, {
@@ -175,7 +205,7 @@ String _sheetXml(XlsxSheet sheet) {
       if (v == null) continue;
       final ref = '${xlsxColumn(c)}${r + 1}';
       switch (v) {
-        case String s:
+        case final String s:
           if (s.isEmpty) continue;
           final style = r == 0 ? _sHeader : (bold ? _sBold : 0);
           final space = s.trim() != s ? ' xml:space="preserve"' : '';
@@ -183,21 +213,25 @@ String _sheetXml(XlsxSheet sheet) {
             '<c r="$ref" t="inlineStr"${style == 0 ? '' : ' s="$style"'}>'
             '<is><t$space>${_esc(s)}</t></is></c>',
           );
-        case int n:
+        case final int n:
           b.write('<c r="$ref"${bold ? ' s="$_sBold"' : ''}><v>$n</v></c>');
-        case double n:
+        case final double n:
           b.write(
             '<c r="$ref"${bold ? ' s="$_sBold"' : ''}>'
             '<v>${n.isFinite ? n : 0}</v></c>',
           );
-        case DateTime d:
+        case final DateTime d:
           b.write('<c r="$ref" s="$_sDate"><v>${xlsxDateSerial(d)}</v></c>');
-        case Cents m:
+        case final Cents m:
           b.write(
             '<c r="$ref" s="${bold ? _sBoldMoney : _sMoney}">'
             '<v>${_decimal(m.cents)}</v></c>',
           );
-        case Percent p:
+        case final Decimal n:
+          b.write(
+            '<c r="$ref"${bold ? ' s="$_sBold"' : ''}><v>${n.text}</v></c>',
+          );
+        case final Percent p:
           final value = p.value.isFinite ? p.value : 0;
           b.write(
             '<c r="$ref" s="${bold ? _sBoldPercent : _sPercent}">'

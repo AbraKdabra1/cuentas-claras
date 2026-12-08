@@ -29,10 +29,14 @@ class AmountField extends StatelessWidget {
     this.autofocus = false,
     this.errorText,
     this.onChanged,
+    this.prefix = r'$',
   });
 
   final TextEditingController controller;
   final Color color;
+
+  /// Lo que va antes del monto: "$" o, en otra moneda, su código (§5t).
+  final String prefix;
   final bool autofocus;
   final String? errorText;
   final ValueChanged<String>? onChanged;
@@ -56,7 +60,7 @@ class AmountField extends StatelessWidget {
         // esté vacío y sin foco.
         prefixIcon: Padding(
           padding: const EdgeInsets.only(right: 8),
-          child: Text(r'$', style: style),
+          child: Text(prefix, style: style),
         ),
         prefixIconConstraints: const BoxConstraints(),
         hintText: '0.00',

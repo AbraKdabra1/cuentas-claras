@@ -291,6 +291,9 @@ class Txn {
     this.accountId,
     this.toAccountId,
     this.planId,
+    this.currency,
+    this.foreignCents,
+    this.rateE4,
   });
 
   final int? id;
@@ -320,6 +323,16 @@ class Txn {
   /// Mensualidad o abono que registró una compra a meses o a abonos (§5p).
   final int? planId;
 
+  /// Capturado en otra moneda (§5t): su código ("USD"), el monto en esa
+  /// moneda (centésimas) y el tipo de cambio (diezmilésimos de peso por
+  /// unidad). [amountCents] ya está en pesos. `null` = en pesos.
+  final String? currency;
+  final int? foreignCents;
+  final int? rateE4;
+
+  bool get isForeign =>
+      currency != null && foreignCents != null && rateE4 != null;
+
   bool get isExpense => kind == TxnKind.expense;
 
   /// Efecto en lo disponible para gastar: ingreso y retiro de ahorro suman;
@@ -343,6 +356,9 @@ class Txn {
     int? Function()? accountId,
     int? Function()? toAccountId,
     int? Function()? planId,
+    String? Function()? currency,
+    int? Function()? foreignCents,
+    int? Function()? rateE4,
   }) => Txn(
     id: id != null ? id() : this.id,
     date: date ?? this.date,
@@ -357,6 +373,9 @@ class Txn {
     accountId: accountId != null ? accountId() : this.accountId,
     toAccountId: toAccountId != null ? toAccountId() : this.toAccountId,
     planId: planId != null ? planId() : this.planId,
+    currency: currency != null ? currency() : this.currency,
+    foreignCents: foreignCents != null ? foreignCents() : this.foreignCents,
+    rateE4: rateE4 != null ? rateE4() : this.rateE4,
   );
 
   Map<String, Object?> toMap() => {
@@ -373,6 +392,9 @@ class Txn {
     'account_id': accountId,
     'to_account_id': toAccountId,
     'plan_id': planId,
+    'currency': currency,
+    'foreign_cents': foreignCents,
+    'rate_e4': rateE4,
   };
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
@@ -389,6 +411,9 @@ class Txn {
     accountId: _intOrNull(m['account_id']),
     toAccountId: _intOrNull(m['to_account_id']),
     planId: _intOrNull(m['plan_id']),
+    currency: m['currency'] as String?,
+    foreignCents: _intOrNull(m['foreign_cents']),
+    rateE4: _intOrNull(m['rate_e4']),
   );
 }
 

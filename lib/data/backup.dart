@@ -59,11 +59,21 @@ abstract final class CsvExport {
     'Cuenta',
   ];
 
-  /// Filas de movimientos (sin encabezado), ordenadas por fecha, con celdas
-  /// tipadas: la fecha (`DateTime`), los montos ([Cents]), texto y `null`
-  /// (vacía). El CSV y el libro de Excel (§5s) salen de aquí. Con `year`,
-  /// solo ese año; sin él, todo.
-  static List<List<Object?>> rows({
+  /// Columnas que se agregan solo si algún movimiento se capturó en otra
+  /// moneda (§5t).
+  static const foreignHeader = [
+    'Moneda original',
+    'Monto original',
+    'Tipo de cambio',
+  ];
+
+  /// Encabezado y filas de movimientos, ordenadas por fecha, con celdas
+  /// tipadas: la fecha (`DateTime`), los montos ([Cents]), números con
+  /// decimales fijos ([Decimal]), texto y `null` (vacía). El CSV y el libro
+  /// de Excel (§5s) salen de aquí. Con `year`, solo ese año; sin él, todo.
+  /// Si algún movimiento se capturó en otra moneda, agrega
+  /// [foreignHeader].
+  static ({List<String> header, List<List<Object?>> rows}) table({
     required Iterable<Txn> txns,
     required Iterable<DebtMove> debtMoves,
     required Iterable<Category> categories,
@@ -95,6 +105,12 @@ abstract final class CsvExport {
     }
 
     bool inYear(DateTime d) => year == null || d.year == year;
+    final foreign = txns.any((t) => t.isForeign && inYear(t.date));
+    List<Object?> extra(Txn? t) => !foreign
+        ? const []
+        : t == null || !t.isForeign
+        ? const ['', null, null]
+        : [t.currency, Decimal(t.foreignCents!, 2), Decimal(t.rateE4!, 4)];
 
     final rows = <(DateTime, int, List<Object?>)>[
       for (final t in txns)
@@ -115,6 +131,7 @@ abstract final class CsvExport {
               recName[t.recurringId] ?? '',
               debtName[t.debtId] ?? '',
               accountOf(t),
+              ...extra(t),
             ],
           ),
       for (final m in debtMoves)
@@ -134,6 +151,7 @@ abstract final class CsvExport {
               '',
               debtName[m.debtId] ?? '',
               accountName[m.accountId] ?? '',
+              ...extra(null),
             ],
           ),
       // Transferencias, ajustes y rendimientos de cuentas: no son gasto ni
@@ -155,6 +173,7 @@ abstract final class CsvExport {
               '',
               '',
               accountName[m.accountId] ?? '',
+              ...extra(null),
             ],
           ),
     ];
@@ -162,7 +181,10 @@ abstract final class CsvExport {
       final c = a.$1.compareTo(b.$1);
       return c != 0 ? c : a.$2.compareTo(b.$2);
     });
-    return [for (final (_, _, cells) in rows) cells];
+    return (
+      header: [...header, if (foreign) ...foreignHeader],
+      rows: [for (final (_, _, cells) in rows) cells],
+    );
   }
 
   /// El CSV completo. Con `year`, solo ese año; sin él, todo.
@@ -178,12 +200,12 @@ abstract final class CsvExport {
   }) {
     String text(Object? cell) => switch (cell) {
       null => '',
-      DateTime d => toYmd(d),
-      Cents m => _decimal(m.cents),
+      final DateTime d => toYmd(d),
+      final Cents m => _decimal(m.cents),
+      final Decimal n => n.text,
       _ => '$cell',
     };
-    final buf = StringBuffer()..write('${header.map(_field).join(',')}\r\n');
-    for (final cells in rows(
+    final t = table(
       txns: txns,
       debtMoves: debtMoves,
       categories: categories,
@@ -192,7 +214,10 @@ abstract final class CsvExport {
       accounts: accounts,
       accountMoves: accountMoves,
       year: year,
-    )) {
+    );
+    final buf = StringBuffer()
+      ..write('${t.header.map(_field).join(',')}\r\n');
+    for (final cells in t.rows) {
       buf.write('${cells.map((c) => _field(text(c))).join(',')}\r\n');
     }
     return buf.toString();

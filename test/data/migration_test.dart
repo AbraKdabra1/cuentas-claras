@@ -459,6 +459,41 @@ void main() {
     await repo.close();
   });
 
+  test('migrar v9 → v10: los movimientos quedan en pesos, sin moneda', () async {
+    final v9 = await openAppDatabase(
+      factory: databaseFactoryFfi,
+      path: path,
+      version: 9,
+    );
+    final cat = (await v9.query(
+      'categories',
+      where: "name = 'Despensa'",
+    )).first['id'];
+    await v9.insert('txns', {
+      'date': '2026-12-01',
+      'kind': 'expense',
+      'nature': 'variable',
+      'category_id': cat,
+      'amount_cents': 124530,
+      'created_at': '2026-12-01T10:00:00.000',
+    });
+    final before = await totals(v9);
+    await v9.close();
+
+    final repo = await Repository.open(factory: databaseFactoryFfi, path: path);
+    expect(await repo.db.getVersion(), kDbVersion);
+    expect(await totals(repo.db), before);
+    final t = (await repo.getAllTxns()).single;
+    expect((t.amountCents, t.currency, t.foreignCents, t.rateE4, t.isForeign), (
+      124530,
+      null,
+      null,
+      null,
+      false,
+    ));
+    await repo.close();
+  });
+
   test('una BD nueva y una migrada tienen el mismo esquema', () async {
     final old = await openAppDatabase(
       factory: databaseFactoryFfi,

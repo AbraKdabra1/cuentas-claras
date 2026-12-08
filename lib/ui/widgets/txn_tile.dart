@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
+import '../../core/currency.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../data/models.dart';
@@ -68,6 +69,11 @@ class TxnTile extends StatelessWidget {
               ),
             ],
             if (debt != null) TextSpan(text: ' · ${debt.name}'),
+            // Capturado en otra moneda (§5t).
+            if (txn.isForeign)
+              TextSpan(
+                text: ' · ${formatForeign(txn.foreignCents!, txn.currency!)}',
+              ),
           ],
         ),
         maxLines: 1,

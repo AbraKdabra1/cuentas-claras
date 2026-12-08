@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app.dart';
+import '../../core/currency.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../core/periods.dart';
@@ -87,6 +88,9 @@ final class _Deleted extends _EditorResult {
   final Txn txn;
 }
 
+/// Valor de "Pesos mexicanos" en la lista de monedas.
+const String kPesosOption = 'MXN';
+
 /// Hoja inferior para registrar o editar un movimiento (CLAUDE.md §5f): a la
 /// vista solo monto, categoría y Guardar; tipo, fecha, nota y lo demás van
 /// en "Más opciones", plegado salvo al editar.
@@ -138,6 +142,11 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   DateTime? _firstAbono;
   String? _abonosError;
 
+  /// Otra moneda (§5t): su código (`null` = pesos) y el tipo de cambio.
+  String? _currency;
+  final _rate = TextEditingController();
+  String? _rateError;
+
   /// "Más opciones" abierto al editar.
   late bool _more = widget.txn != null;
 
@@ -175,8 +184,14 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       _resetAccounts();
     }
     _date = t?.date ?? _state.today;
+    if (t != null && t.isForeign) {
+      _currency = t.currency;
+      _rate.text = formatRate(t.rateE4!);
+    }
     _amount = TextEditingController(
-      text: t == null ? '' : formatMoneyInput(t.amountCents),
+      text: t == null
+          ? ''
+          : formatMoneyInput(t.isForeign ? t.foreignCents! : t.amountCents),
     );
     _note = TextEditingController(text: t?.note ?? '');
   }
@@ -186,8 +201,36 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     _amount.dispose();
     _note.dispose();
     _abonos.dispose();
+    _rate.dispose();
     super.dispose();
   }
+
+  /// Se puede capturar en otra moneda: gastos e ingresos sueltos (no
+  /// apartados, compras a meses, fijos nuevos ni cobros).
+  bool get _canForeign =>
+      (_kind == TxnKind.expense || _kind == TxnKind.income) &&
+      !_isPlan &&
+      !_createsRecurring &&
+      _openedPeriod == null;
+
+  /// La moneda que se usa al guardar (`null` = pesos).
+  String? get _foreign => _canForeign ? _currency : null;
+
+  void _setCurrency(String? code) => setState(() {
+    final changed = code != _currency;
+    _currency = code;
+    _rateError = null;
+    if (code != null && changed) {
+      final last = _state.lastRate(code);
+      _rate.text = last == null ? '' : formatRate(last);
+    }
+  });
+
+  /// Monto en la otra moneda (centésimas; el yen, entero).
+  int _foreignCents(String code, int cents) =>
+      (currencyByCode(code)?.decimals ?? 2) == 0
+      ? (cents / 100).round() * 100
+      : cents;
 
   void _setKind(TxnKind kind) => setState(() {
     final wasSavings = _kind.isSavings;
@@ -283,16 +326,23 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     final abonosError = store && (abonos == null || abonos < 1)
         ? 'Escribe cuántos abonos'
         : null;
+    final foreign = _foreign;
+    final rate = foreign == null ? null : parseRate(_rate.text);
+    final rateError = foreign != null && rate == null
+        ? 'Escribe el tipo de cambio (pesos por 1 $foreign)'
+        : null;
     if (amount.error != null ||
         missingCategory ||
         dateError != null ||
-        abonosError != null) {
+        abonosError != null ||
+        rateError != null) {
       setState(() {
         _amountError = amount.error;
         _showCategoryError = missingCategory;
         _dateError = dateError;
         _abonosError = abonosError;
-        if (dateError != null) _more = true;
+        _rateError = rateError;
+        if (dateError != null || rateError != null) _more = true;
       });
       return;
     }
@@ -300,13 +350,26 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
 
     final note = _note.text.trim();
     final old = widget.txn;
+    final foreignCents = foreign == null
+        ? null
+        : _foreignCents(foreign, amount.cents!);
+    final pesos = foreign == null
+        ? amount.cents!
+        : pesosFromForeign(foreignCents!, rate!);
+    if (pesos <= 0) {
+      setState(() => _amountError = 'Monto no válido');
+      return;
+    }
     final txn = Txn(
       id: old?.id,
       date: _date,
       kind: _kind,
       nature: _isWithdrawal ? Nature.oneTime : _nature,
       categoryId: _categoryId!,
-      amountCents: amount.cents!,
+      amountCents: pesos,
+      currency: foreign,
+      foreignCents: foreignCents,
+      rateE4: foreign == null ? null : rate,
       note: note.isEmpty ? null : note,
       recurringId: old?.recurringId,
       createdAt: old?.createdAt ?? _state.clock(),
@@ -337,6 +400,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           _state.today,
         );
       } else {
+        if (foreign != null) await _state.rememberRate(foreign, rate!);
         await _state.saveTxn(txn);
         final month = _state.month;
         final otherMonth =
@@ -420,6 +484,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     _kind.label,
     if (!_isWithdrawal) _nature.label,
     relativeDayLabel(_date, today),
+    ?_foreign,
   ].join(' · ');
 
   @override
@@ -441,9 +506,11 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           color: colors.kind(_kind),
           autofocus: _isNew,
           errorText: _amountError,
+          prefix: _foreign ?? r'$',
           onChanged: (_) {
-            // Con tarjeta o tienda, el resumen de mensualidades usa el monto.
-            if (_amountError != null || _credit != null) {
+            // Con tarjeta o tienda, el resumen de mensualidades usa el monto;
+            // en otra moneda, la línea de cuánto es en pesos.
+            if (_amountError != null || _credit != null || _foreign != null) {
               setState(() => _amountError = null);
             }
           },
@@ -670,6 +737,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
         ),
       if (_kind == TxnKind.expense && _credit == null)
         ..._debtField(state, mutedSmall),
+      if (_canForeign) ..._currencyFields(mutedSmall),
       const SectionLabel('Fecha'),
       DateChips(
         value: _date,
@@ -696,6 +764,63 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
         ),
         onSubmitted: (_) => _save(),
       ),
+    ];
+  }
+
+  /// Moneda y, en otra moneda, el tipo de cambio y cuánto es en pesos (§5t).
+  List<Widget> _currencyFields(TextStyle? muted) {
+    final code = _currency;
+    final rate = parseRate(_rate.text);
+    final amount = readAmount(_amount.text).cents;
+    return [
+      const SizedBox(height: 16),
+      PaymentSourceField(
+        key: const ValueKey('txn-currency'),
+        label: 'Moneda',
+        options: [
+          (
+            value: kPesosOption,
+            label: 'Pesos mexicanos',
+            icon: Icons.payments_rounded,
+          ),
+          for (final c in kCurrencies)
+            (
+              value: c.code,
+              label: '${c.code} · ${c.name}',
+              icon: Icons.currency_exchange_rounded,
+            ),
+        ],
+        value: code ?? kPesosOption,
+        onChanged: (v) => _setCurrency(v == kPesosOption ? null : v),
+      ),
+      if (code != null) ...[
+        const SizedBox(height: 12),
+        TextField(
+          key: const ValueKey('txn-rate'),
+          controller: _rate,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))],
+          decoration: InputDecoration(
+            labelText: 'Tipo de cambio',
+            prefixText: '1 $code = \$',
+            border: const OutlineInputBorder(),
+            isDense: true,
+            errorText: _rateError,
+          ),
+          onChanged: (_) => setState(() => _rateError = null),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            amount != null && rate != null
+                ? 'Son ${formatMoney(pesosFromForeign(_foreignCents(code, amount), rate))} '
+                      'en pesos: así cuenta en tus gastos, tus cuentas y Análisis.'
+                : 'Se guarda en pesos con el tipo de cambio que pongas (el '
+                      'de tu banco o tu tarjeta).',
+            style: muted,
+          ),
+        ),
+      ],
     ];
   }
 

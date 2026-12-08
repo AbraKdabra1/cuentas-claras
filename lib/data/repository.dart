@@ -46,6 +46,10 @@ abstract final class SettingKeys {
   static const appLock = 'app_lock';
   static const appLockAfter = 'app_lock_after';
 
+  /// Fase 23 (§5t): último tipo de cambio usado de cada moneda
+  /// (diezmilésimos de peso), p. ej. `fx_rate_USD`.
+  static String fxRate(String code) => 'fx_rate_$code';
+
   /// Fase 20 (§5q): datos de la calculadora de AFORE.
   static const aforeBalance = 'afore_balance';
   static const aforeBalanceDate = 'afore_balance_date';
