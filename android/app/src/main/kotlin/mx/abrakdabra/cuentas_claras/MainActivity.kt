@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -29,6 +30,21 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // "Ver en la PC" (CLAUDE.md §5v): la pantalla no se apaga mientras
+        // la PC lee los datos.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SCREEN_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                if (call.method != "keepOn") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                if (call.arguments == true) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                result.success(null)
+            }
         // Widget de la pantalla de inicio (CLAUDE.md §5u):
         // lib/data/home_widget_gateway.dart.
         launchAction = widgetAction(intent)
@@ -211,5 +227,6 @@ class MainActivity : FlutterFragmentActivity() {
         private const val UPDATES_CHANNEL = "cuentas_claras/updates"
         private const val UPDATES_DIR = "updates"
         private const val WIDGET_CHANNEL = "cuentas_claras/widget"
+        private const val SCREEN_CHANNEL = "cuentas_claras/screen"
     }
 }

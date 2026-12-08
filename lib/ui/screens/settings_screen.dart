@@ -13,6 +13,7 @@ import '../reset_actions.dart';
 import '../update_actions.dart';
 import '../widgets/glass.dart';
 import 'categories_screen.dart';
+import 'pc_screen.dart';
 
 /// Ajustes: categorías, meta de ahorro, avisos, respaldo, exportación a
 /// Excel, versión y actualizaciones y, hasta abajo, borrar datos. Desde la
@@ -355,6 +356,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             leading: const Icon(Icons.table_view_outlined),
             title: const Text('Todos los movimientos (.csv)'),
             onTap: () => unawaited(exportCsv(context)),
+          ),
+          header('Tu PC'),
+          ListTile(
+            key: const ValueKey('pc-tile'),
+            leading: const Icon(Icons.computer_rounded),
+            title: const Text('Ver en la PC'),
+            subtitle: const Text(
+              'Tu resumen y las descargas en el navegador de tu PC, por '
+              'Wi-Fi.',
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => unawaited(openPcScreen(context)),
           ),
           header('Versión y actualizaciones'),
           ListTile(

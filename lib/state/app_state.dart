@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'
 import '../core/afore.dart';
 import '../core/app_info.dart';
 import '../core/card_cycles.dart';
+import '../core/currency.dart';
 import '../core/dates.dart';
 import '../core/quincena.dart';
 import '../core/recurrence.dart';
@@ -15,6 +16,7 @@ import '../data/auto_backup_gateway.dart';
 import '../data/backup.dart';
 import '../data/home_widget_gateway.dart';
 import '../data/lock_gateway.dart';
+import '../data/pc_server.dart' show PcFile;
 import '../data/models.dart';
 import '../data/reminder_scheduler.dart';
 import '../data/repository.dart';
@@ -24,6 +26,7 @@ import 'accounts.dart';
 import 'card_stats.dart';
 import 'debts.dart';
 import 'home_widget_data.dart';
+import 'pc_page.dart';
 import 'period_stats.dart';
 import 'plans.dart';
 import 'quincena_plan.dart';
@@ -914,6 +917,92 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       _widgetShown = null; // Se intenta de nuevo en la siguiente recarga.
     }
+  }
+
+  // ------------------------------------------------ ver en la PC (§5v)
+
+  /// Lo que muestra el panel de la PC para ese mes (`null` = el actual).
+  PcDashboard pcDashboard({DateTime? month}) {
+    final m = month ?? DateTime.utc(today.year, today.month);
+    final free = homeWidgetData(periodNow, today);
+    final summary = monthSummary(_txns, m.year, m.month);
+    final year = yearSummary(_txns, m.year);
+    return PcDashboard(
+      now: clock(),
+      freeTitle: free.title,
+      freeLine: free.subtitle,
+      hasAccounts: hasAccounts,
+      have: totalInAccounts,
+      owe: totalDebts,
+      month: m,
+      income: summary.income,
+      expense: summary.expense,
+      netSaved: summary.netSaved,
+      categories: [
+        for (final g in categoryGroupSpending(summary, _categories))
+          (name: g.category.name, spent: g.spent, budget: g.budget),
+      ],
+      movements: [
+        for (final t in _txns)
+          if (t.date.year == m.year && t.date.month == m.month)
+            PcMovement(
+              date: t.date,
+              concept: (t.note?.trim().isNotEmpty ?? false)
+                  ? t.note!.trim()
+                  : (categoryById(t.categoryId)?.name ?? ''),
+              category: categoryLabel(t.categoryId),
+              kind: t.kind.label,
+              signedCents: t.signedCents,
+              foreign: t.isForeign
+                  ? formatForeign(t.foreignCents!, t.currency!)
+                  : null,
+            ),
+      ],
+      yearRows: [
+        for (var i = 0; i < 12; i++)
+          (
+            label: kMonthNames[i],
+            income: year.months[i].income,
+            expense: year.months[i].expense,
+          ),
+      ],
+    );
+  }
+
+  /// Un archivo para descargar desde la PC: `excel` o `csv` (de `year`, o
+  /// todo si es `null`) o el `respaldo`.
+  Future<PcFile?> pcDownload(String what, int? year) async {
+    final now = clock();
+    switch (what) {
+      case 'excel':
+        return (
+          name: XlsxExport.suggestedFileName(now, year: year),
+          mimeType: XlsxExport.mimeType,
+          bytes: xlsxBytes(year: year),
+        );
+      case 'csv':
+        return (
+          name: CsvExport.suggestedFileName(now, year: year),
+          mimeType: 'text/csv; charset=utf-8',
+          bytes: CsvExport.bytes(
+            txns: _txns,
+            debtMoves: _debtMoves,
+            categories: _categories,
+            recurring: _recurring,
+            debts: _debts,
+            accounts: _accounts,
+            accountMoves: _accountMoves,
+            year: year,
+          ),
+        );
+      case 'respaldo':
+        return (
+          name: Backup.suggestedFileName(now),
+          mimeType: 'application/json',
+          bytes: await Backup.toJsonBytes(repo),
+        );
+    }
+    return null;
   }
 
   // --------------------------------------------------- libro de Excel (§5s)

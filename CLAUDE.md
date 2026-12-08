@@ -114,10 +114,15 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
     edad y aportaciones del IMSS (con las de la reforma de 2020 hasta 2030), proyección al retiro
     en pesos de hoy, pensión estimada y "¿y si aporto más?". Reglas en §5q.
 
-Fuera de v1 (ideas para después, no las hagas sin que las pida): bloqueo con PIN/huella,
-recordatorio diario para registrar gastos, widget de pantalla de inicio, exportar .xlsx real,
-sincronizar con la PC, varias monedas. Las cuentas de débito/efectivo, ahorro e inversión ya se
-pidieron (7-dic-2026): están en el plan de §11.
+23. **Recordatorio diario y bloqueo con huella** (pedido el 7-dic-2026, fase 21). Reglas en §5r.
+24. **Exportar a Excel de verdad** (.xlsx con varias hojas; fase 22). Reglas en §5s.
+25. **Gastos en otra moneda** con tipo de cambio (fase 23). Reglas en §5t.
+26. **Widget de la pantalla de inicio** con lo que queda y "+ Gasto" (fase 24). Reglas en §5u.
+27. **Ver y descargar desde la PC por Wi-Fi** (fase 25). Reglas en §5v.
+
+Las ideas que estaban "fuera de v1" (bloqueo, recordatorio diario, widget, .xlsx, PC y monedas) ya
+se hicieron en las fases 21 a 25 (§12). No hay más pendientes acordados: lo nuevo, solo si
+Abraham lo pide.
 
 ## 3. Decisiones tomadas
 
@@ -139,9 +144,12 @@ pidieron (7-dic-2026): están en el plan de §11.
 
 Dependencias: `sqflite`, `path`, `fl_chart`, `file_picker`, `flutter_localizations`,
 `flutter_local_notifications` (avisos locales con alarmas de Android, sin GMS; pide
-desugaring en Gradle) y `timezone` (lo exige su API para programar).
+desugaring en Gradle), `timezone` (lo exige su API para programar) y `local_auth` 3.x con
+`local_auth_android` (bloqueo con huella, BiometricPrompt de AndroidX, sin GMS; §5r).
 En Gradle, `androidx.core:core` (el `FileProvider` de las actualizaciones). Permisos:
-`INTERNET` y `REQUEST_INSTALL_PACKAGES` (fase 14), además de los de avisos.
+`INTERNET` y `REQUEST_INSTALL_PACKAGES` (fase 14), además de los de avisos y `USE_BIOMETRIC`
+(lo declara `local_auth`). El widget (§5u), el .xlsx (§5s) y el servidor para la PC (§5v) no usan
+paquetes extra.
 Dev: `flutter_test`, `flutter_lints`, `sqflite_common_ffi` (pruebas de BD en la PC),
 `flutter_launcher_icons`. Verifica en pub.dev las versiones actuales compatibles con el Flutter
 instalado antes de fijarlas, y no agregues otras sin justificarlo.
@@ -1253,6 +1261,41 @@ Abraham eligió **"Libre y botón de gasto"**: "Te queda el 62 %", una barra, "L
 - Pruebas con `FakeHomeWidget`; lo de Kotlin se comprueba al compilar el APK en GitHub y en el
   teléfono.
 
+## 5v. Ver y descargar desde la PC por Wi-Fi (fase 25; pedido el 7-dic-2026)
+
+Abraham eligió **"Ver y descargar por Wi-Fi"**: sin internet, sin cuentas ni nube. La PC solo lee;
+no se captura desde ahí.
+
+- **Ajustes > Tu PC > Ver en la PC** abre `PcScreen`: prende un servidor HTTP en el teléfono
+  (`PcServer`, `lib/data/pc_server.dart`, `dart:io`, puerto **8765** o el siguiente libre) y
+  muestra "1. En el navegador de tu PC abre: http://192.168.1.20:8765" (las IPv4 privadas del
+  teléfono, la del Wi-Fi primero; `localNetworkAddresses`) y "2. Escribe este código: 482 913".
+  Sin Wi-Fi lo dice. Mientras está abierta, la pantalla no se apaga (canal
+  `cuentas_claras/screen`, `FLAG_KEEP_SCREEN_ON`); al salir de ella (o si la app se bloquea, §5r)
+  el servidor se apaga y la PC ya no ve nada.
+- **Entrar:** código de 6 dígitos al azar (`Random.secure`), se aceptan espacios. Bien escrito,
+  el navegador recibe una cookie de sesión (`cc`, 32 bytes al azar, `HttpOnly`,
+  `SameSite=Strict`). 5 intentos equivocados cambian el código. "Cambiar código" lo cambia y saca
+  a los navegadores que ya entraron; "Salir" en la página cierra esa sesión. Sin sesión solo se ve
+  la página del código: todo lo demás regresa ahí.
+- **Panel** (HTML hecho a mano sin scripts, `lib/state/pc_page.dart`; claro y oscuro según la
+  PC; todo el texto escapado): lo de $ ("Te queda el X %", libre y próximo cobro, igual que el
+  widget), Tienes, Debes y Neto (con cuentas o deudas), el mes (‹ Anterior · octubre 2026 ·
+  Siguiente ›, `?mes=2026-10`): entró, gastaste, ingresos menos gastos, apartado neto, por
+  categoría principal con su presupuesto y barra, y todos sus movimientos (con la moneda original,
+  §5t); y el año mes por mes con total. Datos de `AppState.pcDashboard`; para ver lo nuevo se
+  recarga la página.
+- **Descargas** (`/descargar?que=…&anio=…`, `AppState.pcDownload`): Excel del año y con todo
+  (§5s), CSV del año y el respaldo `.json` (el mismo de "Guardar respaldo"; descargarlo no cuenta
+  como respaldo hecho en el aviso de 30 días).
+- **Seguridad:** encabezados `Cache-Control: no-store`, `X-Frame-Options: DENY`,
+  `Content-Security-Policy` sin scripts, `Referrer-Policy: no-referrer`. Es HTTP sin cifrar dentro
+  de la red de la casa; en redes públicas no conviene usarlo (se dice en la pantalla). El cuerpo
+  del formulario se lee hasta 2 KB.
+- Pruebas: el servidor de verdad en `127.0.0.1` con puerto libre (código, sesión, descargas, 404,
+  cambiar código, salir, intentos), el HTML (escapado, enlaces) y la pantalla con un servidor
+  falso.
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18
@@ -1314,10 +1357,11 @@ el año en curso). Tabla compacta mes por mes. Tooltips táctiles con montos com
 **Ajustes (engrane de Inicio, §5m):** Categorías (pestañas Gastos/Ingresos/Ahorro; crear, editar, borrar; si
 tiene movimientos se **archiva** en lugar de borrar), meta de ahorro (deslizador 0–50 %), avisos
 ("¿Ya te pagaron?", "Un día antes de cada pago" y "Tarjeta de crédito"), Guardar respaldo (.json),
-Restaurar respaldo (confirmar: reemplaza todo), Exportar a Excel (.csv del año o de todo, UTF-8
-con BOM para que Excel respete acentos), "Último respaldo: hace N días", **Versión y
-actualizaciones** (§5i, con la nota "Tus datos se guardan solo en este teléfono") y, hasta abajo,
-**Borrar datos** (§5j).
+Restaurar respaldo (confirmar: reemplaza todo), Exportar a Excel (libro .xlsx del año o de todo,
+§5s, y .csv del año o de todo, UTF-8 con BOM para que Excel respete acentos), "Último respaldo:
+hace N días", **Seguridad** (bloqueo con huella, §5r), el recordatorio diario y su hora (§5r),
+**Widget** (§5u), **Tu PC** ("Ver en la PC", §5v), **Versión y actualizaciones** (§5i, con la nota
+"Tus datos se guardan solo en este teléfono") y, hasta abajo, **Borrar datos** (§5j).
 
 Diseño: limpio, números grandes y legibles, colores fijos por significado (ingreso verde, gasto
 rojo, fijo azul, variable ámbar, único morado) en claro y oscuro. Pensado para una mano en un
@@ -1330,22 +1374,25 @@ lib/
   main.dart                 abre BD, AppState.init(), runApp
   app.dart                  MaterialApp, tema, localización, AppScope (InheritedNotifier)
   core/      dates.dart  money.dart  recurrence.dart  periods.dart  quincena.dart
-             card_cycles.dart  updates.dart  afore.dart  (puro)
+             card_cycles.dart  updates.dart  afore.dart  currency.dart  (puro)
   data/      models.dart database.dart seed.dart repository.dart backup.dart (CSV)
+             xlsx.dart (escritor .xlsx)  xlsx_report.dart  pc_server.dart
              reminder_scheduler.dart  auto_backup_gateway.dart  file_gateway.dart
-             update_gateway.dart
+             update_gateway.dart  lock_gateway.dart  home_widget_gateway.dart
   state/     app_state.dart  stats.dart  period_stats.dart  quincena_plan.dart  debts.dart
-             card_stats.dart  reminders.dart  accounts.dart  plans.dart  (puros salvo app_state)
+             card_stats.dart  reminders.dart  accounts.dart  plans.dart
+             home_widget_data.dart  pc_page.dart  (puros salvo app_state)
   ui/        home_shell.dart (PageView de 4 pestañas)  theme.dart
              backup_actions.dart  update_actions.dart  reset_actions.dart
              screens/ summary ($), movements_hub (Movimientos | Fijos), movements, recurring,
                       money (Dinero), account, analysis + month_view, settings, debts_view
-                      (banda), savings, categories, debt_detail, card, afore
+                      (banda), savings, categories, debt_detail, card, afore, pc
              sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor,
                       card_cycle_sheet, account_editor, transfer_sheet, plan_sheet,
                       afore_editor
              widgets/ glass, collapsible_section, period_switcher, category_avatar, txn_tile,
-                      charts, common, payment_source_field
+                      charts, common, payment_source_field, lock_gate
+android/…/kotlin/…/  MainActivity.kt (canales)  LibreWidget.kt (widget)
 test/
 ```
 
@@ -1455,6 +1502,28 @@ varios años son pocos miles) y recarga después de cada cambio.
   ya cumplida), pensión con la fórmula de anualidad, "¿y si aportas más?"; datos en ajustes,
   "Borrar todo" los borra y no suman a Tienes ni a Ahorro. Widgets: la banda en Dinero sin y con
   datos, el editor y la pantalla AFORE con sus cifras.
+- Fase 21: recordatorio diario (todos los días de hoy a 35 días, hoy no si ya se registró algo a
+  mano o ya pasó la hora, a la hora elegida, apagado, lo de un fijo no cuenta, tocarlo abre la
+  captura); bloqueo (apagado por defecto, encender con la huella, sin bloqueo en el teléfono no
+  se enciende, 1 minuto / al salir / 5 minutos, el selector de archivos no cuenta, empieza
+  bloqueada al abrir, entrar y quitarlo sin bloqueo en el teléfono, sin doble no hay bloqueo).
+  Widgets: Ajustes (hora y apagado, Seguridad solo con doble), la pantalla de bloqueo que tapa y
+  se quita con la huella.
+- Fase 22: escritor .xlsx (columnas A…AAA, fecha de Excel, CRC-32, zip que se vuelve a leer,
+  partes del libro, tipos y estilos, filtro y panel fijo, nombres de hoja); libro (nombre, año y
+  todo, por mes con totales y %, por categoría en el orden de la app, cuentas y deudas);
+  exportar desde Ajustes. Revisar un ejemplo con openpyxl cuando cambie el escritor.
+- Fase 23: pesos desde otra moneda (redondeo), leer y escribir el tipo de cambio, montos en otra
+  moneda; un gasto en dólares en pesos con lo original y el último tipo de cambio; respaldo;
+  columnas del CSV solo si hacen falta; migración v9→v10. Widgets: captura en dólares (código en
+  el monto, sin tipo de cambio no guarda, "Son $X en pesos", lo recuerda, volver a pesos) y
+  editar uno en euros.
+- Fase 24: texto del widget (sin periodo, sin cifras, te queda, poco, te pasaste), solo se
+  actualiza si cambió, el interruptor de cifras, "+ Gasto" abre la captura.
+- Fase 25: servidor (código, sesión con cookie, panel y descargas, 404, código con espacios, 5
+  intentos, cambiar código y salir, apagado); HTML (escapado, entrada, panel con enlaces);
+  `pcDashboard` y `pcDownload`; pantalla "Ver en la PC" (dirección, código, cambiar, terminar,
+  sin Wi-Fi).
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -1507,8 +1576,8 @@ los datos.
 
 **Cada cuándo se publica (decidido el 7-dic-2026):** Abraham prefiere **actualizaciones grandes**:
 las mejoras se juntan en `main` y se publica una versión solo cuando él lo pide, no después de
-cada fase o arreglo. La 1.7.0 (aún sin publicar) junta la fase 18, el rediseño del selector de
-categorías y las fases 19 y 20.
+cada fase o arreglo. La 1.7.0 (fases 18 a 20 y el selector de categorías) se publicó el
+7-dic-2026. La 1.8.0 (aún sin publicar) junta las fases 21 a 25 (§12).
 
 ## 10. Plan por fases
 
@@ -1537,7 +1606,12 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 17 | Categorías y subcategorías (§5n): esquema v7, captura en 2 toques con recientes, presupuesto por subcategoría, árbol en Categorías, Movimientos y Análisis, CSV | Pruebas de §8 en verde; migración v6→v7 sin perder movimientos; release 1.6.0 |
 | 18 | Cuentas y Dinero (§5o): esquema v8, cuentas manuales con principal, saldo, transferencias (apartado, retiro o neutra), actualizar saldo y rendimiento, lo apartado sin cuenta, barra $ · Movimientos · Dinero · Análisis, Fijos dentro de Movimientos | Pruebas de §8 en verde; migración v7→v8 sin pérdida; release 1.7.0 |
 | 19 | Tarjetas completas (§5p): esquema v9, varias tarjetas y créditos de tienda, compras a meses (una mensualidad por corte) y a abonos, compras por ciclo, mínimo, intereses como gasto y su estimado, "Pagado con" desplegable, un aviso por tarjeta | Pruebas de §8 en verde; migración v8→v9 sin pérdida; va en la siguiente versión grande |
-| 20 | Calculadora de AFORE (§5q): datos del IMSS 2026 y de la reforma hasta 2030, salario base estimado, proyección en pesos de hoy, pensión estimada, "¿y si aportas más?", banda en Dinero y pantalla AFORE | Pruebas de §8 en verde; va en la siguiente versión grande |
+| 20 | Calculadora de AFORE (§5q): datos del IMSS 2026 y de la reforma hasta 2030, salario base estimado, proyección en pesos de hoy, pensión estimada, "¿y si aportas más?", banda en Dinero y pantalla AFORE | Pruebas de §8 en verde; release 1.7.0 |
+| 21 | Recordatorio diario y bloqueo con huella o el bloqueo del teléfono (§5r) | Pruebas de §8 en verde; APK compilado en GitHub |
+| 22 | Exportar a Excel de verdad: libro .xlsx con 4 hojas (§5s) | Pruebas de §8 en verde; ejemplo revisado con openpyxl |
+| 23 | Gastos en otra moneda con tipo de cambio (§5t): esquema v10 | Pruebas de §8 en verde; migración v9→v10 sin pérdida |
+| 24 | Widget de la pantalla de inicio (§5u) | Pruebas de §8 en verde; APK compilado en GitHub |
+| 25 | Ver y descargar desde la PC por Wi-Fi (§5v) | Pruebas de §8 en verde; va en la 1.8.0 |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.
@@ -1584,3 +1658,20 @@ desde el 1-dic-2026.
   captura él en el editor.
 - 20: contestadas (IMSS; saldo aparte; 4 % real; sueldo mensual bruto). Ver §5q.
 
+## 12. Pendientes de "fuera de v1" (pedido el 7-dic-2026, fases 21 a 25)
+
+Mientras publicaba la 1.7.0, Abraham pidió hacer las ideas que estaban "fuera de v1". Respuestas
+(7-dic-2026):
+
+| Fase | Qué | Eligió |
+|---|---|---|
+| 21 | Recordatorio diario y bloqueo (§5r) | Huella o el bloqueo del teléfono (sin PIN propio) |
+| 22 | Exportar .xlsx real (§5s) | (sin pregunta) libro con Movimientos, Por mes, Por categoría y Cuentas y deudas |
+| 23 | Varias monedas (§5t) | Gastos en otra moneda con tipo de cambio que él pone |
+| 24 | Widget (§5u) | "Te queda el X %", lo libre y el botón "+ Gasto" |
+| 25 | Sincronizar con la PC (§5v) | Ver y descargar por Wi-Fi, desde el navegador (solo lectura) |
+
+Todo va en la 1.8.0. Lo de Android (huella, widget, servidor en el teléfono) solo se pudo probar
+compilando en GitHub: hay que revisarlo en el Pura 70 antes de darlo por bueno (que la huella
+aparezca y deje entrar, que el widget se pueda agregar y "+ Gasto" abra la captura, y que la PC
+abra la dirección en la misma red).
