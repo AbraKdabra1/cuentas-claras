@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:cuentas_claras/data/models.dart';
 import 'package:cuentas_claras/state/app_state.dart';
 import 'package:cuentas_claras/state/pc_page.dart';
 import 'package:flutter_test/flutter_test.dart';

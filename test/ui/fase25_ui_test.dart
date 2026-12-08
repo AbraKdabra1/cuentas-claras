@@ -78,7 +78,7 @@ void main() {
       nav.push(
         MaterialPageRoute<void>(
           builder: (_) => PcScreen(
-            start: (_) async => (server: FakePcServer(), addresses: const []),
+            start: (_) async => (server: FakePcServer(), addresses: const <String>[]),
           ),
         ),
       ),
