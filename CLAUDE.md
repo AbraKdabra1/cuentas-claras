@@ -1189,7 +1189,7 @@ Además del CSV (que se queda), Ajustes > Exportar a Excel tiene **"Libro de Exc
   filtro; filas de totales en negritas; anchos de columna. Nombres de hoja sin `[]:*?/\`, de 31
   caracteres como máximo y sin repetir.
 - **Hojas** (`lib/data/xlsx_report.dart`, `XlsxExport`):
-  1. **Movimientos:** las mismas filas y columnas del CSV (`CsvExport.rows`, compartidas), con la
+  1. **Movimientos:** las mismas filas y columnas del CSV (`CsvExport.table`, compartidas), con la
      fecha como fecha y los montos como pesos.
   2. **Por mes:** mes, ingresos, gastos, ingresos menos gastos, % de ahorro (vacío sin ingresos),
      apartado neto (apartados − retiros), gasto fijo, variable y único; fila Total. Del año: sus
