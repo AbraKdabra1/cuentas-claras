@@ -1167,6 +1167,35 @@ BiometricPrompt de AndroidX, sin GMS; `MainActivity` hereda de `FlutterFragmentA
 - Lo de Android va detrás de `LockGateway` (`lib/data/lock_gateway.dart`) para probarlo con un
   doble (`FakeLock`).
 
+## 5s. Exportar a Excel de verdad (.xlsx) (fase 22; pedido el 7-dic-2026)
+
+Además del CSV (que se queda), Ajustes > Exportar a Excel tiene **"Libro de Excel de 2026"** y
+**"Libro de Excel con todo"**: un `.xlsx` real que abre en Excel con formato, sin pasos extra.
+
+- **Escritor propio** (`lib/data/xlsx.dart`, sin dependencias): un .zip (deflate de `dart:io`,
+  CRC-32 propio) con el XML mínimo de Office Open XML: `[Content_Types].xml`, `_rels/.rels`,
+  `xl/workbook.xml` (+ rels), `xl/styles.xml` y una hoja por pestaña con texto en línea
+  (`inlineStr`). Celdas con tipo: texto, número, fecha (`DateTime`, número de serie de Excel con
+  formato `dd/mm/yyyy`), moneda (`Cents`, número con formato `"$"#,##0.00`) y porcentaje
+  (`Percent`, `0.0%`). Encabezado en negritas con fondo verde claro, fijo al desplazar y con
+  filtro; filas de totales en negritas; anchos de columna. Nombres de hoja sin `[]:*?/\`, de 31
+  caracteres como máximo y sin repetir.
+- **Hojas** (`lib/data/xlsx_report.dart`, `XlsxExport`):
+  1. **Movimientos:** las mismas filas y columnas del CSV (`CsvExport.rows`, compartidas), con la
+     fecha como fecha y los montos como pesos.
+  2. **Por mes:** mes, ingresos, gastos, ingresos menos gastos, % de ahorro (vacío sin ingresos),
+     apartado neto (apartados − retiros), gasto fijo, variable y único; fila Total. Del año: sus
+     12 meses; con todo: del primer al último mes con movimientos.
+  3. **Por categoría:** solo gastos; categoría y subcategoría (en el orden de la app) con una
+     columna por mes (del año) o por año (con todo), más Total; fila Total.
+  4. **Cuentas y deudas** (solo si hay): saldo de hoy de cada cuenta activa, "Tienes", lo que
+     falta de cada deuda abierta, "Debes" y "Neto (tienes menos debes)".
+- Nombre: `CuentasClaras-2026.xlsx` o `CuentasClaras-todo-2026-12-07.xlsx`; se guarda con el
+  selector de archivos (`FileGateway`, tipo
+  `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`).
+- Revisado con openpyxl (el formato lo abre Excel); las pruebas descomprimen el archivo y revisan
+  el XML.
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18

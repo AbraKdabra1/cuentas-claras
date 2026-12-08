@@ -5,6 +5,7 @@ import '../core/app_info.dart';
 import '../core/dates.dart';
 import 'models.dart';
 import 'repository.dart';
+import 'xlsx.dart';
 
 String _two(int n) => n.toString().padLeft(2, '0');
 
@@ -58,8 +59,11 @@ abstract final class CsvExport {
     'Cuenta',
   ];
 
-  /// Con `year`, solo ese año; sin él, todo.
-  static String build({
+  /// Filas de movimientos (sin encabezado), ordenadas por fecha, con celdas
+  /// tipadas: la fecha (`DateTime`), los montos ([Cents]), texto y `null`
+  /// (vacía). El CSV y el libro de Excel (§5s) salen de aquí. Con `year`,
+  /// solo ese año; sin él, todo.
+  static List<List<Object?>> rows({
     required Iterable<Txn> txns,
     required Iterable<DebtMove> debtMoves,
     required Iterable<Category> categories,
@@ -92,22 +96,22 @@ abstract final class CsvExport {
 
     bool inYear(DateTime d) => year == null || d.year == year;
 
-    final rows = <(DateTime, int, List<String>)>[
+    final rows = <(DateTime, int, List<Object?>)>[
       for (final t in txns)
         if (inYear(t.date))
           (
             t.date,
             0,
             [
-              toYmd(t.date),
+              t.date,
               t.kind.label,
               t.nature.label,
               catNames(t.categoryId).$1,
               catNames(t.categoryId).$2,
               t.note ?? '',
-              _decimal(t.amountCents),
+              Cents(t.amountCents),
               // Apartados y retiros no son ingreso ni gasto (CLAUDE.md §5c).
-              t.kind.isSavings ? '' : _decimal(t.signedCents),
+              t.kind.isSavings ? null : Cents(t.signedCents),
               recName[t.recurringId] ?? '',
               debtName[t.debtId] ?? '',
               accountOf(t),
@@ -119,14 +123,14 @@ abstract final class CsvExport {
             m.date,
             1,
             [
-              toYmd(m.date),
+              m.date,
               'Deuda',
               m.kind.label,
               '',
               '',
               m.note ?? '',
-              _decimal(m.amountCents.abs()),
-              '',
+              Cents(m.amountCents.abs()),
+              null,
               '',
               debtName[m.debtId] ?? '',
               accountName[m.accountId] ?? '',
@@ -140,14 +144,14 @@ abstract final class CsvExport {
             m.date,
             2,
             [
-              toYmd(m.date),
+              m.date,
               'Cuenta',
               m.kind.label,
               '',
               '',
               m.note ?? '',
-              _decimal(m.amountCents),
-              '',
+              Cents(m.amountCents),
+              null,
               '',
               '',
               accountName[m.accountId] ?? '',
@@ -158,10 +162,38 @@ abstract final class CsvExport {
       final c = a.$1.compareTo(b.$1);
       return c != 0 ? c : a.$2.compareTo(b.$2);
     });
+    return [for (final (_, _, cells) in rows) cells];
+  }
 
+  /// El CSV completo. Con `year`, solo ese año; sin él, todo.
+  static String build({
+    required Iterable<Txn> txns,
+    required Iterable<DebtMove> debtMoves,
+    required Iterable<Category> categories,
+    required Iterable<Recurring> recurring,
+    required Iterable<Debt> debts,
+    Iterable<Account> accounts = const [],
+    Iterable<AccountMove> accountMoves = const [],
+    int? year,
+  }) {
+    String text(Object? cell) => switch (cell) {
+      null => '',
+      DateTime d => toYmd(d),
+      Cents m => _decimal(m.cents),
+      _ => '$cell',
+    };
     final buf = StringBuffer()..write('${header.map(_field).join(',')}\r\n');
-    for (final (_, _, cells) in rows) {
-      buf.write('${cells.map(_field).join(',')}\r\n');
+    for (final cells in rows(
+      txns: txns,
+      debtMoves: debtMoves,
+      categories: categories,
+      recurring: recurring,
+      debts: debts,
+      accounts: accounts,
+      accountMoves: accountMoves,
+      year: year,
+    )) {
+      buf.write('${cells.map((c) => _field(text(c))).join(',')}\r\n');
     }
     return buf.toString();
   }

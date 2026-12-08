@@ -4,6 +4,7 @@ import '../app.dart';
 import '../data/backup.dart';
 import '../data/file_gateway.dart';
 import '../data/repository.dart';
+import '../data/xlsx_report.dart';
 
 void _say(ScaffoldMessengerState messenger, String text) => messenger
   ..hideCurrentSnackBar()
@@ -98,6 +99,25 @@ Future<void> exportCsv(BuildContext context, {int? year}) async {
       ),
     );
     if (saved) _say(messenger, 'Archivo para Excel guardado');
+  } catch (e) {
+    _say(messenger, 'No se pudo exportar. ($e)');
+  }
+}
+
+/// Exporta el libro de Excel (.xlsx) de `year` (o de todo, §5s).
+Future<void> exportXlsx(BuildContext context, {int? year}) async {
+  final state = AppScope.read(context);
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final bytes = state.xlsxBytes(year: year);
+    final saved = await state.whileExternal(
+      () => FileGateway.instance.save(
+        fileName: XlsxExport.suggestedFileName(state.clock(), year: year),
+        bytes: bytes,
+        mimeType: XlsxExport.mimeType,
+      ),
+    );
+    if (saved) _say(messenger, 'Libro de Excel guardado');
   } catch (e) {
     _say(messenger, 'No se pudo exportar. ($e)');
   }

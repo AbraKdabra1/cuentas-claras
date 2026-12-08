@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart'
     show ChangeNotifier, ValueNotifier, listEquals;
@@ -17,6 +18,7 @@ import '../data/models.dart';
 import '../data/reminder_scheduler.dart';
 import '../data/repository.dart';
 import '../data/update_gateway.dart';
+import '../data/xlsx_report.dart';
 import 'accounts.dart';
 import 'card_stats.dart';
 import 'debts.dart';
@@ -866,6 +868,29 @@ class AppState extends ChangeNotifier {
       return false;
     }
   }
+
+  // --------------------------------------------------- libro de Excel (§5s)
+
+  /// El libro de Excel con lo de `year` o, sin él, todo: movimientos, cada
+  /// mes, por categoría y los saldos de hoy de cuentas y deudas.
+  Uint8List xlsxBytes({int? year}) => XlsxExport.bytes(
+    txns: _txns,
+    debtMoves: _debtMoves,
+    categories: _categories,
+    recurring: _recurring,
+    debts: _debts,
+    accounts: _accounts,
+    accountMoves: _accountMoves,
+    accountBalances: {
+      for (final a in activeAccounts) a.id!: accountStatusOf(a).balanceCents,
+    },
+    debtBalances: {
+      for (final d in _debts)
+        if (!d.closed) d.id!: statusOf(d).balanceCents,
+    },
+    today: today,
+    year: year,
+  );
 
   // -------------------------------------------------------- bloqueo (§5r)
 

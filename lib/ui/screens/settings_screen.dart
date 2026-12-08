@@ -306,6 +306,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           header('Exportar a Excel'),
           ListTile(
+            key: const ValueKey('xlsx-year'),
+            leading: const Icon(Icons.grid_on_rounded),
+            title: Text('Libro de Excel de $year'),
+            subtitle: const Text(
+              'Movimientos, cada mes, por categoría y tus cuentas y deudas '
+              '(.xlsx).',
+            ),
+            onTap: () => unawaited(exportXlsx(context, year: year)),
+          ),
+          ListTile(
+            key: const ValueKey('xlsx-all'),
+            leading: const Icon(Icons.grid_view_rounded),
+            title: const Text('Libro de Excel con todo'),
+            subtitle: const Text('Todos los años en un solo archivo (.xlsx).'),
+            onTap: () => unawaited(exportXlsx(context)),
+          ),
+          ListTile(
             leading: const Icon(Icons.table_view_rounded),
             title: Text('Movimientos de $year (.csv)'),
             onTap: () => unawaited(exportCsv(context, year: year)),
