@@ -10,12 +10,12 @@ import '../widgets/category_avatar.dart';
 import '../widgets/charts.dart';
 import '../widgets/collapsible_section.dart';
 import '../widgets/common.dart';
+import '../widgets/glass.dart';
 import '../widgets/period_switcher.dart';
 
-/// "Faltan fijos por $X. Al cerrar el mes quedarían $Y." (mes actual) o
-/// "Fijos del mes…" (meses futuros). Los apartados fijos pendientes también
-/// restan de lo que quedaría para gastar. `null` si no hay fijos pendientes.
-/// Sin "→": no todas las fuentes del teléfono la tienen.
+/// "Con tus fijos pendientes el mes cerraría en ≈ $X." o, en un mes futuro,
+/// "Solo con tus fijos…"; `null` si no hay fijos pendientes. El desglose está
+/// en Fijos (§5w).
 String? projectionText(
   FlowTotals pending,
   int available, {
@@ -25,25 +25,18 @@ String? projectionText(
     return null;
   }
   final left = available + pending.income - pending.expense - pending.saving;
-  final head = futureMonth ? 'Fijos del mes' : 'Faltan fijos';
-  final parts = [
-    if (pending.income > 0) 'entran ${formatMoney(pending.income)}',
-    if (pending.expense > 0) 'salen ${formatMoney(pending.expense)}',
-    if (pending.saving > 0) 'apartas ${formatMoney(pending.saving)}',
-  ];
-  final what = pending.income == 0 && pending.saving == 0
-      ? '$head por ${formatMoney(pending.expense)}'
-      : '$head: ${parts.length == 1 ? parts.single : '${parts.sublist(0, parts.length - 1).join(', ')} y ${parts.last}'}';
-  return '$what. Al cerrar el mes quedarían ${formatMoney(left)}.';
+  return '${futureMonth ? 'Solo con tus fijos' : 'Con tus fijos pendientes'} '
+      // Espacio duro: el monto no se separa de su "≈".
+      'el mes cerraría en ≈\u00A0${formatMoney(left, withCents: false)}.';
 }
 
-/// Análisis > Mes (mes seleccionado): la tarjeta del mes con el % de ahorro
-/// contra la meta y, en bandas plegables, el gasto por tipo y los
-/// presupuestos por categoría (CLAUDE.md §5f y §5g).
+/// Análisis > Mes (mes seleccionado): el balance con el % de ahorro contra la
+/// meta y, en bandas plegables, en qué se fue (por categoría y por tipo)
+/// (CLAUDE.md §5w).
 class MonthView extends StatelessWidget {
   const MonthView({super.key, required this.onShowCategory});
 
-  /// Tocar una categoría abre Movimientos filtrado por ella.
+  /// Abre Movimientos filtrado por una categoría.
   final ValueChanged<int> onShowCategory;
 
   @override
@@ -76,17 +69,17 @@ class MonthView extends StatelessWidget {
                 ),
               ),
               CollapsibleSection(
-                id: Sections.monthByNature,
-                title: 'Gasto por tipo',
-                child: _NatureBreakdown(summary: summary),
-              ),
-              CollapsibleSection(
                 id: Sections.monthByCategory,
                 title: 'Por categoría',
                 child: _CategoryList(
                   rows: categoryGroupSpending(summary, state.categories),
-                  onTap: onShowCategory,
+                  onShow: onShowCategory,
                 ),
+              ),
+              CollapsibleSection(
+                id: Sections.monthByNature,
+                title: 'Gasto por tipo',
+                child: _NatureBreakdown(summary: summary),
               ),
             ],
           ),
@@ -113,6 +106,8 @@ class _Muted extends StatelessWidget {
   }
 }
 
+/// El balance del mes: una cifra grande, lo que entró, salió y se apartó, y
+/// dos frases (cuánto de lo que entró se fue y cómo va el ahorro).
 class _MainCard extends StatelessWidget {
   const _MainCard({
     required this.summary,
@@ -138,136 +133,108 @@ class _MainCard extends StatelessWidget {
     final metGoal = savings != null && savings * 100 >= goalPercent;
     final netSaved = summary.netSaved;
 
-    return Card.filled(
+    return GlassCard(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              // Con apartados, lo disponible ya no incluye lo ahorrado.
-              netSaved == 0 ? 'Disponible' : 'Disponible para gastar',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: scheme.onSurfaceVariant,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Balance del mes',
+            style: theme.textTheme.labelLarge?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              formatMoneyShort(available),
+              style: theme.textTheme.displaySmall?.copyWith(
+                color: available < 0 ? colors.expense : scheme.onSurface,
+                fontWeight: FontWeight.w600,
+                fontFeatures: kTabularFigures,
               ),
             ),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                formatMoney(available),
-                style: theme.textTheme.displaySmall?.copyWith(
-                  color: available < 0 ? colors.expense : scheme.onSurface,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: kTabularFigures,
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: AmountStat(
+                  label: 'Entró',
+                  cents: summary.income,
+                  color: colors.income,
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: AmountStat(
-                    label: 'Ingresos',
-                    cents: summary.income,
-                    color: colors.income,
-                  ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: AmountStat(
+                  label: 'Salió',
+                  cents: summary.expense,
+                  color: scheme.onSurface,
                 ),
+              ),
+              if (netSaved != 0) ...[
                 const SizedBox(width: 12),
                 Expanded(
                   child: AmountStat(
-                    label: 'Gastos',
-                    cents: summary.expense,
-                    color: colors.expense,
+                    label: netSaved > 0 ? 'Apartaste' : 'Retiraste',
+                    cents: netSaved.abs(),
+                    color: colors.saving,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (spent == null)
+            Text('Aún no registras ingresos este mes.', style: muted)
+          else ...[
+            RoundedProgress(
+              value: spent,
+              color: spent > 1
+                  ? colors.expense
+                  : spent >= 0.8
+                  ? colors.variable
+                  : colors.income,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              spent > 1
+                  ? 'Has gastado ${formatPercent(spent)} de lo que entró: '
+                        'más de lo que entró'
+                  : 'Has gastado el ${formatPercent(spent)} de lo que entró',
+              style: muted,
+            ),
+          ],
+          if (savings != null) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                if (metGoal) ...[
+                  Icon(
+                    Icons.check_circle_rounded,
+                    size: 18,
+                    color: colors.income,
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Expanded(
+                  child: Text(
+                    'Ahorro: ${formatPercent(savings)} · meta $goalPercent %',
+                    style: savings < 0
+                        ? muted?.copyWith(color: colors.expense)
+                        : muted,
                   ),
                 ),
               ],
             ),
-            if (netSaved != 0) ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Icon(Icons.savings_rounded, size: 20, color: colors.saving),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      netSaved > 0
-                          ? 'Apartaste ${formatMoney(netSaved)} para tu ahorro'
-                          : 'Retiraste ${formatMoney(-netSaved)} de tu ahorro',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colors.saving,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 16),
-            if (spent == null)
-              Text('Aún no registras ingresos este mes.', style: muted)
-            else ...[
-              RoundedProgress(
-                value: spent,
-                color: spent > 1
-                    ? colors.expense
-                    : spent >= 0.8
-                    ? colors.variable
-                    : colors.income,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                spent > 1
-                    ? 'Has gastado ${formatPercent(spent)} de lo que entró: '
-                          'más de lo que entró'
-                    : 'Has gastado el ${formatPercent(spent)} de lo que entró',
-                style: muted,
-              ),
-            ],
-            if (savings != null) ...[
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Icon(
-                    metGoal ? Icons.check_circle_rounded : Icons.flag_outlined,
-                    size: 20,
-                    color: metGoal ? colors.income : scheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      netSaved > 0
-                          ? 'Ahorro: ${formatPercent(savings)} con lo apartado '
-                                '· meta $goalPercent %'
-                          : 'Ahorro: ${formatPercent(savings)} · meta '
-                                '$goalPercent %',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: savings < 0 ? colors.expense : null,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            if (projection != null) ...[
-              const Divider(height: 24),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.event_repeat_rounded,
-                    size: 20,
-                    color: colors.fixed,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(projection!, style: theme.textTheme.bodyMedium),
-                  ),
-                ],
-              ),
-            ],
           ],
-        ),
+          if (projection case final p?) ...[
+            const SizedBox(height: 4),
+            Text(p, style: muted),
+          ],
+        ],
       ),
     );
   }
@@ -312,7 +279,7 @@ class _NatureBreakdown extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(child: Text(n.label)),
                 Text(
-                  formatMoney(summary.expenseByNature[n]!),
+                  formatMoneyShort(summary.expenseByNature[n]!),
                   style: const TextStyle(fontFeatures: kTabularFigures),
                 ),
                 SizedBox(
@@ -333,163 +300,250 @@ class _NatureBreakdown extends StatelessWidget {
   }
 }
 
-class _CategoryList extends StatelessWidget {
-  const _CategoryList({required this.rows, required this.onTap});
+/// Las categorías principales, de la que más gastó a la que menos. Tocar una
+/// con subcategorías las despliega; una sin ellas abre sus movimientos (§5w).
+class _CategoryList extends StatefulWidget {
+  const _CategoryList({required this.rows, required this.onShow});
 
   final List<CategoryGroupSpend> rows;
-  final ValueChanged<int> onTap;
+  final ValueChanged<int> onShow;
+
+  @override
+  State<_CategoryList> createState() => _CategoryListState();
+}
+
+class _CategoryListState extends State<_CategoryList> {
+  final _open = <int>{};
 
   @override
   Widget build(BuildContext context) {
-    if (rows.isEmpty) return const _Muted('Sin gastos este mes.');
-    final theme = Theme.of(context);
-    final colors = context.appColors;
-    final muted = theme.colorScheme.onSurfaceVariant;
-    Widget row(
-      Category c,
-      int spent,
-      int? budget, {
-      required bool sub,
-      bool group = false,
-    }) => InkWell(
-      onTap: () => onTap(c.id!),
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: EdgeInsets.only(top: sub ? 4 : 8, bottom: sub ? 4 : 8),
-        child: _categoryRow(
-          c,
-          spent,
-          budget,
-          theme,
-          colors,
-          muted,
-          sub: sub,
-          group: group,
-        ),
-      ),
-    );
-    // Cada principal con su total (y la suma de los presupuestos de sus
-    // subcategorías) y, debajo, sus subcategorías (§5n).
+    if (widget.rows.isEmpty) return const _Muted('Sin gastos este mes.');
     return Column(
-      children: [
-        for (final g in rows) ...[
-          row(
-            g.category,
-            g.spent,
-            g.budget,
-            sub: false,
-            group: g.subs.isNotEmpty,
-          ),
-          for (final r in g.subs)
-            row(r.category, r.spent, r.category.budgetCents, sub: true),
-        ],
-      ],
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [for (final g in widget.rows) _group(context, g)],
     );
   }
 
-  Widget _categoryRow(
-    Category category,
-    int spent,
-    int? budget,
-    ThemeData theme,
-    AppColors colors,
-    Color muted, {
-    required bool sub,
-    bool group = false,
-  }) {
-    final level = budget == null ? null : budgetLevel(spent, budget);
-    final barColor = switch (level) {
-      BudgetLevel.over => colors.expense,
-      BudgetLevel.warning => colors.variable,
-      _ => colors.income,
-    };
-    // Las subcategorías van sangradas y un poco más chicas.
-    final indent = sub ? 44.0 : 0.0;
-    final avatar = sub ? 24.0 : 32.0;
-    // Las barras empiezan donde empieza el nombre.
-    final barIndent = avatar + 12;
-    return Padding(
-      padding: EdgeInsets.only(left: indent),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // El monto se encoge si no cabe (en la subcategoría hay menos
-          // ancho) y el nombre conserva al menos 56 dp.
-          LayoutBuilder(
-            builder: (context, box) {
-              final moneyMax = box.maxWidth - avatar - 12 - 8 - 56;
-              return Row(
-              children: [
-                CategoryAvatar(category: category, size: avatar),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    category.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: sub ? theme.textTheme.bodyMedium : null,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: moneyMax > 0 ? moneyMax : 0.0,
-                  ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerRight,
-                    child: Text.rich(
-                      TextSpan(
-                        text: formatMoney(spent),
-                        style: TextStyle(
-                          fontFeatures: kTabularFigures,
-                          fontSize: sub
-                              ? theme.textTheme.bodyMedium?.fontSize
-                              : null,
+  Widget _group(BuildContext context, CategoryGroupSpend g) {
+    final id = g.category.id!;
+    if (g.subs.isEmpty) {
+      return _CategoryRow(
+        category: g.category,
+        spent: g.spent,
+        budget: g.budget,
+        onTap: () => widget.onShow(id),
+      );
+    }
+    final open = _open.contains(id);
+    final over = [
+      for (final s in g.subs)
+        if (s.category.budgetCents case final b? when s.spent > b)
+          (name: s.category.name, cents: s.spent - b),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _CategoryRow(
+          category: g.category,
+          spent: g.spent,
+          budget: g.budget,
+          budgetedSpent: g.budgetedSpent,
+          open: open,
+          // Desplegada, ya lo dice su subcategoría.
+          warning: switch (over) {
+            _ when open => null,
+            [] => null,
+            [final one] =>
+              'Te pasaste ${formatMoneyShort(one.cents)} en ${one.name}',
+            _ => 'Te pasaste en ${over.length} subcategorías',
+          },
+          onTap: () => setState(() => open ? _open.remove(id) : _open.add(id)),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          alignment: Alignment.topCenter,
+          child: !open
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.only(left: 44, bottom: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final s in g.subs)
+                        _CategoryRow(
+                          category: s.category,
+                          spent: s.spent,
+                          budget: s.category.budgetCents,
+                          sub: true,
+                          onTap: () => widget.onShow(s.category.id!),
                         ),
-                        children: [
-                          if (budget != null)
-                            TextSpan(
-                              text:
-                                  ' de ${formatMoney(budget, withCents: false)}',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: muted,
-                              ),
-                            ),
-                        ],
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: () => widget.onShow(id),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          child: Text(
+                            'Ver los movimientos de ${g.category.name}',
+                          ),
+                        ),
                       ),
-                      maxLines: 1,
-                    ),
+                    ],
                   ),
                 ),
-              ],
-            );
-            },
-          ),
-          if (budget != null) ...[
-            const SizedBox(height: 6),
-            Padding(
-              padding: EdgeInsets.only(left: barIndent),
-              child: RoundedProgress(
-                value: budget == 0 ? 1 : spent / budget,
-                color: barColor,
-                height: sub ? 4 : 6,
-              ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Una categoría: ícono, nombre, gasto y, con presupuesto, "de $X" y su
+/// barra. En una principal con subcategorías el presupuesto solo pinta la
+/// barra (el detalle está al desplegarla).
+class _CategoryRow extends StatelessWidget {
+  const _CategoryRow({
+    required this.category,
+    required this.spent,
+    required this.budget,
+    required this.onTap,
+    this.budgetedSpent,
+    this.open,
+    this.warning,
+    this.sub = false,
+  });
+
+  final Category category;
+  final int spent;
+  final int? budget;
+
+  /// Solo en grupos: lo que cuenta contra el presupuesto.
+  final int? budgetedSpent;
+
+  /// Solo en grupos: desplegado o no.
+  final bool? open;
+
+  /// "Te pasaste $35 en Restaurantes" (grupos).
+  final String? warning;
+  final bool sub;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = context.appColors;
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final group = open != null;
+    final counted = budgetedSpent ?? spent;
+    final b = budget;
+    final level = b == null ? null : budgetLevel(counted, b);
+    final avatar = sub ? 28.0 : 32.0;
+    final alert =
+        warning ??
+        (!group && level == BudgetLevel.over
+            ? 'Te pasaste ${formatMoneyShort(spent - b!)}'
+            : null);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: sub ? 6 : 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // El monto se encoge si no cabe y el nombre conserva al menos
+            // 56 dp.
+            LayoutBuilder(
+              builder: (context, box) {
+                final moneyMax =
+                    box.maxWidth - avatar - 12 - 8 - 56 - (group ? 24 : 0);
+                return Row(
+                  children: [
+                    CategoryAvatar(category: category, size: avatar),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        category.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: sub
+                            ? theme.textTheme.bodyMedium
+                            : theme.textTheme.bodyLarge,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: moneyMax > 0 ? moneyMax : 0.0,
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text.rich(
+                          TextSpan(
+                            text: formatMoneyShort(spent),
+                            style:
+                                (sub
+                                        ? theme.textTheme.bodyMedium
+                                        : theme.textTheme.titleMedium)
+                                    ?.copyWith(fontFeatures: kTabularFigures),
+                            children: [
+                              if (b != null && !group)
+                                TextSpan(
+                                  text:
+                                      ' de ${formatMoney(b, withCents: false)}',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: muted,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          maxLines: 1,
+                        ),
+                      ),
+                    ),
+                    if (group)
+                      AnimatedRotation(
+                        turns: open! ? 0 : -0.25,
+                        duration: const Duration(milliseconds: 200),
+                        child: Icon(
+                          Icons.expand_more_rounded,
+                          color: muted,
+                          semanticLabel: open!
+                              ? 'Ocultar subcategorías'
+                              : 'Ver subcategorías',
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
-            // "Te pasaste" en la subcategoría que se pasó; el grupo solo pinta
-            // su barra de rojo (menos cifras).
-            if (level == BudgetLevel.over && !group)
+            if (b != null)
               Padding(
-                padding: EdgeInsets.only(left: barIndent, top: 4),
+                // La barra empieza donde empieza el nombre.
+                padding: EdgeInsets.only(left: avatar + 12, top: 8),
+                child: RoundedProgress(
+                  value: b == 0 ? 1 : counted / b,
+                  color: switch (level) {
+                    BudgetLevel.over => colors.expense,
+                    BudgetLevel.warning => colors.variable,
+                    _ => colors.income,
+                  },
+                  height: sub ? 4 : 6,
+                ),
+              ),
+            if (alert != null)
+              Padding(
+                padding: EdgeInsets.only(left: avatar + 12, top: 4),
                 child: Text(
-                  'Te pasaste por ${formatMoney(spent - budget)}',
+                  alert,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.expense,
                   ),
                 ),
               ),
           ],
-        ],
+        ),
       ),
     );
   }

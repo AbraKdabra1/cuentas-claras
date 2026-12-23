@@ -106,7 +106,7 @@ void main() {
         388470,
         futureMonth: false,
       ),
-      r'Faltan fijos por $219.00. Al cerrar el mes quedarían $3,665.70.',
+      'Con tus fijos pendientes el mes cerraría en ≈\u00A0\$3,666.',
     );
     expect(
       projectionText(
@@ -114,8 +114,7 @@ void main() {
         388470,
         futureMonth: false,
       ),
-      r'Faltan fijos: entran $15,000.00 y salen $219.00. Al cerrar el mes '
-      r'quedarían $18,665.70.',
+      'Con tus fijos pendientes el mes cerraría en ≈\u00A0\$18,666.',
     );
     expect(
       projectionText(
@@ -123,8 +122,7 @@ void main() {
         0,
         futureMonth: true,
       ),
-      r'Fijos del mes: entran $15,000.00. Al cerrar el mes quedarían '
-      r'$15,000.00.',
+      'Solo con tus fijos el mes cerraría en ≈\u00A0\$15,000.',
     );
   });
 
@@ -159,13 +157,24 @@ void main() {
     expect(inMonth(r'$3,884.70'), findsOneWidget);
     expect(inMonth('Has gastado el 74 % de lo que entró'), findsOneWidget);
     expect(inMonth('Ahorro: 26 % · meta 20 %'), findsOneWidget);
+    // Faltan Netflix (mañana) y el sueldo del 31, que aún no se cobra.
     expect(
-      inMonth(
-        r'Faltan fijos: entran $15,000.00 y salen $219.00. Al cerrar el mes '
-        r'quedarían $18,665.70.',
-      ),
+      inMonth('Con tus fijos pendientes el mes cerraría en ≈\u00A0\$18,666.'),
       findsOneWidget,
     );
+
+    // Por categoría: solo las principales, y la que se pasó lo dice (§5w).
+    await scrollDown(tester, inMonth(r'Te pasaste $70 en Restaurantes'), 300);
+    expect(inMonth('Comida'), findsOneWidget);
+    expect(inMonth('Restaurantes'), findsNothing);
+    // Transporte: con presupuesto y sin gasto. Desplegado, su subcategoría.
+    await tapAndSettle(tester, inMonth('Transporte'));
+    expect(inMonth(r'$0 de $1,000'), findsOneWidget);
+    // Comida desplegada: Restaurantes $570 de $500, dicho una sola vez.
+    await tapAndSettle(tester, inMonth('Comida'));
+    expect(inMonth(r'$570 de $500'), findsOneWidget);
+    expect(inMonth(r'Te pasaste $70'), findsOneWidget);
+    expect(inMonth(r'Te pasaste $70 en Restaurantes'), findsNothing);
 
     // Gasto por tipo: la barra apilada se dibuja (cada parte con alto).
     await scrollDown(tester, inMonth('76 %'), 300); // fijo
@@ -177,13 +186,6 @@ void main() {
     for (final e in parts.evaluate()) {
       expect(tester.getSize(find.byWidget(e.widget)).height, 14);
     }
-    await scrollDown(tester, inMonth('Te pasaste por \$70.00'), 300);
-    // Transporte público: con presupuesto y sin gasto (y su grupo,
-    // Transporte, con la suma de los presupuestos de sus subcategorías).
-    expect(inMonth(r'$0.00 de $1,000'), findsNWidgets(2));
-    // Comida: Restaurantes $570 de $500 (el grupo no repite "Te pasaste").
-    expect(inMonth('Comida'), findsOneWidget);
-    expect(inMonth('Te pasaste por \$70.00'), findsOneWidget);
   });
 
   testWidgets('una categoría de Análisis > Mes abre Movimientos filtrado', (
@@ -191,7 +193,9 @@ void main() {
   ) async {
     final state = await pumpApp(tester, seed: seedMonth);
     await tapAndSettle(tester, navItem('Análisis'));
-    await scrollDown(tester, inMonth('Restaurantes'), 300);
+    // Tocar una principal la despliega; tocar su subcategoría, la abre.
+    await scrollDown(tester, inMonth('Comida'), 300);
+    await tapAndSettle(tester, inMonth('Comida'));
     await tapAndSettle(tester, inMonth('Restaurantes'));
     expect(state.filter.categoryId, categoryId(state, 'Restaurantes'));
     expect(textIn(MovementsScreen, 'Tacos'), findsOneWidget);
@@ -201,7 +205,8 @@ void main() {
   testWidgets('las bandas se pliegan y lo recuerdan', (tester) async {
     final state = await pumpApp(tester, seed: seedMonth);
     await tapAndSettle(tester, navItem('Análisis'));
-    expect(inMonth('Fijo'), findsOneWidget);
+    // Está debajo de Por categoría.
+    await scrollDown(tester, inMonth('Fijo'), 300);
 
     await tapAndSettle(tester, inMonth('Gasto por tipo'));
     expect(inMonth('Fijo'), findsNothing);
@@ -225,10 +230,7 @@ void main() {
     );
     expect(state.month, d(2026, 11, 1));
     expect(
-      inMonth(
-        r'Fijos del mes: entran $30,000.00 y salen $8,719.00. Al cerrar el '
-        r'mes quedarían $21,281.00.',
-      ),
+      inMonth('Solo con tus fijos el mes cerraría en ≈\u00A0\$21,281.'),
       findsOneWidget,
     );
   });

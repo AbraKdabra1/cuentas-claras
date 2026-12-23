@@ -195,10 +195,11 @@ class _StatementCard extends StatelessWidget {
       case CycleState.due:
         lines = [
           Text(
-            'Paga ${formatMoney(st.pending)}',
+            'Paga ${formatMoneyShort(st.pending)}',
             style: theme.textTheme.headlineMedium?.copyWith(
               fontWeight: FontWeight.w600,
-              color: colors.expense,
+              // Rojo solo si ya se venció (§5w).
+              color: st.dueDate.isBefore(today) ? colors.expense : null,
               fontFeatures: kTabularFigures,
             ),
           ),
@@ -320,7 +321,7 @@ class _OpenCycleCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Llevas ${formatMoney(open.estimate)}',
+              'Llevas ${formatMoneyShort(open.estimate)}',
               style: theme.textTheme.titleLarge?.copyWith(
                 fontFeatures: kTabularFigures,
               ),
@@ -403,7 +404,10 @@ class _InterestCard extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.percent_rounded, color: theme.colorScheme.error),
+            Icon(
+              Icons.percent_rounded,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -437,7 +441,8 @@ class _PurchasesSection extends StatelessWidget {
         CycleState.due =>
           'Por pagar antes del ${formatDayMonthShort(c.dueDate, today)}',
         CycleState.paid => 'Pagado · corte del $cut',
-        CycleState.included => 'Incluido en el siguiente corte · corte del $cut',
+        CycleState.included =>
+          'Incluido en el siguiente corte · corte del $cut',
         CycleState.uncaptured => 'Corte del $cut · por capturar',
         CycleState.open => 'Corte del $cut',
       };

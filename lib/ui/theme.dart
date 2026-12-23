@@ -11,14 +11,12 @@ const double kGlassRadius = 24;
 
 /// Relleno translúcido de los paneles de cristal (CLAUDE.md §5k): blanco
 /// lechoso en claro, un velo apenas claro en oscuro.
-Color glassFill(Brightness b) => Colors.white.withValues(
-  alpha: b == Brightness.dark ? 0.08 : 0.55,
-);
+Color glassFill(Brightness b) =>
+    Colors.white.withValues(alpha: b == Brightness.dark ? 0.09 : 0.78);
 
 /// Borde fino y claro de los paneles de cristal.
-Color glassBorder(Brightness b) => Colors.white.withValues(
-  alpha: b == Brightness.dark ? 0.14 : 0.80,
-);
+Color glassBorder(Brightness b) =>
+    Colors.white.withValues(alpha: b == Brightness.dark ? 0.14 : 0.80);
 
 /// Tema de la app. El cristal tipo iOS (§5k) sale de aquí y de
 /// `widgets/glass.dart`: barras y fondos transparentes sobre

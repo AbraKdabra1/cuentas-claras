@@ -33,7 +33,7 @@ class GlassBackground extends StatelessWidget {
               shape: BoxShape.circle,
               gradient: RadialGradient(
                 colors: [
-                  color.withValues(alpha: (dark ? 0.32 : 0.30) * scale),
+                  color.withValues(alpha: (dark ? 0.16 : 0.12) * scale),
                   color.withValues(alpha: 0),
                 ],
               ),
@@ -137,8 +137,10 @@ class GlassCard extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            base.withValues(alpha: dark ? 0.16 : 0.62),
-            base.withValues(alpha: dark ? 0.06 : 0.34),
+            // Con `tint`, el color apenas asoma; sin él, casi opaco para que
+            // el texto se lea sin competir con el fondo (§5w).
+            base.withValues(alpha: dark ? 0.12 : (tint == null ? 0.86 : 0.20)),
+            base.withValues(alpha: dark ? 0.07 : (tint == null ? 0.70 : 0.12)),
           ],
         ),
         border: Border.all(color: glassBorder(brightness)),
@@ -194,10 +196,8 @@ class GlassButton extends StatelessWidget {
           const SizedBox(width: 8),
           Text(
             label,
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              color: scheme.primary,
-              fontWeight: FontWeight.w600,
-            ),
+            style: Theme.of(context).textTheme.labelLarge
+                ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
           ),
         ],
       ),

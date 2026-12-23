@@ -102,8 +102,7 @@ void main() {
           388470,
           futureMonth: false,
         ),
-        r'Faltan fijos: entran $15,000.00, salen $219.00 y apartas '
-        r'$2,000.00. Al cerrar el mes quedarían $16,665.70.',
+        'Con tus fijos pendientes el mes cerraría en ≈\u00A0\$16,666.',
       );
       expect(
         projectionText(
@@ -111,8 +110,7 @@ void main() {
           100000,
           futureMonth: true,
         ),
-        r'Fijos del mes: apartas $2,000.00. Al cerrar el mes quedarían '
-        r'-$1,000.00.',
+        'Solo con tus fijos el mes cerraría en ≈\u00A0-\$1,000.',
       );
     });
   });

@@ -8,18 +8,9 @@ Finder inSettings(String text) => textIn(SettingsScreen, text);
 void main() {
   testWidgets('Ajustes: avisos y respaldo automático', (tester) async {
     final state = await pumpApp(tester);
-    await openTab(tester, 'Ajustes');
-    // Arriba están el recordatorio diario y su hora (§5r).
-    await scrollDown(tester, inSettings('¿Ya te pagaron?'), 100);
-    await tester.pumpAndSettle();
+    await openSettingsPage(tester, 'Avisos');
     expect(inSettings('¿Ya te pagaron?'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(SettingsScreen),
-        matching: find.text('Un día antes de cada pago', skipOffstage: false),
-      ),
-      findsOneWidget,
-    );
+    expect(inSettings('Un día antes de cada pago'), findsOneWidget);
 
     await tapAndSettle(tester, inSettings('¿Ya te pagaron?'));
     expect(state.remindPayday, isFalse);
@@ -34,7 +25,7 @@ void main() {
       findsOneWidget,
     );
 
-    await scrollDown(tester, inSettings('Respaldo automático semanal'), 300);
+    await openSettingsPage(tester, 'Respaldo');
     expect(
       inSettings(
         'En Descargas/Cuentas Claras (se queda en el teléfono). Aún no se '

@@ -119,7 +119,7 @@ class DebtDetailScreen extends StatelessWidget {
             title: const Text('Saldo inicial'),
             subtitle: Text(formatDateLong(debt.openingDate, today)),
             trailing: Text(
-              formatMoney(debt.openingCents),
+              formatMoneyShort(debt.openingCents),
               style: const TextStyle(fontFeatures: kTabularFigures),
             ),
           ),
@@ -177,9 +177,9 @@ class _Header extends StatelessWidget {
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
-              formatMoney(balance.abs()),
+              formatMoneyShort(balance.abs()),
               style: theme.textTheme.displaySmall?.copyWith(
-                color: balance > 0 ? colors.expense : colors.income,
+                color: balance > 0 ? null : colors.income,
                 fontWeight: FontWeight.w600,
                 fontFeatures: kTabularFigures,
               ),
@@ -192,20 +192,20 @@ class _Header extends StatelessWidget {
           const SizedBox(height: 4),
           if (!isCard)
             Text(
-              'Pagado ${formatMoney(s.paidCents)} de '
-              '${formatMoney(d.openingCents + s.chargedCents)}',
+              'Pagado ${formatMoneyShort(s.paidCents)} de '
+              '${formatMoneyShort(d.openingCents + s.chargedCents)}',
               style: muted,
             )
           else if (limit != null)
             Text(
-              'Límite ${formatMoney(limit)} · disponible '
-              '${formatMoney(limit - balance)}',
+              'Límite ${formatMoneyShort(limit)} · disponible '
+              '${formatMoneyShort(limit - balance)}',
               style: muted,
             ),
           if (plan != null && next != null)
             Text(
               'Próximo pago: ${relativeDayLabel(next, today).toLowerCase()} · '
-              '${formatMoney(plan.amountCents)}',
+              '${formatMoneyShort(plan.amountCents)}',
               style: muted,
             ),
         ],
@@ -330,7 +330,7 @@ class _PlanTile extends StatelessWidget {
       title: Text(plan.name),
       subtitle: Text(
         '${describeFrequency(plan.frequency, plan.day, plan.startDate, short: true)}'
-        ' · ${formatMoney(plan.amountCents)}'
+        ' · ${formatMoneyShort(plan.amountCents)}'
         '${end == null ? '' : ' · hasta el ${formatDateLong(end, today)}'}',
       ),
       trailing: const Icon(Icons.chevron_right_rounded),
@@ -403,10 +403,10 @@ class _EntryTile extends StatelessWidget {
     final day = relativeDayLabel(entry.date, state.today);
     final effect = entry.effectCents;
     final trailing = Text(
-      formatMoney(effect, signed: true),
+      formatMoneyShort(effect, signed: true),
       style: Theme.of(context).textTheme.titleSmall?.copyWith(
         // Bajar la deuda es bueno (verde); subirla, rojo.
-        color: effect < 0 ? colors.income : colors.expense,
+        color: effect < 0 ? colors.income : null,
         fontFeatures: kTabularFigures,
       ),
     );

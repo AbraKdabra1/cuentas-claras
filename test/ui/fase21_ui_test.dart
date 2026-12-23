@@ -1,4 +1,5 @@
 import 'package:cuentas_claras/data/lock_gateway.dart';
+import 'package:cuentas_claras/data/models.dart';
 import 'package:cuentas_claras/data/repository.dart';
 import 'package:cuentas_claras/state/reminders.dart';
 import 'package:cuentas_claras/ui/screens/settings_screen.dart';
@@ -13,13 +14,10 @@ import '../support/harness.dart';
 void main() {
   testWidgets('recordatorio diario en Ajustes: hora y apagado', (tester) async {
     final state = await pumpApp(tester);
-    await openTab(tester, 'Ajustes');
+    await openSettingsPage(tester, 'Avisos');
     final daily = find.byKey(const ValueKey('daily-switch'));
-    await scrollDown(tester, daily, 200);
     expect(
-      find.text(
-        'A las 21:00 todos los días, solo si ese día no registraste nada.',
-      ),
+      find.text('A las 21:00, si ese día no registraste nada.'),
       findsOneWidget,
     );
     final time = find.byKey(const ValueKey('daily-time'));
@@ -47,13 +45,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SettingsScreen), findsNothing);
     expect(find.byType(TxnEditorSheet), findsOneWidget);
-    expect(find.text('Nuevo gasto'), findsOneWidget);
+    expect(captureKind(tester), TxnKind.expense);
   });
 
-  testWidgets('sin con qué bloquear no aparece Seguridad', (tester) async {
+  testWidgets('sin con qué bloquear no aparece el bloqueo', (tester) async {
     await pumpApp(tester);
-    await openTab(tester, 'Ajustes');
-    expect(find.text('Seguridad'), findsNothing);
+    await openSettingsPage(tester, 'Seguridad y widget');
+    expect(find.byKey(const ValueKey('widget-amounts')), findsOneWidget);
     expect(find.byKey(const ValueKey('lock-switch')), findsNothing);
   });
 
@@ -62,10 +60,8 @@ void main() {
     var now = DateTime(2026, 10, 19, 10);
     final lock = FakeLock();
     final state = await pumpApp(tester, clock: () => now, lock: lock);
-    await openTab(tester, 'Ajustes');
+    await openSettingsPage(tester, 'Seguridad y widget');
     final sw = find.byKey(const ValueKey('lock-switch'));
-    await scrollDown(tester, sw, 200);
-    expect(find.text('Seguridad'), findsOneWidget);
 
     await tapAndSettle(tester, sw);
     expect(state.lockEnabled, isTrue);

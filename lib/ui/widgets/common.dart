@@ -113,7 +113,7 @@ class ErrorText extends StatelessWidget {
   }
 }
 
-/// Etiqueta y monto destacado ("Ingresos / $12,500.00"). El monto se encoge si
+/// Etiqueta y monto destacado ("Entró / $12,500"). El monto se encoge si
 /// no cabe.
 class AmountStat extends StatelessWidget {
   const AmountStat({
@@ -145,7 +145,7 @@ class AmountStat extends StatelessWidget {
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
           child: Text(
-            formatMoney(cents),
+            formatMoneyShort(cents),
             style: theme.textTheme.titleMedium?.copyWith(
               color: color,
               fontWeight: FontWeight.w600,

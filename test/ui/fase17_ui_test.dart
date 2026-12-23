@@ -65,7 +65,7 @@ void main() {
 
     // Al editar, su grupo sale abierto con la subcategoría elegida.
     await openTab(tester, 'Movimientos');
-    await tapAndSettle(tester, textIn(MovementsScreen, r'-$80.00'));
+    await tapAndSettle(tester, textIn(MovementsScreen, r'-$80'));
     expect(inSheet('Renta'), findsOneWidget);
     final despensa = tester.widget<CategoryTile>(
       find.widgetWithText(CategoryTile, 'Despensa'),
@@ -97,8 +97,10 @@ void main() {
     );
     await openTab(tester, 'Movimientos');
     await tapAndSettle(tester, find.byTooltip('Filtrar por categoría'));
-    // Cada principal con sus subcategorías debajo.
-    expect(find.text('Despensa'), findsOneWidget);
+    // Cada principal con sus subcategorías debajo (y "Despensa" también en
+    // el renglón de su movimiento).
+    expect(find.widgetWithText(ListTile, 'Hogar'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Despensa'), findsNWidgets(2));
     await tapAndSettle(tester, find.text('Hogar'));
     expect(state.filter.categoryId, categoryId(state, 'Hogar'));
     expect(textIn(MovementsScreen, 'Súper'), findsOneWidget);
@@ -107,7 +109,7 @@ void main() {
 
     // Una subcategoría sola.
     await tapAndSettle(tester, find.byTooltip('Filtrar por categoría'));
-    await tapAndSettle(tester, find.text('Luz'));
+    await tapAndSettle(tester, find.text('Luz').last);
     expect(textIn(MovementsScreen, 'Súper'), findsNothing);
     expect(textIn(MovementsScreen, 'Recibo de luz'), findsOneWidget);
     expect(textIn(MovementsScreen, 'Hogar › Luz'), findsOneWidget);
@@ -133,8 +135,7 @@ void main() {
         txn(s, date: d(2026, 10, 18), cents: 9900, category: 'Despensa'),
       ),
     );
-    await openTab(tester, 'Ajustes');
-    await tapAndSettle(tester, find.widgetWithText(ListTile, 'Categorías'));
+    await openSettingsPage(tester, 'Categorías y presupuestos');
     expect(find.byType(CategoriesScreen), findsOneWidget);
     expect(find.text('7 subcategorías'), findsOneWidget); // Hogar
 
@@ -147,17 +148,17 @@ void main() {
     );
     await tapAndSettle(tester, find.text('Guardar categoría'));
     expect(find.text('Subcategoría creada'), findsOneWidget);
-    expect(state.categoryLabel(categoryId(state, 'Predial')), 'Hogar › Predial');
+    expect(
+      state.categoryLabel(categoryId(state, 'Predial')),
+      'Hogar › Predial',
+    );
     expect(find.text('8 subcategorías'), findsOneWidget);
 
     // Despensa: pasar su movimiento a Restaurantes.
     await tapAndSettle(tester, find.text('Despensa'));
     expect(textIn(CategoryEditorSheet, 'Editar subcategoría'), findsOneWidget);
     await tapAndSettle(tester, find.text('Pasar su movimiento a…'));
-    await tapAndSettle(
-      tester,
-      textIn(SimpleDialog, 'Comida › Restaurantes'),
-    );
+    await tapAndSettle(tester, textIn(SimpleDialog, 'Comida › Restaurantes'));
     expect(
       find.text('Se pasó 1 movimiento a «Comida › Restaurantes»'),
       findsOneWidget,

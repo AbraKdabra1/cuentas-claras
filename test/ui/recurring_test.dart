@@ -79,15 +79,15 @@ void main() {
     // Lista en su banda y, en la banda plegada del mes, los totales.
     expect(inFijos('Ingresos fijos'), findsOneWidget); // la banda
     expect(inFijos('Para variables'), findsNothing, reason: 'plegada');
-    await scrollDown(tester, inFijos('Cada mes (equivalente)'), 300);
-    await expandSection(tester, 'Cada mes (equivalente)');
+    await scrollDown(tester, inFijos('Resumen de cada mes'), 300);
+    await expandSection(tester, 'Resumen de cada mes');
     expect(state.isCollapsed(Sections.fixedMonthly), isFalse);
     expect(inFijos('Ingresos fijos'), findsNWidgets(2)); // total y banda
-    expect(inFijos(r'$25,000.00'), findsNWidgets(2)); // ingresos y restante
+    expect(inFijos(r'$25,000'), findsNWidgets(2)); // ingresos y restante
     expect(
       find.descendant(
         of: find.byType(RecurringScreen),
-        matching: find.textContaining('Próximo: mié 4 nov'),
+        matching: find.text('Quincenal · mié 4 nov'),
       ),
       findsOneWidget,
     );
@@ -102,11 +102,11 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(RecurringScreen),
-        matching: find.textContaining('En pausa'),
+        matching: find.text('Quincenal · en pausa'),
       ),
       findsOneWidget,
     );
-    expect(inFijos(r'$0.00'), findsNWidgets(3), reason: 'pausado no suma');
+    expect(inFijos(r'$0'), findsNWidgets(3), reason: 'pausado no suma');
 
     // Borrar conservando su movimiento.
     await tapAndSettle(tester, inFijos('Sueldo'));
@@ -185,7 +185,7 @@ void main() {
     );
     expect(state.txns, hasLength(3));
     await openTab(tester, 'Fijos');
-    expect(inFijos(r'$8,500.00'), findsWidgets);
+    expect(inFijos(r'$8,500'), findsWidgets);
 
     // La renta sale en la quincena (palomita) y en Gastos fijos (editor).
     expect(inFijos('Renta'), findsNWidgets(2));

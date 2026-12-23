@@ -4,12 +4,12 @@ import 'package:flutter/material.dart';
 
 import '../app.dart';
 import '../state/app_state.dart';
+import 'features.dart';
 import 'screens/analysis_screen.dart';
 import 'screens/card_screen.dart';
 import 'screens/money_screen.dart';
 import 'screens/movements_hub.dart';
 import 'screens/summary_screen.dart';
-import 'sheets/account_editor.dart';
 import 'sheets/recurring_editor.dart';
 import 'sheets/txn_editor.dart';
 import 'theme.dart';
@@ -33,6 +33,30 @@ class _HomeShellState extends State<HomeShell> {
   /// Vista de la pestaña Movimientos: 0 = movimientos, 1 = fijos.
   int _movementsView = 0;
   final _pages = PageController();
+
+  /// Cambia cada vez que se pide buscar en Movimientos.
+  int _searchTick = 0;
+
+  /// Va a un lugar de la app (accesos de Inicio y "¿Qué quieres hacer?").
+  void _goToPlace(HomePlace place) {
+    switch (place) {
+      case HomePlace.movements:
+        _movementsView = 0;
+      case HomePlace.search:
+        _movementsView = 0;
+        _searchTick++;
+      case HomePlace.fixed:
+        _movementsView = 1;
+      case HomePlace.home || HomePlace.money || HomePlace.analysis:
+        break;
+    }
+    _goTo(switch (place) {
+      HomePlace.home => 0,
+      HomePlace.movements || HomePlace.search || HomePlace.fixed => 1,
+      HomePlace.money => 2,
+      HomePlace.analysis => 3,
+    });
+  }
 
   /// Cambia de pestaña. Cierra antes las pantallas abiertas encima (Ahorros,
   /// el detalle de una deuda…).
@@ -151,10 +175,11 @@ class _HomeShellState extends State<HomeShell> {
         controller: _pages,
         onPageChanged: (i) => setState(() => _index = i),
         children: [
-          _KeepAlive(child: SummaryScreen(onShowMoney: () => _goTo(2))),
+          _KeepAlive(child: SummaryScreen(goTo: _goToPlace)),
           _KeepAlive(
             child: MovementsHub(
               view: _movementsView,
+              searchTick: _searchTick,
               onViewChanged: (v) => setState(() => _movementsView = v),
             ),
           ),
@@ -170,26 +195,18 @@ class _HomeShellState extends State<HomeShell> {
         ],
       ),
       floatingActionButton: switch ((_index, _movementsView)) {
-        (0, _) => FloatingActionButton.extended(
+        // Dice lo que hace y hace siempre lo mismo (§5w).
+        (0, _) || (1, 0) || (2, _) => FloatingActionButton.extended(
           tooltip: 'Registrar gasto',
           onPressed: () => showTxnEditor(context),
           icon: const Icon(Icons.add_rounded),
           label: const Text('Gasto'),
         ),
-        (1, 0) => FloatingActionButton(
-          tooltip: 'Registrar movimiento',
-          onPressed: () => showTxnEditor(context),
-          child: const Icon(Icons.add_rounded),
-        ),
-        (1, _) => FloatingActionButton(
+        (1, _) => FloatingActionButton.extended(
           tooltip: 'Nuevo fijo',
           onPressed: () => showRecurringEditor(context),
-          child: const Icon(Icons.add_rounded),
-        ),
-        (2, _) => FloatingActionButton(
-          tooltip: 'Agregar cuenta',
-          onPressed: () => showAccountEditor(context),
-          child: const Icon(Icons.add_rounded),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Fijo'),
         ),
         _ => null,
       },

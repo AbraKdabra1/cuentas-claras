@@ -26,8 +26,8 @@ void main() {
     // A la vista: monto, categorías y Guardar; lo demás, plegado.
     await openCapture(tester);
     expect(find.byKey(amountField), findsOneWidget);
-    expect(find.text('Nuevo gasto'), findsOneWidget);
-    expect(find.text('Gasto · Variable · Hoy'), findsOneWidget);
+    expect(captureKind(tester), TxnKind.expense);
+    expect(find.text('Hoy · Variable'), findsOneWidget);
     expect(find.text('Fijo'), findsNothing);
     expect(find.byKey(noteField), findsNothing);
 
@@ -69,7 +69,7 @@ void main() {
     await tester.fling(find.byType(PageView), const Offset(-300, 0), 1500);
     await tester.pumpAndSettle();
     expect(selected(), 2);
-    expect(find.byTooltip('Agregar cuenta'), findsOneWidget);
+    expect(find.text('Agregar cuenta'), findsOneWidget);
 
     await tester.fling(find.byType(PageView), const Offset(300, 0), 1500);
     await tester.pumpAndSettle();
@@ -108,7 +108,7 @@ void main() {
     await tapAndSettle(tester, find.text('Guardar cambios'));
     expect(state.txns.single.amountCents, 20000);
     expect(state.txns.single.date, d(2026, 10, 18));
-    expect(find.text(r'-$200.00'), findsWidgets);
+    expect(find.text(r'-$200'), findsWidgets);
 
     // Borrar manteniendo presionado y deshacer.
     final id = state.txns.single.id;
@@ -206,17 +206,21 @@ void main() {
       expect(find.text('Jue 15 oct'), findsOneWidget);
 
       // Por tipo.
-      await tapAndSettle(tester, kindSegment('Ingresos'));
+      await tapAndSettle(tester, kindFilter(TxnKind.income));
       expect(find.text('Quincena'), findsOneWidget);
       expect(find.text('Gasolina'), findsNothing);
-      await tapAndSettle(tester, kindSegment('Todo'));
+      await tapAndSettle(tester, kindFilter(TxnKind.income));
 
       // Por categoría.
       await tapAndSettle(tester, find.byTooltip('Filtrar por categoría'));
       // La lista trae cada grupo con sus subcategorías: hay que bajar.
+      final transport = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('Transporte público'),
+      );
       await scrollDown(
         tester,
-        find.text('Transporte público'),
+        transport,
         200,
         scrollable: find
             .ancestor(
@@ -225,15 +229,18 @@ void main() {
             )
             .first,
       );
-      await tapAndSettle(tester, find.text('Transporte público'));
+      await tapAndSettle(tester, transport);
       expect(state.filter.categoryId, categoryId(state, 'Transporte público'));
       expect(find.text('Gasolina'), findsOneWidget);
       expect(find.text('Café de olla'), findsNothing);
-      // Cambiar a Ingresos quita la categoría de gastos.
-      await tapAndSettle(tester, kindSegment('Ingresos'));
+      // Una categoría de gastos deja solo Salió (sin "Entró $0", §5w); al
+      // quitarla con su x vuelve todo.
+      expect(kindFilter(TxnKind.expense), findsOneWidget);
+      expect(kindFilter(TxnKind.income), findsNothing);
+      await tapAndSettle(tester, find.byTooltip('Quitar filtro'));
       expect(state.filter.categoryId, isNull);
+      expect(kindFilter(TxnKind.income), findsOneWidget);
       expect(find.text('Quincena'), findsOneWidget);
-      await tapAndSettle(tester, kindSegment('Todo'));
 
       // Búsqueda sin acentos.
       await tapAndSettle(tester, find.byTooltip('Buscar'));

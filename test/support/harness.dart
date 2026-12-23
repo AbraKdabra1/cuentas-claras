@@ -5,6 +5,7 @@ import 'package:cuentas_claras/data/lock_gateway.dart';
 import 'package:cuentas_claras/data/models.dart';
 import 'package:cuentas_claras/data/update_gateway.dart';
 import 'package:cuentas_claras/state/app_state.dart';
+import 'package:cuentas_claras/ui/sheets/txn_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -44,10 +45,9 @@ Future<AppState> pumpApp(
 Finder navItem(String label) =>
     find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
 
-Finder kindSegment(String label) => find.descendant(
-  of: find.byType(SegmentedButton<TxnKind?>),
-  matching: find.text(label),
-);
+/// Los recuadros Entró, Salió y Ahorro de Movimientos, que también filtran
+/// (§5w): tocar el elegido otra vez quita el filtro.
+Finder kindFilter(TxnKind kind) => find.byKey(ValueKey('kind-${kind.code}'));
 
 /// Texto dentro de un tipo de widget (p. ej. una pantalla o un diálogo), para
 /// no confundirlo con el mismo texto en otra pestaña.
@@ -96,6 +96,18 @@ Future<void> tapAndSettle(WidgetTester tester, Finder finder) async {
 Future<void> openCapture(WidgetTester tester) =>
     tapAndSettle(tester, find.byType(FloatingActionButton));
 
+/// El tipo elegido en la captura (§5w): Gasto, Ingreso, o Apartar / Retirar.
+TxnKind captureKind(WidgetTester tester) => tester
+    .widgetList<SegmentedButton<TxnKind>>(
+      find.descendant(
+        of: find.byType(TxnEditorSheet),
+        matching: find.byType(SegmentedButton<TxnKind>),
+      ),
+    )
+    .last
+    .selected
+    .single;
+
 /// Despliega "Más opciones" en la hoja de captura.
 Future<void> openMoreOptions(WidgetTester tester) =>
     tapAndSettle(tester, find.byKey(const ValueKey('txn-more')));
@@ -135,6 +147,14 @@ Future<void> openTab(WidgetTester tester, String label) async {
     default:
       await tapAndSettle(tester, navItem(label));
   }
+}
+
+/// Abre una página de Ajustes ("Avisos", "Respaldo"…, §5w) desde su menú.
+Future<void> openSettingsPage(WidgetTester tester, String title) async {
+  await openTab(tester, 'Ajustes');
+  final item = find.widgetWithText(ListTile, title);
+  if (item.evaluate().isEmpty) await scrollDown(tester, item, 200);
+  await tapAndSettle(tester, item);
 }
 
 /// Despliega una banda plegada (su encabezado tiene el título).

@@ -19,14 +19,18 @@ import '../widgets/glass.dart';
 import '../widgets/period_switcher.dart';
 import '../widgets/txn_tile.dart';
 
-/// Movimientos del mes seleccionado, agrupados por día, con filtros por tipo
-/// y categoría y búsqueda sin acentos. Tocar edita; mantener presionado
-/// borra (con "Deshacer").
+/// Movimientos del mes seleccionado, agrupados por día. Los totales de arriba
+/// (Entró, Salió, Ahorro) también filtran (§5w); además hay filtro por
+/// categoría y búsqueda sin acentos. Tocar edita; mantener presionado borra
+/// (con "Deshacer").
 class MovementsScreen extends StatefulWidget {
-  const MovementsScreen({super.key, this.title});
+  const MovementsScreen({super.key, this.title, this.searchTick = 0});
 
   /// Título de la barra (en la pestaña, el selector Movimientos | Fijos).
   final Widget? title;
+
+  /// Al cambiar (desde "¿Qué quieres hacer?"), abre la búsqueda.
+  final int searchTick;
 
   @override
   State<MovementsScreen> createState() => _MovementsScreenState();
@@ -34,7 +38,13 @@ class MovementsScreen extends StatefulWidget {
 
 class _MovementsScreenState extends State<MovementsScreen> {
   final _search = TextEditingController();
-  bool _searching = false;
+  late bool _searching = widget.searchTick > 0;
+
+  @override
+  void didUpdateWidget(MovementsScreen old) {
+    super.didUpdateWidget(old);
+    if (widget.searchTick != old.searchTick) _searching = true;
+  }
 
   @override
   void dispose() {
@@ -81,9 +91,12 @@ class _MovementsScreenState extends State<MovementsScreen> {
     final month = state.month;
     final monthTxns = txnsInMonth(state.txns, month.year, month.month).toList();
     final terms = searchTerms(_search.text);
-    final visible = [
+    // Los totales no dependen del tipo elegido: son los botones para
+    // cambiarlo.
+    final anyKind = filter.withKind(null);
+    final found = [
       for (final t in monthTxns)
-        if (filter.matches(t) &&
+        if (anyKind.matches(t) &&
             matchesSearch(
               t,
               terms,
@@ -92,6 +105,10 @@ class _MovementsScreenState extends State<MovementsScreen> {
               categoryName: state.categoryLabel(t.categoryId),
             ))
           t,
+    ];
+    final visible = [
+      for (final t in found)
+        if (filter.matches(t)) t,
     ];
     final filterCat = filter.categoryId == null
         ? null
@@ -137,33 +154,15 @@ class _MovementsScreenState extends State<MovementsScreen> {
           ],
         ),
         const PeriodSwitcher(),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<TxnKind?>(
-              segments: [
-                for (final (value, label) in const [
-                  (null, 'Todo'),
-                  (TxnKind.expense, 'Gastos'),
-                  (TxnKind.income, 'Ingresos'),
-                  (TxnKind.saving, 'Ahorro'),
-                ])
-                  ButtonSegment(
-                    value: value,
-                    label: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-              ],
-              selected: {filter.kind},
-              showSelectedIcon: false,
-              onSelectionChanged: (s) => _setKind(state, s.first),
-            ),
+        if (monthTxns.isNotEmpty)
+          _KindTotals(
+            totals: sumByKind(found),
+            netSaved: netSaved(found),
+            selected: filter.kind,
+            // Una categoría también fija el tipo: sin "Entró $0".
+            only: filterCat?.kind.categoryKind,
+            onSelected: (k) => _setKind(state, k),
           ),
-        ),
         if (filterCat != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -184,13 +183,6 @@ class _MovementsScreenState extends State<MovementsScreen> {
               ),
             ),
           ),
-        if (visible.isNotEmpty)
-          _TotalsBar(
-            totals: sumByKind(visible),
-            netSaved: netSaved(visible),
-            // Una categoría también fija el tipo: sin "Ingresos $0.00".
-            kind: filter.kind ?? filterCat?.kind,
-          ),
         Expanded(
           child: visible.isEmpty
               ? _emptyState(state, monthTxns.isEmpty)
@@ -206,7 +198,7 @@ class _MovementsScreenState extends State<MovementsScreen> {
       return EmptyState(
         icon: Icons.receipt_long_rounded,
         title: 'Sin movimientos en ${formatMonthYear(m.year, m.month)}',
-        message: 'Toca + para registrar un gasto o un ingreso.',
+        message: 'Toca "Gasto" para registrar el primero.',
       );
     }
     return EmptyState(
@@ -267,30 +259,22 @@ class _DayHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = context.appColors;
-    final net = group.netCents;
-    // Un día solo de apartados no es un día de gasto: va en su color.
-    final onlySavings = group.txns.every((t) => t.kind.isSavings);
+    final muted = theme.colorScheme.onSurfaceVariant;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      padding: const EdgeInsets.fromLTRB(16, 16, 24, 4),
       child: Row(
         children: [
           Expanded(
             child: Text(
               relativeDayLabel(group.date, today),
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+              style: theme.textTheme.titleSmall?.copyWith(color: muted),
             ),
           ),
+          // En gris (§5w): los colores son de los movimientos.
           Text(
-            formatMoney(net, signed: true),
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: onlySavings
-                  ? colors.saving
-                  : net < 0
-                  ? colors.expense
-                  : colors.income,
+            formatMoneyShort(group.netCents, signed: true),
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: muted,
               fontFeatures: kTabularFigures,
             ),
           ),
@@ -300,50 +284,88 @@ class _DayHeader extends StatelessWidget {
   }
 }
 
-/// Totales de lo que se ve en la lista (respeta filtros y búsqueda).
-class _TotalsBar extends StatelessWidget {
-  const _TotalsBar({
+/// Entró, Salió y Ahorro del mes (con la búsqueda y la categoría elegidas).
+/// Cada uno es un botón: muestra solo eso y, al tocarlo de nuevo, todo (§5w).
+class _KindTotals extends StatelessWidget {
+  const _KindTotals({
     required this.totals,
     required this.netSaved,
-    required this.kind,
+    required this.selected,
+    required this.only,
+    required this.onSelected,
   });
 
   final KindTotals totals;
 
-  /// Apartados menos retiros de lo que se ve.
+  /// Apartados menos retiros.
   final int netSaved;
-  final TxnKind? kind;
+  final TxnKind? selected;
+
+  /// El único tipo posible (por la categoría elegida), o `null`.
+  final TxnKind? only;
+  final ValueChanged<TxnKind?> onSelected;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
-    final k = kind?.categoryKind;
-    final stats = [
-      if (k == null || k == TxnKind.income)
-        AmountStat(
-          label: 'Ingresos',
-          cents: totals.income,
-          color: colors.income,
-        ),
-      if (k == null || k == TxnKind.expense)
-        AmountStat(
-          label: 'Gastos',
-          cents: totals.expense,
-          color: colors.expense,
-        ),
-      // Sin filtro, el apartado solo aparece si lo hubo.
-      if (k == TxnKind.saving || (k == null && netSaved != 0))
-        AmountStat(label: 'Apartado', cents: netSaved, color: colors.saving),
+    final scheme = Theme.of(context).colorScheme;
+    final options = [
+      for (final (kind, label, cents, color) in [
+        (TxnKind.income, 'Entró', totals.income, colors.income),
+        (TxnKind.expense, 'Salió', totals.expense, scheme.onSurface),
+        (TxnKind.saving, 'Ahorro', netSaved, colors.saving),
+      ])
+        if (only == null || only == kind)
+          (kind: kind, label: label, cents: cents, color: color),
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-      child: Row(
-        children: [
-          for (final (i, s) in stats.indexed) ...[
-            if (i > 0) const SizedBox(width: 12),
-            Expanded(child: s),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      // Los tres del mismo alto, también con letra grande.
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (i, o) in options.indexed) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: selected == o.kind,
+                  child: Material(
+                    key: ValueKey('kind-${o.kind.code}'),
+                    color: selected == o.kind
+                        ? scheme.primary.withValues(alpha: 0.14)
+                        : glassFill(Theme.of(context).brightness),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(
+                        color: selected == o.kind
+                            ? scheme.primary
+                            : scheme.outlineVariant.withValues(alpha: 0.6),
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () =>
+                          onSelected(selected == o.kind ? null : o.kind),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        child: AmountStat(
+                          label: o.label,
+                          cents: o.cents,
+                          color: o.color,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

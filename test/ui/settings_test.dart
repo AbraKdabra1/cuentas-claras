@@ -15,8 +15,6 @@ import '../support/test_state.dart';
 
 Finder inSettings(String text) => textIn(SettingsScreen, text);
 
-Future<void> openSettings(WidgetTester tester) => openTab(tester, 'Ajustes');
-
 /// La lista vertical de la pestaña visible (las pestañas son un PageView
 /// horizontal, que también se desplaza).
 Finder get categoryList => find
@@ -34,8 +32,11 @@ void main() {
   ) async {
     final files = useFakeFiles();
     final state = await pumpApp(tester, seed: seedEverything);
-    await openSettings(tester);
-    await scrollDown(tester, inSettings('Nunca has guardado un respaldo'), 300);
+    await openTab(tester, 'Ajustes');
+    // El menú ya dice cómo va el respaldo (§5w).
+    expect(inSettings('Nunca has guardado un respaldo'), findsOneWidget);
+    await openSettingsPage(tester, 'Respaldo');
+    expect(inSettings('Nunca has guardado un respaldo'), findsOneWidget);
 
     // Guardar.
     await tapAndSettle(tester, inSettings('Guardar respaldo'));
@@ -43,7 +44,7 @@ void main() {
     expect(backup.fileName, 'CuentasClaras-respaldo-2026-10-19.json');
     expect(backup.mimeType, 'application/json');
     expect(find.text('Respaldo guardado'), findsOneWidget);
-    await scrollDown(tester, inSettings('Último respaldo: hoy'), -100);
+    expect(inSettings('Último respaldo: hoy'), findsOneWidget);
 
     // Se pierde un movimiento y se restaura el respaldo.
     final n = state.txns.length;
@@ -68,7 +69,7 @@ void main() {
     expect(state.txns, hasLength(n));
 
     // Exportar el año a CSV (debajo del libro de Excel, §5s).
-    await scrollDown(tester, inSettings('Movimientos de 2026 (.csv)'), 200);
+    await openSettingsPage(tester, 'Excel y PC');
     await tapAndSettle(tester, inSettings('Movimientos de 2026 (.csv)'));
     final csv = files.saved.last;
     expect(csv.fileName, 'CuentasClaras-movimientos-2026.csv');
@@ -79,7 +80,7 @@ void main() {
 
   testWidgets('la meta de ahorro se ajusta con el deslizador', (tester) async {
     final state = await pumpApp(tester);
-    await openSettings(tester);
+    await openSettingsPage(tester, 'Meta de ahorro');
     expect(state.savingsGoalPercent, 20);
     await tester.drag(find.byType(Slider), const Offset(-120, 0));
     await tester.pumpAndSettle();
@@ -102,8 +103,7 @@ void main() {
         txn(s, date: s.today, cents: 45000, category: 'Restaurantes'),
       ),
     );
-    await openSettings(tester);
-    await tapAndSettle(tester, find.widgetWithText(ListTile, 'Categorías'));
+    await openSettingsPage(tester, 'Categorías y presupuestos');
     expect(find.byType(CategoriesScreen), findsOneWidget);
 
     // Crear con ícono y presupuesto (con el teclado abierto, sin desbordes).
@@ -132,7 +132,7 @@ void main() {
       300,
       scrollable: categoryList,
     );
-    expect(find.text(r'Presupuesto: $500.00 al mes'), findsOneWidget);
+    expect(find.text(r'Presupuesto: $500 al mes'), findsOneWidget);
 
     // No se repiten nombres (sin importar acentos ni mayúsculas).
     await tapAndSettle(tester, find.byTooltip('Nueva categoría'));

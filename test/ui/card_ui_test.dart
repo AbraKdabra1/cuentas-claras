@@ -36,7 +36,7 @@ void main() {
       clock: () => DateTime(2026, 10, 31, 10),
     );
     await openTab(tester, 'Dinero');
-    await tapAndSettle(tester, find.byTooltip('Nueva deuda'));
+    await tapAndSettle(tester, find.text('Agregar tarjeta o deuda'));
     await tapAndSettle(tester, find.text('Tarjeta de crédito'));
     expect(find.text('Compras del ciclo sin registrar'), findsOneWidget);
     expect(
@@ -64,10 +64,12 @@ void main() {
     expect(st.statement!.state, CycleState.paid);
     expect(st.open!.cutDate, d(2026, 11, 12));
 
-    // Tocar la tarjeta en Deudas abre la pantalla Tarjeta.
+    // Tocar la tarjeta en Deudas abre la pantalla Tarjeta (se sube para que
+    // el mensaje de abajo no la tape).
+    await tester.drag(verticalList, const Offset(0, -300));
     await tapAndSettle(tester, find.text('BBVA Azul'));
     expect(inCard('Pagado'), findsOneWidget);
-    expect(inCard(r'Llevas $0.00'), findsOneWidget);
+    expect(inCard(r'Llevas $0'), findsOneWidget);
     expect(inCard('corta el 12 nov'), findsOneWidget);
     expect(inCard('Si compras hoy, tienes 32 días para pagar'), findsOneWidget);
     expect(inCard('Registrar pago'), findsOneWidget);
@@ -152,7 +154,7 @@ void main() {
     );
 
     await tapAndSettle(tester, notice);
-    expect(inCard(r'Paga $1,000.00'), findsOneWidget);
+    expect(inCard(r'Paga $1,000'), findsOneWidget);
     expect(inCard('antes del 2 dic'), findsOneWidget);
     await tapAndSettle(tester, inCard('Registrar pago'));
     // Sugiere lo que falta del estado de cuenta.

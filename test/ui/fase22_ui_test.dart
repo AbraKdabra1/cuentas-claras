@@ -18,9 +18,8 @@ void main() {
         txn(s, date: d(2026, 10, 18), cents: 4500, category: 'Restaurantes'),
       ),
     );
-    await openTab(tester, 'Ajustes');
+    await openSettingsPage(tester, 'Excel y PC');
     final year = find.byKey(const ValueKey('xlsx-year'));
-    await scrollDown(tester, year, 300);
     expect(find.text('Libro de Excel de 2026'), findsOneWidget);
 
     await tapAndSettle(tester, year);

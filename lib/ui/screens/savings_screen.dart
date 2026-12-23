@@ -59,14 +59,16 @@ class SavingsScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    savingAccounts.isEmpty ? 'Llevas apartado' : 'Tienes ahorrado',
+                    savingAccounts.isEmpty
+                        ? 'Llevas apartado'
+                        : 'Tienes ahorrado',
                     style: theme.textTheme.labelLarge?.copyWith(color: muted),
                   ),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      formatMoney(
+                      formatMoneyShort(
                         savingAccounts.isEmpty
                             ? state.savedBalance
                             : state.savingsTotal,
@@ -129,7 +131,7 @@ class SavingsScreen extends StatelessWidget {
                 leading: const Icon(Icons.savings_outlined),
                 title: const Text('Apartado sin cuenta'),
                 trailing: Text(
-                  formatMoney(unassigned),
+                  formatMoneyShort(unassigned),
                   style: theme.textTheme.titleMedium?.copyWith(
                     color: colors.saving,
                     fontFeatures: kTabularFigures,
@@ -144,7 +146,7 @@ class SavingsScreen extends StatelessWidget {
                 leading: CategoryAvatar(category: c),
                 title: Text(c.archived ? '${c.name} (archivada)' : c.name),
                 trailing: Text(
-                  formatMoney(byCategory[c.id] ?? 0),
+                  formatMoneyShort(byCategory[c.id] ?? 0),
                   style: theme.textTheme.titleMedium?.copyWith(
                     color: colors.saving,
                     fontFeatures: kTabularFigures,

@@ -8,7 +8,10 @@ import '../../data/models.dart';
 import '../theme.dart';
 import 'category_avatar.dart';
 
-/// Renglón de un movimiento: categoría, concepto, tipo y monto con signo.
+/// Renglón de un movimiento: qué fue, su categoría y el monto con signo. Solo
+/// dice lo que hace falta saber (§5w): "Fijo", "Único", la deuda o la moneda;
+/// lo de todos los días no lleva etiqueta. El color es para lo que entra y lo
+/// que se aparta.
 class TxnTile extends StatelessWidget {
   const TxnTile({
     super.key,
@@ -36,6 +39,16 @@ class TxnTile extends StatelessWidget {
     final hasNote = note.isNotEmpty && note != catName;
     final debtId = txn.debtId;
     final debt = debtId == null ? null : state.debtById(debtId);
+    final details = [
+      if (showDate) relativeDayLabel(txn.date, state.today),
+      if (hasNote) catName,
+      if (txn.kind.isSavings) txn.kind.label,
+      if (!txn.kind.isSavings && txn.nature != Nature.variable)
+        txn.nature.label,
+      ?debt?.name,
+      // Capturado en otra moneda (§5t).
+      if (txn.isForeign) formatForeign(txn.foreignCents!, txn.currency!),
+    ];
 
     return ListTile(
       onTap: onTap,
@@ -46,43 +59,17 @@ class TxnTile extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: Text.rich(
-        TextSpan(
-          children: [
-            if (showDate)
-              TextSpan(text: '${relativeDayLabel(txn.date, state.today)} · '),
-            if (hasNote) TextSpan(text: '$catName · '),
-            if (txn.kind == TxnKind.withdrawal)
-              TextSpan(
-                text: txn.kind.label,
-                style: TextStyle(color: colors.saving),
-              )
-            else ...[
-              if (txn.kind == TxnKind.saving)
-                TextSpan(
-                  text: '${txn.kind.label} · ',
-                  style: TextStyle(color: colors.saving),
-                ),
-              TextSpan(
-                text: txn.nature.label,
-                style: TextStyle(color: colors.nature(txn.nature)),
-              ),
-            ],
-            if (debt != null) TextSpan(text: ' · ${debt.name}'),
-            // Capturado en otra moneda (§5t).
-            if (txn.isForeign)
-              TextSpan(
-                text: ' · ${formatForeign(txn.foreignCents!, txn.currency!)}',
-              ),
-          ],
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+      subtitle: details.isEmpty
+          ? null
+          : Text(
+              details.join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
       trailing: Text(
-        formatMoney(txn.signedCents, signed: true),
+        formatMoneyShort(txn.signedCents, signed: true),
         style: theme.textTheme.titleMedium?.copyWith(
-          color: colors.kind(txn.kind),
+          color: txn.kind == TxnKind.expense ? null : colors.kind(txn.kind),
           fontFeatures: kTabularFigures,
         ),
       ),

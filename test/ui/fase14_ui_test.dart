@@ -13,10 +13,10 @@ import '../support/harness.dart';
 Finder inSettings(String text) => textIn(SettingsScreen, text);
 Finder inDialog(String text) => textIn(AlertDialog, text);
 
-Future<void> scrollSettingsTo(WidgetTester tester, String text) async {
-  await openTab(tester, 'Ajustes');
-  await scrollDown(tester, inSettings(text), 300);
-}
+Future<void> openVersion(WidgetTester tester) =>
+    openSettingsPage(tester, 'Versión y actualizaciones');
+Future<void> openReset(WidgetTester tester) =>
+    openSettingsPage(tester, 'Borrar datos');
 
 void main() {
   group('actualizaciones (§5i)', () {
@@ -25,7 +25,7 @@ void main() {
     ) async {
       final updates = FakeUpdates()..release = fakeRelease('1.5.0');
       final state = await pumpApp(tester, updates: updates);
-      await scrollSettingsTo(tester, 'Buscar actualización');
+      await openVersion(tester);
       expect(inSettings('Aún no se ha revisado'), findsOneWidget);
 
       await tapAndSettle(tester, inSettings('Buscar actualización'));
@@ -54,7 +54,7 @@ void main() {
     testWidgets('ya al día: lo dice y no descarga nada', (tester) async {
       final updates = FakeUpdates()..release = fakeRelease('1.4.0');
       await pumpApp(tester, updates: updates);
-      await scrollSettingsTo(tester, 'Buscar actualización');
+      await openVersion(tester);
       await tapAndSettle(tester, inSettings('Buscar actualización'));
       expect(
         find.text('Ya tienes la versión más reciente (1.4.0).'),
@@ -66,7 +66,7 @@ void main() {
     testWidgets('sin internet: avisa el error', (tester) async {
       final updates = FakeUpdates()..error = Exception('sin red');
       await pumpApp(tester, updates: updates);
-      await scrollSettingsTo(tester, 'Buscar actualización');
+      await openVersion(tester);
       await tapAndSettle(tester, inSettings('Buscar actualización'));
       expect(
         find.textContaining('No se pudo buscar la actualización.'),
@@ -81,7 +81,7 @@ void main() {
         ..release = fakeRelease('1.5.0')
         ..allowed = false;
       await pumpApp(tester, updates: updates);
-      await scrollSettingsTo(tester, 'Buscar actualización');
+      await openVersion(tester);
       await tapAndSettle(tester, inSettings('Buscar actualización'));
       await tapAndSettle(tester, inDialog('Actualizar'));
       expect(inDialog('Permite instalar actualizaciones'), findsOneWidget);
@@ -94,7 +94,7 @@ void main() {
       tester,
     ) async {
       await pumpApp(tester);
-      await scrollSettingsTo(tester, 'Borrar todos los datos');
+      await openVersion(tester);
       expect(inSettings('Buscar actualización'), findsNothing);
       expect(inSettings('$kAppName $kAppVersion'), findsOneWidget);
     });
@@ -110,7 +110,7 @@ void main() {
         autoBackup: backup,
         seed: seedTwoMonths,
       );
-      await scrollSettingsTo(tester, 'Borrar movimientos de un mes');
+      await openReset(tester);
       await tapAndSettle(tester, inSettings('Borrar movimientos de un mes'));
       await tapAndSettle(tester, inDialog('Oct'));
 
@@ -123,7 +123,10 @@ void main() {
         inDialog('• Incluye 1 cobro: su periodo también se quita.'),
         findsOneWidget,
       );
-      expect(inDialog('• 1 pago o cambio de deudas y tarjeta.'), findsOneWidget);
+      expect(
+        inDialog('• 1 pago o cambio de deudas y tarjeta.'),
+        findsOneWidget,
+      );
 
       // Cancelar no borra nada.
       await tapAndSettle(tester, inDialog('Cancelar'));
@@ -144,7 +147,7 @@ void main() {
 
     testWidgets('un mes vacío solo avisa', (tester) async {
       await pumpApp(tester);
-      await scrollSettingsTo(tester, 'Borrar movimientos de un mes');
+      await openReset(tester);
       await tapAndSettle(tester, inSettings('Borrar movimientos de un mes'));
       await tapAndSettle(tester, inDialog('Oct'));
       expect(find.text('No hay movimientos en octubre 2026.'), findsOneWidget);
@@ -157,11 +160,13 @@ void main() {
         autoBackup: backup,
         seed: seedTwoMonths,
       );
-      await scrollSettingsTo(tester, 'Borrar todos los datos');
+      await openReset(tester);
       await tapAndSettle(tester, inSettings('Borrar todos los datos'));
       expect(inDialog('¿Borrar todos los datos?'), findsOneWidget);
-      expect(find.textContaining('Se borran 6 movimientos, 1 fijo y 1 deuda'),
-          findsOneWidget);
+      expect(
+        find.textContaining('Se borran 6 movimientos, 1 fijo y 1 deuda'),
+        findsOneWidget,
+      );
 
       final button = find.widgetWithText(FilledButton, 'Borrar todo');
       FilledButton widget() => tester.widget<FilledButton>(button);
@@ -169,7 +174,10 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey('reset-word')), 'borra');
       await tester.pump();
       expect(widget().onPressed, isNull);
-      await tester.enterText(find.byKey(const ValueKey('reset-word')), 'borrar');
+      await tester.enterText(
+        find.byKey(const ValueKey('reset-word')),
+        'borrar',
+      );
       await tester.pump();
       expect(widget().onPressed, isNotNull);
 
@@ -183,7 +191,12 @@ void main() {
         find.textContaining('Se borraron todos los datos.'),
         findsOneWidget,
       );
-      expect(inSettings('0 movimientos · 0 fijos · 0 deudas'), findsOneWidget);
+      await openTab(tester, 'Ajustes');
+      await scrollDown(
+        tester,
+        find.textContaining('0 movimientos · 0 fijos · 0 deudas'),
+        200,
+      );
     });
 
     testWidgets('si el respaldo de seguridad falla, no borra', (tester) async {
@@ -193,9 +206,12 @@ void main() {
         autoBackup: backup,
         seed: seedTwoMonths,
       );
-      await scrollSettingsTo(tester, 'Borrar todos los datos');
+      await openReset(tester);
       await tapAndSettle(tester, inSettings('Borrar todos los datos'));
-      await tester.enterText(find.byKey(const ValueKey('reset-word')), 'BORRAR');
+      await tester.enterText(
+        find.byKey(const ValueKey('reset-word')),
+        'BORRAR',
+      );
       await tester.pump();
       await tapAndSettle(
         tester,

@@ -94,9 +94,9 @@ class _CategoryList extends StatelessWidget {
       } else if (subs.isNotEmpty) {
         subtitle =
             '${subs.length} ${subs.length == 1 ? 'subcategoría' : 'subcategorías'}'
-            '${subsBudget > 0 ? ' · presupuesto ${formatMoney(subsBudget)} al mes' : ''}';
+            '${subsBudget > 0 ? ' · presupuesto ${formatMoneyShort(subsBudget)} al mes' : ''}';
       } else if (budget != null) {
-        subtitle = 'Presupuesto: ${formatMoney(budget)} al mes';
+        subtitle = 'Presupuesto: ${formatMoneyShort(budget)} al mes';
       } else {
         subtitle = null;
       }

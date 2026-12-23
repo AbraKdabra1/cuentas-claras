@@ -79,7 +79,7 @@ class AccountScreen extends StatelessWidget {
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    formatMoney(balance),
+                    formatMoneyShort(balance),
                     style: theme.textTheme.displaySmall?.copyWith(
                       color: balance < 0 ? colors.expense : null,
                       fontWeight: FontWeight.w600,
@@ -138,7 +138,7 @@ class AccountScreen extends StatelessWidget {
             title: const Text('Saldo inicial'),
             subtitle: Text(formatDateLong(account.openingDate, today)),
             trailing: Text(
-              formatMoney(account.openingCents),
+              formatMoneyShort(account.openingCents),
               style: theme.textTheme.titleMedium?.copyWith(
                 fontFeatures: kTabularFigures,
               ),
@@ -164,8 +164,8 @@ class AccountScreen extends StatelessWidget {
     final message = diff == 0
         ? 'El saldo ya coincidía'
         : account.type.isSaving && diff > 0
-        ? 'Rendimiento de ${formatMoney(diff)} anotado'
-        : 'Ajuste de ${formatMoney(diff, signed: true)} anotado';
+        ? 'Rendimiento de ${formatMoneyShort(diff)} anotado'
+        : 'Ajuste de ${formatMoneyShort(diff, signed: true)} anotado';
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
@@ -273,9 +273,9 @@ class _EntryTile extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
       ),
       trailing: Text(
-        formatMoney(cents, signed: true),
+        formatMoneyShort(cents, signed: true),
         style: theme.textTheme.titleMedium?.copyWith(
-          color: cents < 0 ? colors.expense : colors.income,
+          color: cents < 0 ? null : colors.income,
           fontFeatures: kTabularFigures,
         ),
       ),
@@ -343,7 +343,9 @@ class _EntryTile extends StatelessWidget {
     final d = entry.debtMove!;
     final debt = state.debtById(d.debtId)?.name ?? 'deuda';
     return (
-      d.kind == DebtMoveKind.payment ? 'Pago de $debt' : '${d.kind.label}: $debt',
+      d.kind == DebtMoveKind.payment
+          ? 'Pago de $debt'
+          : '${d.kind.label}: $debt',
       d.kind.label,
     );
   }
@@ -360,7 +362,9 @@ class _EntryTile extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
-          isTransfer ? '¿Eliminar esta transferencia?' : '¿Eliminar este ajuste?',
+          isTransfer
+              ? '¿Eliminar esta transferencia?'
+              : '¿Eliminar este ajuste?',
         ),
         content: Text(
           isTransfer

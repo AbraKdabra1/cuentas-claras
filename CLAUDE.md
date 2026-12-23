@@ -119,6 +119,8 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
 25. **Gastos en otra moneda** con tipo de cambio (fase 23). Reglas en §5t.
 26. **Widget de la pantalla de inicio** con lo que queda y "+ Gasto" (fase 24). Reglas en §5u.
 27. **Ver y descargar desde la PC por Wi-Fi** (fase 25). Reglas en §5v.
+28. **Interfaz más sencilla** (pedido el 22-dic-2026, fase 26): menos ruido visual y funciones más
+    fáciles de encontrar y de entender, sin quitar ninguna. Reglas en §5w.
 
 Las ideas que estaban "fuera de v1" (bloqueo, recordatorio diario, widget, .xlsx, PC y monedas) ya
 se hicieron en las fases 21 a 25 (§12). No hay más pendientes acordados: lo nuevo, solo si
@@ -1296,6 +1298,80 @@ no se captura desde ahí.
   cambiar código, salir, intentos), el HTML (escapado, enlaces) y la pantalla con un servidor
   falso.
 
+## 5w. Interfaz más sencilla (fase 26; pedido el 22-dic-2026)
+
+Abraham pidió "una interfaz un poco más sencilla, reduciendo el ruido visual, y que las funciones
+sean más accesibles y se puedan entender". No se quita ninguna función ni cambia ningún cálculo
+(salvo los dos arreglos del final). Donde esta sección contradiga a otra sobre cómo se ve algo,
+manda esta.
+
+**Reglas para todo lo nuevo:**
+- Una pantalla contesta una pregunta y tiene **una sola cifra grande**.
+- **El color avisa.** Rojo solo para lo que hay que atender (te pasaste, saldo negativo, se venció,
+  borrar). En listas y saldos un gasto va en el color normal del texto; un ingreso, en verde; un
+  apartado, en verde azulado. Las gráficas conservan sus colores por significado.
+- Montos **sin ".00"** cuando son pesos cerrados (`formatMoneyShort`), en todas las pantallas. Con
+  centavos: archivos exportados y diálogos que confirman un monto.
+- Todo botón de acción lleva **nombre**; un ícono solo se usa para lo universal (buscar, atrás,
+  engrane, ‹ ›).
+- Un dato sale **una vez** por pantalla.
+- Fondo de cristal (§5k) más tranquilo: manchas al 12 % en claro y 16 % en oscuro, y paneles más
+  opacos, para que el texto se lea sin competir.
+
+**Navegación:** la barra no cambia. El botón flotante dice lo que hace y hace siempre lo mismo:
+**"+ Gasto"** en $, Movimientos y Dinero; **"+ Fijo"** en Fijos. Agregar cuenta y agregar deuda son
+botones con nombre al final de su banda en Dinero.
+
+**$ (Inicio):** avisos; lo libre ("Te queda el X %", barra, "Libre: $X · próximo cobro ≈ …");
+**cuatro accesos** con ícono y nombre (**Me pagaron**, **Ahorrar**, **Pagos fijos**, **Todo**);
+**Próximos pagos** (3, cada uno con un círculo a la izquierda para marcarlo como pagado, "Ya lo
+pagué" de §5f); y una sola tarjeta **Tu dinero** con tres renglones: Tienes, Debes y Ahorro (con su
+barra contra la meta), que abren Dinero y Ahorros.
+
+**"¿Qué quieres hacer?"** (`FeaturesScreen`, acceso **Todo**): el índice de la app. Todas las
+funciones con ícono, nombre y una línea que explica para qué sirven, en cinco grupos (Registrar,
+Pagos y deudas, Mi dinero, Ver cómo voy, Mis datos y la app), con buscador que no distingue acentos
+y entiende sinónimos ("tdc", "excel", "msi"). Tocar una la abre. **Regla: toda función nueva se
+agrega a `lib/ui/features.dart`.**
+
+**Captura:** Gasto / Ingreso / Ahorro **arriba y siempre a la vista** (en un movimiento nuevo
+reemplaza al título). "Más opciones" empieza por lo más usado: fecha, concepto, tipo, repetir,
+moneda y deuda; plegado resume "Hoy · Variable". El selector de categorías en dos listas (diseño de
+Abraham, §5n) no cambia.
+
+**Movimientos:** los totales del mes son los filtros: tres recuadros **Entró**, **Salió** y
+**Ahorro**; tocar uno muestra solo eso y tocarlo de nuevo quita el filtro (reemplaza Todo / Gastos /
+Ingresos / Ahorro). Cada renglón: nombre, categoría y monto; ya no dice "Variable" (sí "Fijo",
+"Único", la deuda o la moneda). El total de cada día va en gris. Con una categoría elegida solo queda
+el recuadro de su tipo; se quita con la x de su etiqueta.
+
+**Fijos:** cada fijo en dos renglones: nombre y "Mensual · mié 21 oct" (frecuencia y próximo pago).
+La banda "Cada mes (equivalente)" se llama **Resumen de cada mes**.
+
+**Dinero:** Transferir es un botón con nombre. La banda se llama **Tarjetas y deudas** y son
+renglones (no tarjetas dentro de una tarjeta) con lo que toca hacer: "Paga $1,850 antes del 3 nov",
+"Faltan 8 pagos · termina en mayo 2027", y su barra. Ya no se repite "Debes en total" en la banda
+(está arriba). Sin cuentas pero con deudas, arriba dice "Debes en total $12,000" en vez de un neto
+negativo en rojo.
+
+**Análisis > Mes:** la tarjeta dice **Balance del mes** (lo que entró menos lo que salió y
+apartaste; antes "Disponible", que se confundía con Libre), con Entró, Salió y Apartaste, la barra
+de lo gastado, el % de ahorro contra la meta y, en el mes actual, "Con tus fijos pendientes el mes
+cerraría en ≈ $X". **Por categoría** muestra solo las principales; tocar una con subcategorías las
+despliega, con "Ver los movimientos de …" al final (las que no tienen abren Movimientos, como
+antes). Si te pasaste en alguna, la principal lo dice: "Te pasaste $35 en Restaurantes".
+
+**Ajustes:** un menú corto con el estado de cada cosa (Categorías y presupuestos, Meta de ahorro,
+Avisos, Respaldo, Excel y PC, Seguridad y widget, Versión, Borrar datos); cada renglón abre su
+página (`SettingsScreen(page: …)`).
+
+**Arreglos de cálculo:**
+- `pendingFixedInMonth`: un ingreso de cobro manual (§5f) solo está pendiente si su día es
+  **después de hoy**; antes el sueldo ya cobrado se volvía a sumar.
+- La barra de una categoría principal compara contra su presupuesto **solo lo gastado en las
+  subcategorías que tienen presupuesto** (`CategoryGroupSpend.budgetedSpent`); antes la renta, sin
+  presupuesto, la pintaba de rojo. También en el panel de la PC.
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18
@@ -1354,7 +1430,10 @@ más caro. Gráficas: barras agrupadas ingresos vs gastos por mes; barras apilad
 categoría (7 mayores + "Otras") con lista y %; línea de ahorro acumulado (hasta el mes actual si es
 el año en curso). Tabla compacta mes por mes. Tooltips táctiles con montos completos.
 
-**Ajustes (engrane de Inicio, §5m):** Categorías (pestañas Gastos/Ingresos/Ahorro; crear, editar, borrar; si
+**¿Qué quieres hacer? (acceso Todo de Inicio, §5w):** todas las funciones con una línea que las
+explica, por grupo y con buscador; tocar una la abre.
+
+**Ajustes (engrane de Inicio, §5m; menú y páginas, §5w):** Categorías (pestañas Gastos/Ingresos/Ahorro; crear, editar, borrar; si
 tiene movimientos se **archiva** en lugar de borrar), meta de ahorro (deslizador 0–50 %), avisos
 ("¿Ya te pagaron?", "Un día antes de cada pago" y "Tarjeta de crédito"), Guardar respaldo (.json),
 Restaurar respaldo (confirmar: reemplaza todo), Exportar a Excel (libro .xlsx del año o de todo,
@@ -1363,9 +1442,10 @@ hace N días", **Seguridad** (bloqueo con huella, §5r), el recordatorio diario 
 **Widget** (§5u), **Tu PC** ("Ver en la PC", §5v), **Versión y actualizaciones** (§5i, con la nota
 "Tus datos se guardan solo en este teléfono") y, hasta abajo, **Borrar datos** (§5j).
 
-Diseño: limpio, números grandes y legibles, colores fijos por significado (ingreso verde, gasto
-rojo, fijo azul, variable ámbar, único morado) en claro y oscuro. Pensado para una mano en un
-teléfono de ~390 dp de ancho: nada debe desbordar.
+Diseño: limpio, números grandes y legibles, colores fijos por significado en las gráficas (ingreso
+verde, gasto rojo, fijo azul, variable ámbar, único morado) en claro y oscuro; en listas y saldos el
+gasto va en color normal y el rojo solo avisa (§5w). Pensado para una mano en un teléfono de ~390 dp
+de ancho: nada debe desbordar, tampoco con la letra del teléfono al 140 %.
 
 ## 7. Arquitectura sugerida
 
@@ -1383,10 +1463,12 @@ lib/
              card_stats.dart  reminders.dart  accounts.dart  plans.dart
              home_widget_data.dart  pc_page.dart  (puros salvo app_state)
   ui/        home_shell.dart (PageView de 4 pestañas)  theme.dart
+             features.dart (índice de funciones, §5w)
              backup_actions.dart  update_actions.dart  reset_actions.dart
              screens/ summary ($), movements_hub (Movimientos | Fijos), movements, recurring,
                       money (Dinero), account, analysis + month_view, settings, debts_view
-                      (banda), savings, categories, debt_detail, card, afore, pc
+                      (banda), savings, categories, debt_detail, card, afore, pc,
+                      features (¿Qué quieres hacer?)
              sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor,
                       card_cycle_sheet, account_editor, transfer_sheet, plan_sheet,
                       afore_editor
@@ -1524,6 +1606,12 @@ varios años son pocos miles) y recarga después de cada cambio.
   intentos, cambiar código y salir, apagado); HTML (escapado, entrada, panel con enlaces);
   `pcDashboard` y `pcDownload`; pantalla "Ver en la PC" (dirección, código, cambiar, terminar,
   sin Wi-Fi).
+- Fase 26: montos sin ".00"; el sueldo de cobro manual ya cobrado no se suma otra vez a la
+  proyección (15 y 31, el mismo día, mes futuro); la barra de una principal solo cuenta lo que tiene
+  presupuesto. Widgets: el índice de funciones (sin repetidas, buscar por sinónimos y sin acentos,
+  **cada función abre lo suyo**, lo que le falta a una lo dice); accesos de $ y Tu dinero; el círculo
+  de un próximo pago; el botón flotante por pestaña; Entró, Salió y Ahorro como filtros; el menú de
+  Ajustes con sus estados y páginas; letra al 140 % en 360 dp sin desbordes.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -1577,7 +1665,8 @@ los datos.
 **Cada cuándo se publica (decidido el 7-dic-2026):** Abraham prefiere **actualizaciones grandes**:
 las mejoras se juntan en `main` y se publica una versión solo cuando él lo pide, no después de
 cada fase o arreglo. La 1.7.0 (fases 18 a 20 y el selector de categorías) se publicó el
-7-dic-2026. La 1.8.0 (aún sin publicar) junta las fases 21 a 25 (§12).
+7-dic-2026 y la 1.8.0 (fases 21 a 25, §12) después. La 1.9.0 (fase 26, §5w) está en `main`, sin
+publicar hasta que Abraham lo pida.
 
 ## 10. Plan por fases
 
@@ -1612,6 +1701,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 23 | Gastos en otra moneda con tipo de cambio (§5t): esquema v10 | Pruebas de §8 en verde; migración v9→v10 sin pérdida |
 | 24 | Widget de la pantalla de inicio (§5u) | Pruebas de §8 en verde; APK compilado en GitHub |
 | 25 | Ver y descargar desde la PC por Wi-Fi (§5v) | Pruebas de §8 en verde; va en la 1.8.0 |
+| 26 | Interfaz más sencilla (§5w): accesos en $, índice de funciones, filtros con los totales, Dinero en renglones, Análisis plegado, Ajustes en páginas, color solo para avisar | Pruebas de §8 en verde; ninguna función menos; va en la 1.9.0 |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.

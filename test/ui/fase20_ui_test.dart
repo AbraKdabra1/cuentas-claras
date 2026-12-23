@@ -10,10 +10,8 @@ import '../support/test_state.dart';
 
 Finder inAfore(String text) => textIn(AforeScreen, text);
 Finder inEditor(String text) => textIn(AforeEditorSheet, text);
-Finder containsIn(Type type, String text) => find.descendant(
-  of: find.byType(type),
-  matching: find.textContaining(text),
-);
+Finder containsIn(Type type, String text) =>
+    find.descendant(of: find.byType(type), matching: find.textContaining(text));
 
 AforeInput aforeData() => AforeInput(
   balanceCents: 15000000,
@@ -36,10 +34,7 @@ Finder listIn(Type screen) => find
 void main() {
   testWidgets('sin datos, Dinero invita a calcular y el editor pide la fecha '
       'de nacimiento', (tester) async {
-    final state = await pumpApp(
-      tester,
-      clock: () => DateTime(2026, 12, 7, 10),
-    );
+    final state = await pumpApp(tester, clock: () => DateTime(2026, 12, 7, 10));
     await openTab(tester, 'Dinero');
     await scrollDown(
       tester,
@@ -50,7 +45,10 @@ void main() {
     expect(find.text('AFORE'), findsOneWidget);
     await tapAndSettle(tester, find.text('Calcular'));
     expect(inEditor('Tu AFORE'), findsOneWidget);
-    await tester.enterText(find.byKey(const ValueKey('afore-salary')), '20,000');
+    await tester.enterText(
+      find.byKey(const ValueKey('afore-salary')),
+      '20,000',
+    );
     await tapAndSettle(tester, inEditor('Guardar'));
     expect(inEditor('Elige tu fecha de nacimiento'), findsOneWidget);
     expect(state.afore, isNull);
@@ -66,13 +64,13 @@ void main() {
     await openTab(tester, 'Dinero');
     await scrollDown(
       tester,
-      find.text(r'Saldo $150,000.00'),
+      find.text(r'Saldo $150,000'),
       200,
       scrollable: listIn(MoneyScreen),
     );
     expect(find.textContaining('a los 65: ≈ \$25,152 al mes'), findsOneWidget);
 
-    await tapAndSettle(tester, find.text(r'Saldo $150,000.00'));
+    await tapAndSettle(tester, find.text(r'Saldo $150,000'));
     expect(inAfore('A los 65 tendrías'), findsOneWidget);
     expect(inAfore(r'≈ $4,176,518'), findsOneWidget);
     expect(inAfore(r'≈ $25,152 al mes hasta los 85'), findsOneWidget);
@@ -89,7 +87,10 @@ void main() {
       200,
       scrollable: listIn(AforeScreen),
     );
-    await tapAndSettle(tester, find.byKey(const ValueKey('afore-extra-200000')));
+    await tapAndSettle(
+      tester,
+      find.byKey(const ValueKey('afore-extra-200000')),
+    );
     expect(
       containsIn(AforeScreen, r'Con $2,000 más al mes tendrías ≈ $6,432,303'),
       findsOneWidget,
@@ -109,13 +110,16 @@ void main() {
     await openTab(tester, 'Dinero');
     await scrollDown(
       tester,
-      find.text(r'Saldo $150,000.00'),
+      find.text(r'Saldo $150,000'),
       200,
       scrollable: listIn(MoneyScreen),
     );
-    await tapAndSettle(tester, find.text(r'Saldo $150,000.00'));
+    await tapAndSettle(tester, find.text(r'Saldo $150,000'));
     await tapAndSettle(tester, find.byTooltip('Editar datos'));
-    await tester.enterText(find.byKey(const ValueKey('afore-salary')), '30,000');
+    await tester.enterText(
+      find.byKey(const ValueKey('afore-salary')),
+      '30,000',
+    );
     await tapAndSettle(tester, find.text('60 años'));
     await tapAndSettle(tester, inEditor('Guardar'));
     final a = state.afore!;

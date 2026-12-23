@@ -1,3 +1,4 @@
+import 'package:cuentas_claras/data/models.dart';
 import 'package:cuentas_claras/ui/sheets/txn_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,9 +10,8 @@ void main() {
   testWidgets('Ajustes: cifras en el widget', (tester) async {
     final widget = FakeHomeWidget();
     final state = await pumpApp(tester, homeWidget: widget);
-    await openTab(tester, 'Ajustes');
+    await openSettingsPage(tester, 'Seguridad y widget');
     final sw = find.byKey(const ValueKey('widget-amounts'));
-    await scrollDown(tester, sw, 300);
     expect(find.text('Mostrar cifras en el widget'), findsOneWidget);
 
     await tapAndSettle(tester, sw);
@@ -29,6 +29,6 @@ void main() {
     widget.handler!('gasto');
     await tester.pumpAndSettle();
     expect(find.byType(TxnEditorSheet), findsOneWidget);
-    expect(find.text('Nuevo gasto'), findsOneWidget);
+    expect(captureKind(tester), TxnKind.expense);
   });
 }

@@ -38,10 +38,13 @@ void main() {
   ) async {
     final state = await pumpApp(tester);
     await openTab(tester, 'Dinero');
-    expect(inMoney('Agrega tus cuentas para ver cuánto tienes.'), findsOneWidget);
-    expect(inMoney('Deudas y tarjetas'), findsOneWidget);
+    expect(
+      inMoney('Agrega tus cuentas para ver cuánto tienes.'),
+      findsOneWidget,
+    );
+    expect(inMoney('Tarjetas y deudas'), findsOneWidget);
 
-    await tapAndSettle(tester, find.byTooltip('Agregar cuenta'));
+    await tapAndSettle(tester, inMoney('Agregar cuenta'));
     expect(find.text('Nueva cuenta'), findsOneWidget);
     await tester.enterText(
       find.byKey(const ValueKey('account-name')),
@@ -55,11 +58,12 @@ void main() {
     expect(find.text('Cuenta agregada'), findsOneWidget);
     expect(state.mainAccount?.name, 'BBVA débito');
     expect(inMoney('BBVA débito'), findsOneWidget);
-    expect(inMoney('Principal · Débito'), findsOneWidget);
-    expect(inMoney(r'$8,200.00'), findsWidgets);
+    expect(inMoney('Principal'), findsOneWidget);
+    expect(inMoney(r'$8,200'), findsWidgets);
 
-    // En $: Tienes y Debes.
+    // En $: Tienes y Debes, en Tu dinero (§5w).
     await openTab(tester, 'Inicio');
+    await scrollDown(tester, find.byKey(const ValueKey('home-owes')), 200);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('home-has')),
@@ -88,7 +92,7 @@ void main() {
     );
     await openCapture(tester);
     // "Pagado con" a la vista, con la principal (§5p).
-    expect(inSheet('Gasto · Variable · Hoy'), findsOneWidget);
+    expect(inSheet('Hoy · Variable'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('txn-pay-Pagado con')),
@@ -120,16 +124,11 @@ void main() {
       tester,
       seed: (s) async {
         await addAccount(s, 'BBVA', AccountType.debit, cents: 1000000);
-        await addAccount(
-          s,
-          'Mercado Pago',
-          AccountType.savings,
-          gatBp: 1050,
-        );
+        await addAccount(s, 'Mercado Pago', AccountType.savings, gatBp: 1050);
       },
     );
     await openTab(tester, 'Dinero');
-    await tapAndSettle(tester, find.byTooltip('Transferir'));
+    await tapAndSettle(tester, find.byKey(const ValueKey('money-transfer')));
     await tester.enterText(
       find.byKey(const ValueKey('transfer-amount')),
       '2000',
@@ -144,7 +143,7 @@ void main() {
     // Su pantalla: actualizar saldo.
     await tapAndSettle(tester, inMoney('Mercado Pago'));
     expect(find.byType(AccountScreen), findsOneWidget);
-    expect(textIn(AccountScreen, r'$2,000.00'), findsWidgets);
+    expect(textIn(AccountScreen, r'$2,000'), findsWidgets);
     await tapAndSettle(tester, find.text('Actualizar saldo'));
     await tester.enterText(
       find.byKey(const ValueKey('account-real-balance')),
@@ -198,12 +197,12 @@ void main() {
   ) async {
     await pumpApp(tester);
     await openTab(tester, 'Movimientos');
-    expect(find.byTooltip('Registrar movimiento'), findsOneWidget);
+    expect(find.byTooltip('Registrar gasto'), findsOneWidget);
     await tapAndSettle(tester, viewSegment('Fijos'));
     expect(find.byTooltip('Nuevo fijo'), findsOneWidget);
     expect(textIn(RecurringScreen, 'Aún no tienes fijos'), findsOneWidget);
     expect(textIn(RecurringScreen, 'Deudas'), findsNothing);
     await tapAndSettle(tester, viewSegment('Movimientos'));
-    expect(find.byTooltip('Registrar movimiento'), findsOneWidget);
+    expect(find.byTooltip('Registrar gasto'), findsOneWidget);
   });
 }

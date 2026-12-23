@@ -28,8 +28,14 @@ class PcMovement {
   final String? foreign;
 }
 
-/// Gasto de una categoría principal en el mes, con su presupuesto.
-typedef PcCategoryRow = ({String name, int spent, int? budget});
+/// Gasto de una categoría principal en el mes, con su presupuesto y lo que
+/// cuenta contra él (ver `CategoryGroupSpend.budgetedSpent`).
+typedef PcCategoryRow = ({
+  String name,
+  int spent,
+  int? budget,
+  int budgetedSpent,
+});
 
 /// Ingresos y gastos de un mes del año.
 typedef PcMonthRow = ({String label, int income, int expense});
@@ -217,12 +223,18 @@ String pcDashboardHtml(PcDashboard d) {
   }
   for (final c in d.categories) {
     final budget = c.budget;
-    final ratio = budget == null || budget <= 0 ? null : c.spent / budget;
+    final ratio = budget == null || budget <= 0
+        ? null
+        : c.budgetedSpent / budget;
     b.write(
       '<div class="row" style="display:block"><div style="display:flex;'
       'justify-content:space-between;gap:12px"><span>${htmlEscape(c.name)}</span>'
       '<span>${_money(c.spent)}'
-      '${budget == null ? '' : ' <span class="muted">de ${_money(budget)}</span>'}'
+      '${budget == null
+          ? ''
+          : c.budgetedSpent == c.spent
+          ? ' <span class="muted">de ${_money(budget)}</span>'
+          : ' <span class="muted">(${_money(c.budgetedSpent)} de ${_money(budget)} con presupuesto)</span>'}'
       '</span></div>',
     );
     if (ratio != null) {

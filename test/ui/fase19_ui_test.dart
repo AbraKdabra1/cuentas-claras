@@ -18,22 +18,18 @@ Finder inDetail(String text) => textIn(DebtDetailScreen, text);
 Finder inCycle(String text) => textIn(CardCycleSheet, text);
 
 /// BBVA Azul con corte día 12, configurada hoy.
-Future<int> seedCard(
-  AppState s, {
-  DateTime? due,
-  int? real = 0,
-  int? rateBp,
-}) => s.saveDebt(
-  Debt(
-    name: 'BBVA Azul',
-    type: DebtType.card,
-    openingCents: 0,
-    openingDate: s.today,
-    cutDay: 12,
-    rateBp: rateBp,
-  ),
-  lastStatement: (due: due ?? d(2026, 11, 3), realCents: real),
-);
+Future<int> seedCard(AppState s, {DateTime? due, int? real = 0, int? rateBp}) =>
+    s.saveDebt(
+      Debt(
+        name: 'BBVA Azul',
+        type: DebtType.card,
+        openingCents: 0,
+        openingDate: s.today,
+        cutDay: 12,
+        rateBp: rateBp,
+      ),
+      lastStatement: (due: due ?? d(2026, 11, 3), realCents: real),
+    );
 
 Future<int> seedStore(AppState s) => s.saveDebt(
   Debt(
@@ -86,15 +82,13 @@ void main() {
     await tapAndSettle(tester, inSheet('Guardar'));
     expect(state.txns, isEmpty, reason: 'la compra no es gasto');
     final plan = state.plans.single;
-    expect((plan.debtId, plan.installments, plan.totalCents, plan.name), (
-      cardId,
-      12,
-      1200000,
-      'Mascotas',
-    ));
+    expect(
+      (plan.debtId, plan.installments, plan.totalCents, plan.name),
+      (cardId, 12, 1200000, 'Mascotas'),
+    );
 
     await openDebt(tester, 'BBVA Azul');
-    expect(inCard(r'Llevas $1,000.00'), findsOneWidget);
+    expect(inCard(r'Llevas $1,000'), findsOneWidget);
     // La mensualidad que toca va en las compras del ciclo actual.
     await scrollDown(
       tester,
@@ -138,11 +132,10 @@ void main() {
     );
     await tapAndSettle(tester, inSheet('Guardar'));
     final plan = state.plans.single;
-    expect((plan.debtId, plan.frequency, plan.firstDate), (
-      storeId,
-      Frequency.weekly,
-      d(2026, 10, 26),
-    ));
+    expect(
+      (plan.debtId, plan.frequency, plan.firstDate),
+      (storeId, Frequency.weekly, d(2026, 10, 26)),
+    );
     expect(state.statusOf(state.debtById(storeId)!).balanceCents, 52000);
 
     await openDebt(tester, 'Coppel');
@@ -221,7 +214,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    await tapAndSettle(tester, inCard(r'Paga $1,000.00'));
+    await tapAndSettle(tester, inCard(r'Paga $1,000'));
     await tester.enterText(find.byKey(const ValueKey('card-min')), '200');
     await tester.enterText(find.byKey(const ValueKey('card-interest')), '150');
     await tapAndSettle(tester, inCycle('Guardar'));
@@ -249,9 +242,12 @@ void main() {
       clock: () => DateTime(2026, 10, 31, 10),
     );
     await openTab(tester, 'Dinero');
-    await tapAndSettle(tester, find.byTooltip('Nueva deuda'));
+    await tapAndSettle(tester, find.text('Agregar tarjeta o deuda'));
     await tapAndSettle(tester, find.text('Tarjeta de crédito'));
-    await tester.enterText(find.byKey(const ValueKey('debt-name')), 'Liverpool');
+    await tester.enterText(
+      find.byKey(const ValueKey('debt-name')),
+      'Liverpool',
+    );
     await tester.enterText(find.byKey(const ValueKey('card-cut-day')), '20');
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('card-rate')), '52');
@@ -260,7 +256,7 @@ void main() {
     final card = state.debts.single;
     expect((card.rateBp, card.catBp, card.cutDay), (5200, 7450, 20));
 
-    await tapAndSettle(tester, find.byTooltip('Nueva deuda'));
+    await tapAndSettle(tester, find.text('Agregar tarjeta o deuda'));
     await tapAndSettle(tester, find.text('Crédito de tienda'));
     expect(find.text('Lo que ya debías (opcional)'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('debt-name')), 'Coppel');

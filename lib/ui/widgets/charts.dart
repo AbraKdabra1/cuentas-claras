@@ -201,7 +201,7 @@ class IncomeExpenseBars extends StatelessWidget {
                 return BarTooltipItem(
                   '${_monthTitle(group.x)}\n'
                   '${rodIndex == 0 ? 'Ingresos' : 'Gastos'}: '
-                  '${formatMoney(rodIndex == 0 ? m.income : m.expense)}',
+                  '${formatMoneyShort(rodIndex == 0 ? m.income : m.expense)}',
                   _tooltipStyle(context),
                 );
               },
@@ -266,7 +266,7 @@ class NatureBars extends StatelessWidget {
                     _monthTitle(group.x),
                     for (final n in _order)
                       if (m.expenseByNature[n]! > 0)
-                        '${n.label}: ${formatMoney(m.expenseByNature[n]!)}',
+                        '${n.label}: ${formatMoneyShort(m.expenseByNature[n]!)}',
                   ].join('\n'),
                   _tooltipStyle(context),
                   textAlign: TextAlign.start,
@@ -375,7 +375,7 @@ class CategoryDonut extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  formatMoney(s.cents),
+                  formatMoneyShort(s.cents),
                   style: const TextStyle(fontFeatures: kTabularFigures),
                 ),
                 SizedBox(
@@ -461,7 +461,7 @@ class SavingsLine extends StatelessWidget {
                 for (final s in spots)
                   LineTooltipItem(
                     '${_monthTitle(s.x.round())}\n'
-                    '${formatMoney(cumulative[s.x.round()])}',
+                    '${formatMoneyShort(cumulative[s.x.round()])}',
                     _tooltipStyle(context),
                   ),
               ],
@@ -500,9 +500,8 @@ class StackedBar extends StatelessWidget {
             // sumar un ColoredBox más a las partes.
             : DecoratedBox(
                 decoration: BoxDecoration(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest
+                      .withValues(alpha: 0.5),
                 ),
                 child: _Fill(
                   target: 1,
@@ -612,10 +611,7 @@ class RoundedProgress extends StatelessWidget {
                   decoration: BoxDecoration(
                     borderRadius: radius,
                     gradient: LinearGradient(
-                      colors: [
-                        Color.lerp(color, Colors.white, 0.25)!,
-                        color,
-                      ],
+                      colors: [Color.lerp(color, Colors.white, 0.25)!, color],
                     ),
                   ),
                   child: DecoratedBox(

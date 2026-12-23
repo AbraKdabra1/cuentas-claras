@@ -91,9 +91,10 @@ final class _Deleted extends _EditorResult {
 /// Valor de "Pesos mexicanos" en la lista de monedas.
 const String kPesosOption = 'MXN';
 
-/// Hoja inferior para registrar o editar un movimiento (CLAUDE.md §5f): a la
-/// vista solo monto, categoría y Guardar; tipo, fecha, nota y lo demás van
-/// en "Más opciones", plegado salvo al editar.
+/// Hoja inferior para registrar o editar un movimiento (CLAUDE.md §5f y
+/// §5w): a la vista Gasto | Ingreso | Ahorro, monto, categoría, con qué se
+/// pagó y Guardar; fecha, concepto, tipo y lo demás van en "Más opciones",
+/// plegado salvo al editar.
 class TxnEditorSheet extends StatefulWidget {
   const TxnEditorSheet({
     super.key,
@@ -467,23 +468,15 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     }
   }
 
-  String get _title {
-    if (_openedPeriod != null) return 'Editar cobro';
-    if (!_isNew) return 'Editar movimiento';
-    return switch (_kind) {
-      TxnKind.expense => 'Nuevo gasto',
-      TxnKind.income => 'Nuevo ingreso',
-      TxnKind.saving => 'Apartar para tu ahorro',
-      TxnKind.withdrawal => 'Retirar de tu ahorro',
-    };
-  }
+  /// Título al editar.
+  String get _title =>
+      _openedPeriod != null ? 'Editar cobro' : 'Editar movimiento';
 
-  /// Lo que hay en "Más opciones" mientras está plegado: "Gasto · Variable ·
-  /// Hoy". La cuenta ya está a la vista en "Pagado con" (§5p).
+  /// Lo que hay en "Más opciones" mientras está plegado: "Hoy · Variable".
+  /// Gasto o ingreso y la cuenta ya están a la vista (§5p y §5w).
   String _moreSummary(DateTime today) => [
-    _kind.label,
-    if (!_isWithdrawal) _nature.label,
     relativeDayLabel(_date, today),
+    if (!_isWithdrawal) _nature.label,
     ?_foreign,
   ].join(' · ');
 
@@ -499,11 +492,20 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
 
     return SheetBody(
       fields: [
-        Text(_title, style: theme.textTheme.titleLarge),
+        // En uno nuevo, el selector ya dice qué se registra (§5w).
+        if (!_isNew) ...[
+          Text(_title, style: theme.textTheme.titleLarge),
+          const SizedBox(height: 8),
+        ],
+        // Un cobro sigue siendo ingreso: su tipo no cambia.
+        if (opened == null) ..._kindFields(mutedSmall),
         AmountField(
           key: const ValueKey('txn-amount'),
           controller: _amount,
-          color: colors.kind(_kind),
+          // Rojo solo para lo que hay que atender (§5w).
+          color: _kind == TxnKind.expense
+              ? theme.colorScheme.onSurface
+              : colors.kind(_kind),
           autofocus: _isNew,
           errorText: _amountError,
           prefix: _foreign ?? r'$',
@@ -602,7 +604,55 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     );
   }
 
-  /// Tipo de movimiento, naturaleza (y repetir), deuda, fecha y concepto.
+  /// Gasto | Ingreso | Ahorro, siempre a la vista (§5w); en ahorro, además,
+  /// Apartar | Retirar.
+  List<Widget> _kindFields(TextStyle? mutedSmall) => [
+    SegmentedButton<TxnKind>(
+      segments: const [
+        ButtonSegment(value: TxnKind.expense, label: Text('Gasto')),
+        ButtonSegment(value: TxnKind.income, label: Text('Ingreso')),
+        ButtonSegment(value: TxnKind.saving, label: Text('Ahorro')),
+      ],
+      selected: {_kind.categoryKind},
+      showSelectedIcon: false,
+      onSelectionChanged: (s) => _setKind(s.first),
+    ),
+    if (_kind.isSavings) ...[
+      const SizedBox(height: 8),
+      SegmentedButton<TxnKind>(
+        segments: const [
+          ButtonSegment(value: TxnKind.saving, label: Text('Apartar')),
+          ButtonSegment(value: TxnKind.withdrawal, label: Text('Retirar')),
+        ],
+        selected: {_kind},
+        showSelectedIcon: false,
+        onSelectionChanged: (s) => _setKind(s.first),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          _isWithdrawal
+              ? 'Usas parte de lo apartado: vuelve a lo disponible para '
+                    'gastar. Registra aparte el gasto en que lo uses.'
+              : 'Mueves dinero a tu ahorro: no cuenta como gasto, pero '
+                    'ya no está disponible para gastar.',
+          style: mutedSmall,
+        ),
+      ),
+    ],
+    if (_isNew && _kind == TxnKind.income)
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          'Si es tu sueldo, mejor usa "Me pagaron" en Inicio: así '
+          'empieza un periodo nuevo.',
+          style: mutedSmall,
+        ),
+      ),
+  ];
+
+  /// De lo más usado a lo menos (§5w): fecha, concepto, tipo (y repetir),
+  /// moneda y deuda.
   List<Widget> _moreFields(
     AppState state,
     AppColors colors,
@@ -610,51 +660,31 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   ) {
     final recurringId = widget.txn?.recurringId;
     return [
-      // Un cobro sigue siendo ingreso: su tipo no cambia.
-      if (_openedPeriod == null) ...[
-        SegmentedButton<TxnKind>(
-          segments: const [
-            ButtonSegment(value: TxnKind.expense, label: Text('Gasto')),
-            ButtonSegment(value: TxnKind.income, label: Text('Ingreso')),
-            ButtonSegment(value: TxnKind.saving, label: Text('Ahorro')),
-          ],
-          selected: {_kind.categoryKind},
-          showSelectedIcon: false,
-          onSelectionChanged: (s) => _setKind(s.first),
+      DateChips(
+        value: _date,
+        today: state.today,
+        helpText: 'Fecha del movimiento',
+        onChanged: (d) => setState(() {
+          _date = d;
+          _dateError = null;
+        }),
+      ),
+      if (_dateError != null) ErrorText(_dateError!),
+      const SizedBox(height: 16),
+      TextField(
+        key: const ValueKey('txn-note'),
+        controller: _note,
+        textCapitalization: TextCapitalization.sentences,
+        textInputAction: TextInputAction.done,
+        maxLength: 80,
+        decoration: const InputDecoration(
+          labelText: 'Concepto (opcional)',
+          hintText: 'Ej. Tacos con la familia',
+          border: OutlineInputBorder(),
+          counterText: '',
         ),
-        if (_kind.isSavings) ...[
-          const SizedBox(height: 8),
-          SegmentedButton<TxnKind>(
-            segments: const [
-              ButtonSegment(value: TxnKind.saving, label: Text('Apartar')),
-              ButtonSegment(value: TxnKind.withdrawal, label: Text('Retirar')),
-            ],
-            selected: {_kind},
-            showSelectedIcon: false,
-            onSelectionChanged: (s) => _setKind(s.first),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              _isWithdrawal
-                  ? 'Usas parte de lo apartado: vuelve a lo disponible para '
-                        'gastar. Registra aparte el gasto en que lo uses.'
-                  : 'Mueves dinero a tu ahorro: no cuenta como gasto, pero '
-                        'ya no está disponible para gastar.',
-              style: mutedSmall,
-            ),
-          ),
-        ],
-        if (_isNew && _kind == TxnKind.income)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              'Si es tu sueldo, mejor usa "Me pagaron" en Inicio: así '
-              'empieza un periodo nuevo.',
-              style: mutedSmall,
-            ),
-          ),
-      ],
+        onSubmitted: (_) => _save(),
+      ),
       if (!_isWithdrawal) ...[
         const SectionLabel('Tipo'),
         SegmentedButton<Nature>(
@@ -735,35 +765,9 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
             ],
           ),
         ),
+      if (_canForeign) ..._currencyFields(mutedSmall),
       if (_kind == TxnKind.expense && _credit == null)
         ..._debtField(state, mutedSmall),
-      if (_canForeign) ..._currencyFields(mutedSmall),
-      const SectionLabel('Fecha'),
-      DateChips(
-        value: _date,
-        today: state.today,
-        helpText: 'Fecha del movimiento',
-        onChanged: (d) => setState(() {
-          _date = d;
-          _dateError = null;
-        }),
-      ),
-      if (_dateError != null) ErrorText(_dateError!),
-      const SizedBox(height: 16),
-      TextField(
-        key: const ValueKey('txn-note'),
-        controller: _note,
-        textCapitalization: TextCapitalization.sentences,
-        textInputAction: TextInputAction.done,
-        maxLength: 80,
-        decoration: const InputDecoration(
-          labelText: 'Concepto (opcional)',
-          hintText: 'Ej. Tacos con la familia',
-          border: OutlineInputBorder(),
-          counterText: '',
-        ),
-        onSubmitted: (_) => _save(),
-      ),
     ];
   }
 
@@ -799,7 +803,9 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           key: const ValueKey('txn-rate'),
           controller: _rate,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))],
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp('[0-9.,]')),
+          ],
           decoration: InputDecoration(
             labelText: 'Tipo de cambio',
             prefixText: '1 $code = \$',
@@ -882,7 +888,11 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
             [
               for (final a in accounts) _accountOption(a),
               for (final d in credits)
-                (value: debtOption(d.id!), label: d.name, icon: debtIcon(d.type)),
+                (
+                  value: debtOption(d.id!),
+                  label: d.name,
+                  icon: debtIcon(d.type),
+                ),
               _noAccount,
             ],
             credit != null ? debtOption(credit.id!) : _valueOf(_accountId),

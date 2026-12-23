@@ -38,7 +38,7 @@ void main() {
     expect(state.openPeriod!.startDate, d(2026, 10, 19));
     expect(inSummary('Te queda el 100 % de tus ingresos'), findsOneWidget);
     expect(
-      inSummary(r'Libre: $15,000 · próximo cobro ≈ 3 nov'),
+      inSummary('Libre: \$15,000 · próximo cobro ≈\u00A03 nov'),
       findsOneWidget,
     );
   });
@@ -75,7 +75,7 @@ void main() {
     // el 96 % de lo que entró.
     expect(inSummary('Te queda el 96 % de tus ingresos'), findsOneWidget);
     expect(
-      inSummary(r'Libre: $14,331 · próximo cobro ≈ 30 oct'),
+      inSummary('Libre: \$14,331 · próximo cobro ≈\u00A030 oct'),
       findsOneWidget,
     );
     // Sin desglose ni últimos movimientos.
@@ -100,7 +100,8 @@ void main() {
 
     // Próximos pagos, en pequeño; tocar uno pregunta si ya se pagó.
     await scrollDown(tester, inSummary('Netflix'), 300);
-    expect(inSummary(r'Dom 25 oct · $219'), findsOneWidget);
+    expect(inSummary('Dom 25 oct'), findsOneWidget);
+    expect(inSummary(r'$219'), findsOneWidget);
     await tapAndSettle(tester, inSummary('Netflix'));
     expect(find.text('¿Ya pagaste «Netflix»?'), findsOneWidget);
     await tapAndSettle(tester, find.text('Sí, ya lo pagué'));
@@ -113,7 +114,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      inSummary(r'Libre: $14,331 · próximo cobro ≈ 30 oct'),
+      inSummary('Libre: \$14,331 · próximo cobro ≈\u00A030 oct'),
       findsOneWidget,
       reason: 'pasa de pendiente a gasto',
     );
@@ -130,7 +131,7 @@ void main() {
       },
     );
     expect(inSummary(r'Te pasaste por $500'), findsOneWidget);
-    expect(inSummary('Próximo cobro ≈ 30 oct'), findsOneWidget);
+    expect(inSummary('Próximo cobro ≈\u00A030 oct'), findsOneWidget);
   });
 
   testWidgets('"¿Ya te pagaron?" y el sobrante a ahorro', (tester) async {

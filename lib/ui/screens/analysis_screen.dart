@@ -208,19 +208,19 @@ class _StatsGrid extends StatelessWidget {
     final cards = [
       (
         label: 'Ingresos',
-        value: formatMoney(s.income),
+        value: formatMoneyShort(s.income),
         caption: null,
         color: colors.income,
       ),
       (
         label: 'Gastos',
-        value: formatMoney(s.expense),
+        value: formatMoneyShort(s.expense),
         caption: null,
-        color: colors.expense,
+        color: onSurface,
       ),
       (
         label: 'Ahorro',
-        value: formatMoney(s.savings),
+        value: formatMoneyShort(s.savings),
         caption: null,
         color: s.savings < 0 ? colors.expense : onSurface,
       ),
@@ -234,7 +234,7 @@ class _StatsGrid extends StatelessWidget {
       ),
       (
         label: 'Gasto promedio al mes',
-        value: avg == null ? '—' : formatMoney(avg),
+        value: avg == null ? '—' : formatMoneyShort(avg),
         caption: n == 1 ? 'en 1 mes con datos' : 'en $n meses con datos',
         color: onSurface,
       ),
@@ -243,20 +243,20 @@ class _StatsGrid extends StatelessWidget {
         value: worst == null ? '—' : _capitalized(kMonthNames[worst - 1]),
         caption: worst == null
             ? null
-            : formatMoney(s.months[worst - 1].expense),
+            : formatMoneyShort(s.months[worst - 1].expense),
         color: onSurface,
       ),
       // El ahorro del año se parte en lo apartado y lo que quedó libre.
       if (s.netSaved != 0) ...[
         (
           label: 'Apartado',
-          value: formatMoney(s.netSaved),
+          value: formatMoneyShort(s.netSaved),
           caption: 'parte de tu ahorro',
           color: colors.saving,
         ),
         (
           label: 'Libre (sin apartar)',
-          value: formatMoney(s.savings - s.netSaved),
+          value: formatMoneyShort(s.savings - s.netSaved),
           caption: 'el resto de tu ahorro',
           color: onSurface,
         ),
@@ -443,7 +443,7 @@ class _MonthTable extends StatelessWidget {
         children: [
           cell(label, style, end: false),
           cell(money(income), style?.copyWith(color: colors.income)),
-          cell(money(expense), style?.copyWith(color: colors.expense)),
+          cell(money(expense), style),
           cell(
             money(income - expense),
             style?.copyWith(color: savingsColor(income - expense)),

@@ -10,11 +10,15 @@ class MovementsHub extends StatelessWidget {
     super.key,
     required this.view,
     required this.onViewChanged,
+    this.searchTick = 0,
   });
 
   /// 0 = movimientos, 1 = fijos.
   final int view;
   final ValueChanged<int> onViewChanged;
+
+  /// Al cambiar, abre la búsqueda de Movimientos.
+  final int searchTick;
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +29,7 @@ class MovementsHub extends StatelessWidget {
     return IndexedStack(
       index: view,
       children: [
-        MovementsScreen(title: switcher),
+        MovementsScreen(title: switcher, searchTick: searchTick),
         RecurringScreen(title: switcher),
       ],
     );

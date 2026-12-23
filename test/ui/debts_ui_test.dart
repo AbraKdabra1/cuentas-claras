@@ -32,8 +32,8 @@ void main() {
   ) async {
     await pumpApp(tester);
     await openDebtsTab(tester);
-    expect(find.text('Sin deudas registradas'), findsOneWidget);
-    await tapAndSettle(tester, find.byTooltip('Nueva deuda'));
+    expect(find.textContaining('Sin deudas registradas'), findsOneWidget);
+    await tapAndSettle(tester, find.text('Agregar tarjeta o deuda'));
     expect(find.text('Nueva deuda'), findsOneWidget);
     // Préstamo con plan: la variante con más campos.
     expect(find.text('Monto de cada pago'), findsOneWidget);
@@ -50,7 +50,7 @@ void main() {
   ) async {
     final state = await pumpApp(tester);
     await openDebtsTab(tester);
-    await tapAndSettle(tester, find.byTooltip('Nueva deuda'));
+    await tapAndSettle(tester, find.text('Agregar tarjeta o deuda'));
 
     await tapAndSettle(tester, find.text('Meses sin intereses'));
     await tester.enterText(find.byKey(const ValueKey('debt-name')), 'Pantalla');
@@ -75,8 +75,10 @@ void main() {
     expect(plan.startDate, d(2026, 11, 19));
 
     expect(find.text('Pantalla'), findsOneWidget);
-    expect(find.text(r'$12,000.00'), findsOneWidget); // la tarjeta
-    expect(find.text(r'Debes en total $12,000.00'), findsOneWidget);
+    // Arriba, lo que debe en total (sin cuentas no hay neto, §5w); en su
+    // renglón, lo que falta.
+    expect(find.text('Debes en total'), findsOneWidget);
+    expect(find.text(r'$12,000'), findsNWidgets(2));
     expect(
       find.text('Faltan 12 pagos · termina en octubre 2027'),
       findsOneWidget,
@@ -94,7 +96,7 @@ void main() {
       await tapAndSettle(tester, find.text('Tío Juan'));
       expect(find.text('Te falta pagar'), findsOneWidget);
       // El saldo y el renglón "Saldo inicial" del historial.
-      expect(find.text(r'$5,000.00'), findsNWidgets(2));
+      expect(find.text(r'$5,000'), findsNWidgets(2));
 
       // Pago que no cuenta como gasto.
       await tapAndSettle(tester, find.text('Registrar pago'));
@@ -102,7 +104,7 @@ void main() {
       await tapAndSettle(tester, find.text('Contarlo como gasto'));
       await tapAndSettle(tester, find.text('Guardar'));
       expect(find.text('Pago registrado'), findsOneWidget);
-      expect(find.text(r'$4,000.00'), findsOneWidget);
+      expect(find.text(r'$4,000'), findsOneWidget);
       expect(state.txns, isEmpty);
 
       // Pago que sí cuenta como gasto.
@@ -116,7 +118,7 @@ void main() {
       await tapAndSettle(tester, find.text('Me prestó más'));
       await tester.enterText(find.byKey(moveAmount), '300');
       await tapAndSettle(tester, find.text('Guardar'));
-      expect(find.text(r'$3,800.00'), findsOneWidget);
+      expect(find.text(r'$3,800'), findsOneWidget);
       await tapAndSettle(tester, find.text('Actualizar saldo'));
       expect(
         find.textContaining(r'Hoy la app calcula $3,800.00'),
@@ -125,7 +127,7 @@ void main() {
       await tester.enterText(find.byKey(moveAmount), '3,500');
       await tapAndSettle(tester, find.text('Guardar'));
       expect(find.text('Saldo actualizado'), findsOneWidget);
-      expect(find.text(r'$3,500.00'), findsOneWidget);
+      expect(find.text(r'$3,500'), findsOneWidget);
       expect(find.text('Ajuste de saldo'), findsOneWidget);
       expect(find.text('Préstamo adicional'), findsOneWidget);
       expect(find.text('Saldo inicial'), findsOneWidget);
@@ -136,7 +138,7 @@ void main() {
       await tapAndSettle(tester, textIn(AlertDialog, 'Eliminar'));
       expect(state.debts, isEmpty);
       expect(state.txns.single.debtId, isNull);
-      expect(find.text('Sin deudas registradas'), findsOneWidget);
+      expect(find.textContaining('Sin deudas registradas'), findsOneWidget);
     },
   );
 
@@ -161,7 +163,7 @@ void main() {
     );
     await tapAndSettle(tester, find.text('Guardar'));
     expect(state.txns.single.debtId, state.debts.single.id);
-    expect(find.text(r'$1,200.00'), findsWidgets);
+    expect(find.text(r'$1,200'), findsWidgets);
     expect(find.text('Usado 6 % de tu límite'), findsOneWidget);
 
     await tapAndSettle(tester, find.text('Pagar la tarjeta'));

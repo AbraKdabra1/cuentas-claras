@@ -23,13 +23,13 @@ void main() {
       seed: (s) => s.registerPayday(cents: 1500000, date: d(2026, 10, 15)),
     );
 
-    // Captura: Más opciones → Ahorro → Apartar (por defecto) → Fijo
-    // quincenal desde hoy.
+    // Captura: Ahorro (a la vista) → Apartar (por defecto) → Fijo quincenal
+    // desde hoy.
     await openCapture(tester);
-    await openMoreOptions(tester);
     await tapAndSettle(tester, inSheet('Ahorro'));
     expect(inSheet('Apartar'), findsOneWidget);
-    expect(inSheet('Apartar para tu ahorro'), findsOneWidget);
+    expect(captureKind(tester), TxnKind.saving);
+    await openMoreOptions(tester);
     await tester.enterText(find.byKey(amountField), '2,000');
     await tapAndSettle(tester, find.widgetWithText(CategoryTile, 'Ahorro'));
     await tapAndSettle(tester, inSheet('Fijo'));
@@ -47,27 +47,24 @@ void main() {
     expect(apartado.amountCents, 200000);
     expect(apartado.recurringId, r.id);
 
-    // Análisis > Mes: lo apartado baja lo disponible sin contar como gasto.
+    // Análisis > Mes: lo apartado baja el balance sin contar como gasto.
     await tapAndSettle(tester, navItem('Análisis'));
-    expect(inMonth('Disponible para gastar'), findsOneWidget);
-    expect(inMonth(r'$13,000.00'), findsOneWidget);
-    expect(inMonth(r'Apartaste $2,000.00 para tu ahorro'), findsOneWidget);
-    expect(inMonth('Ahorro: 100 % con lo apartado · meta 20 %'), findsOne);
+    expect(inMonth('Balance del mes'), findsOneWidget);
+    expect(inMonth(r'$13,000'), findsOneWidget);
+    expect(inMonth('Apartaste'), findsOneWidget);
+    expect(inMonth(r'$2,000'), findsOneWidget);
+    expect(inMonth('Ahorro: 100 % · meta 20 %'), findsOne);
 
     // Inicio: la barra de ahorro contra la meta (20 % de $15,000 = $3,000).
     await openTab(tester, 'Inicio');
-    expect(inSummary('Ahorro: llevas el 67 % de tu meta'), findsOneWidget);
-    expect(
-      inSummary(r'Apartaste $2,000 de $3,000 (20 % de lo que entró)'),
-      findsOneWidget,
-    );
+    expect(inSummary('Llevas el 67 % de tu meta'), findsOneWidget);
 
     // Tocarla abre Ahorros: el saldo; Retirar abre la captura como retiro,
     // sin tipo ni repetición.
-    await tapAndSettle(tester, inSummary('Ahorro: llevas el 67 % de tu meta'));
-    expect(inSavings(r'$2,000.00'), findsWidgets);
+    await tapAndSettle(tester, inSummary('Llevas el 67 % de tu meta'));
+    expect(inSavings(r'$2,000'), findsWidgets);
     await tapAndSettle(tester, inSavings('Retirar'));
-    expect(inSheet('Retirar de tu ahorro'), findsOneWidget);
+    expect(captureKind(tester), TxnKind.withdrawal);
     await openMoreOptions(tester);
     expect(inSheet('Tipo'), findsNothing);
     expect(inSheet('Repetir automáticamente'), findsNothing);
@@ -77,7 +74,7 @@ void main() {
     final retiro = state.txns.firstWhere((t) => t.kind == TxnKind.withdrawal);
     expect((retiro.amountCents, retiro.nature), (50000, Nature.oneTime));
     expect(state.savedBalance, 150000);
-    expect(inSavings(r'$1,500.00'), findsOneWidget);
+    expect(inSavings(r'$1,500'), findsOneWidget);
     expect(inSavings('Hoy · Retiro de ahorro'), findsOneWidget);
 
     // Fijos: su banda, y su parte de la quincena por palomear.
@@ -85,6 +82,7 @@ void main() {
     await openTab(tester, 'Fijos');
     expect(textIn(RecurringScreen, 'Apartados fijos'), findsOneWidget);
     expect(textIn(RecurringScreen, r'Apartaste $0 de $2,000'), findsOneWidget);
-    expect(textIn(RecurringScreen, r'$2,000.00'), findsOneWidget);
+    // En la quincena (su parte) y en Apartados fijos.
+    expect(textIn(RecurringScreen, r'$2,000'), findsNWidgets(2));
   });
 }

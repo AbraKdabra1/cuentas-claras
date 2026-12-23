@@ -940,7 +940,12 @@ class AppState extends ChangeNotifier {
       netSaved: summary.netSaved,
       categories: [
         for (final g in categoryGroupSpending(summary, _categories))
-          (name: g.category.name, spent: g.spent, budget: g.budget),
+          (
+            name: g.category.name,
+            spent: g.spent,
+            budget: g.budget,
+            budgetedSpent: g.budgetedSpent,
+          ),
       ],
       movements: [
         for (final t in _txns)
@@ -1037,8 +1042,7 @@ class AppState extends ChangeNotifier {
   bool get canLock => lock != null;
 
   /// Bloqueo encendido en Ajustes (apagado por defecto).
-  bool get lockEnabled =>
-      lock != null && _settings[SettingKeys.appLock] == '1';
+  bool get lockEnabled => lock != null && _settings[SettingKeys.appLock] == '1';
 
   /// Tiempo fuera de la app que vuelve a pedir el desbloqueo (1 minuto si no
   /// se eligió otro; 0 = al salir).
@@ -1840,10 +1844,8 @@ class AppState extends ChangeNotifier {
   int get totalInAccounts => _sumBalances(activeAccounts);
 
   /// Debes: lo que falta de las deudas abiertas.
-  int get totalDebts => _cached(
-    'debts',
-    () => totalOwed([for (final d in _debts) statusOf(d)]),
-  );
+  int get totalDebts =>
+      _cached('debts', () => totalOwed([for (final d in _debts) statusOf(d)]));
 
   /// Lo apartado que ya se dio por pasado a una cuenta.
   int get savingsAbsorbedCents =>
@@ -1868,7 +1870,8 @@ class AppState extends ChangeNotifier {
       _settings[SettingKeys.aforeBalanceDate] ?? '',
     );
     return AforeInput(
-      balanceCents: int.tryParse(_settings[SettingKeys.aforeBalance] ?? '') ?? 0,
+      balanceCents:
+          int.tryParse(_settings[SettingKeys.aforeBalance] ?? '') ?? 0,
       balanceDate: balanceDate == null ? today : dateOnly(balanceDate),
       monthlySalaryCents: salary,
       birth: dateOnly(birth),

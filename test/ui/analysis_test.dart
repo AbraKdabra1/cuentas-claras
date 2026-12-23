@@ -59,7 +59,7 @@ void main() {
     expect(inAnalysis('2026'), findsOneWidget);
 
     // Tarjetas.
-    expect(inAnalysis(r'$30,000.00'), findsOneWidget); // ingresos
+    expect(inAnalysis(r'$30,000'), findsOneWidget); // ingresos
     expect(inAnalysis(r'$23,815.30'), findsOneWidget); // gastos
     expect(inAnalysis(r'$6,184.70'), findsOneWidget); // ahorro
     expect(inAnalysis('21 %'), findsOneWidget);
@@ -81,7 +81,7 @@ void main() {
     // La dona suma por categoría principal (§5n): Renta y Despensa van en
     // Hogar. Otras = Ocio 100 + Personal 50.
     expect(
-      find.descendant(of: othersRow, matching: find.text(r'$150.00')),
+      find.descendant(of: othersRow, matching: find.text(r'$150')),
       findsOneWidget,
     );
     expect(inAnalysis('Hogar'), findsOneWidget);

@@ -41,25 +41,29 @@ class MoneyScreen extends StatelessWidget {
     ];
     final unassigned = state.unassignedSavedCents;
 
-    Widget hint(String text, {required String action, required VoidCallback onTap}) =>
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                text,
-                style: theme.textTheme.bodySmall?.copyWith(color: muted),
-              ),
-              const SizedBox(height: 4),
-              TextButton.icon(
-                onPressed: onTap,
-                icon: const Icon(Icons.add_rounded),
-                label: Text(action),
-              ),
-            ],
+    Widget hint(
+      String text, {
+      required String action,
+      required VoidCallback onTap,
+    }) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(text, style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+          const SizedBox(height: 4),
+          TextButton.icon(
+            onPressed: onTap,
+            // Alineado con los demás "Agregar…" de la pantalla.
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.only(left: 4, right: 16),
+            ),
+            icon: const Icon(Icons.add_rounded),
+            label: Text(action),
           ),
-        );
+        ],
+      ),
+    );
 
     return Column(
       children: [
@@ -67,12 +71,13 @@ class MoneyScreen extends StatelessWidget {
           title: const Text('Dinero'),
           actions: [
             if (state.activeAccounts.length >= 2)
-              IconButton(
-                tooltip: 'Transferir',
+              TextButton.icon(
+                key: const ValueKey('money-transfer'),
                 onPressed: () => unawaited(showTransferSheet(context)),
                 icon: const Icon(Icons.swap_horiz_rounded),
+                label: const Text('Transferir'),
               ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 8),
           ],
         ),
         Expanded(
@@ -95,12 +100,25 @@ class MoneyScreen extends StatelessWidget {
                         ),
                       )
                     : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           for (final a in spend)
                             AccountTile(
                               status: state.accountStatusOf(a),
                               onTap: () => unawaited(openAccount(context, a)),
                             ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: () =>
+                                    unawaited(showAccountEditor(context)),
+                                icon: const Icon(Icons.add_rounded),
+                                label: const Text('Agregar cuenta'),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
               ),
@@ -135,7 +153,7 @@ class MoneyScreen extends StatelessWidget {
                               : 'Toca para pasarlo a una cuenta.',
                         ),
                         trailing: Text(
-                          formatMoney(unassigned),
+                          formatMoneyShort(unassigned),
                           style: theme.textTheme.titleMedium?.copyWith(
                             color: context.appColors.saving,
                             fontFeatures: kTabularFigures,
@@ -162,8 +180,7 @@ class MoneyScreen extends StatelessWidget {
               ),
               const CollapsibleSection(
                 id: Sections.debts,
-                title: 'Deudas y tarjetas',
-                trailing: AddDebtButton(),
+                title: 'Tarjetas y deudas',
                 padChild: false,
                 child: DebtsBand(),
               ),
@@ -239,21 +256,23 @@ class _NetCard extends StatelessWidget {
     final muted = theme.colorScheme.onSurfaceVariant;
     final has = state.totalInAccounts;
     final owes = state.totalDebts;
-    final net = has - owes;
+    // Sin cuentas solo se sabe lo que debe: un neto en rojo confundiría.
+    final onlyDebts = !state.hasAccounts && owes > 0;
+    final net = onlyDebts ? owes : has - owes;
 
     return GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Lo que tienes menos lo que debes',
+            onlyDebts ? 'Debes en total' : 'Lo que tienes menos lo que debes',
             style: theme.textTheme.labelLarge?.copyWith(color: muted),
           ),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
-              formatMoney(net),
+              formatMoneyShort(net),
               style: theme.textTheme.displaySmall?.copyWith(
                 color: net < 0 ? colors.expense : null,
                 fontWeight: FontWeight.w600,
@@ -264,7 +283,7 @@ class _NetCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             state.hasAccounts
-                ? 'Tienes ${formatMoney(has)} · Debes ${formatMoney(owes)}'
+                ? 'Tienes ${formatMoneyShort(has)} · Debes ${formatMoneyShort(owes)}'
                 : 'Agrega tus cuentas para ver cuánto tienes.',
             style: theme.textTheme.bodyMedium?.copyWith(color: muted),
           ),

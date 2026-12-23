@@ -23,9 +23,9 @@ String _approx(int cents) => '≈ ${formatMoneyShort(_pesos(cents))}';
 /// Montos que se ofrecen en "¿Y si aportas más?".
 const List<int> kAforeExtras = [50000, 100000, 200000];
 
-Future<void> openAfore(BuildContext context) => Navigator.of(context).push(
-  MaterialPageRoute<void>(builder: (_) => const AforeScreen()),
-);
+Future<void> openAfore(BuildContext context) =>
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const AforeScreen()));
 
 /// Banda AFORE de Dinero (§5q): el saldo y la pensión estimada, o la
 /// invitación a calcularla. No suma a Tienes ni a Ahorro.
@@ -65,7 +65,7 @@ class AforeBand extends StatelessWidget {
       key: const ValueKey('afore-band'),
       leading: Icon(Icons.elderly_rounded, color: context.appColors.saving),
       title: Text(
-        'Saldo ${formatMoney(input.balanceCents)}',
+        'Saldo ${formatMoneyShort(input.balanceCents)}',
         style: const TextStyle(fontFeatures: kTabularFigures),
       ),
       subtitle: Text(
@@ -282,7 +282,7 @@ class _MonthlyBand extends StatelessWidget {
             child: Text(
               [
                 'Salario base de cotización estimado: '
-                    '${formatMoney(projection.sbcDailyCents)} diarios.',
+                    '${formatMoneyShort(projection.sbcDailyCents)} diarios.',
                 if (today.year < kCeavLastYear && ceavLast > ceavNow)
                   'En $kCeavLastYear tu patrón aportará el '
                       '${formatMilliPercent(ceavLast)} de cesantía y vejez.',
@@ -386,7 +386,10 @@ class _DataBand extends StatelessWidget {
     Widget row(String label, String value) => ListTile(
       dense: true,
       title: Text(label),
-      trailing: Text(value, style: const TextStyle(fontFeatures: kTabularFigures)),
+      trailing: Text(
+        value,
+        style: const TextStyle(fontFeatures: kTabularFigures),
+      ),
     );
     return CollapsibleSection(
       id: Sections.aforeData,
@@ -397,9 +400,12 @@ class _DataBand extends StatelessWidget {
         children: [
           row(
             'Saldo al ${formatDayMonthShort(input.balanceDate, today)}',
-            formatMoney(input.balanceCents),
+            formatMoneyShort(input.balanceCents),
           ),
-          row('Sueldo mensual bruto', formatMoney(input.monthlySalaryCents)),
+          row(
+            'Sueldo mensual bruto',
+            formatMoneyShort(input.monthlySalaryCents),
+          ),
           row('Edad', '${ageOn(input.birth, today)} años'),
           row(
             'Te retiras',
@@ -407,7 +413,10 @@ class _DataBand extends StatelessWidget {
           ),
           row('Rendimiento real', '${formatRate(input.returnBp)} al año'),
           if (input.voluntaryCents > 0)
-            row('Voluntaria', '${formatMoney(input.voluntaryCents)} al mes'),
+            row(
+              'Voluntaria',
+              '${formatMoneyShort(input.voluntaryCents)} al mes',
+            ),
           Align(
             alignment: Alignment.centerLeft,
             child: Padding(
@@ -435,8 +444,8 @@ class _Footnote extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
       child: Text(
         'Estimación con las aportaciones del IMSS de 2026 y las de la reforma '
-        'hasta $kCeavLastYear (UMA ${formatMoney(kUmaDailyCents)}, salario '
-        'mínimo ${formatMoney(kMinWageDailyCents)}). No incluye tu subcuenta '
+        'hasta $kCeavLastYear (UMA ${formatMoneyShort(kUmaDailyCents)}, salario '
+        'mínimo ${formatMoneyShort(kMinWageDailyCents)}). No incluye tu subcuenta '
         'de vivienda (Infonavit) ni la pensión garantizada, y la pensión real '
         'la calcula tu AFORE o la aseguradora. Para pensionarte necesitas 60 '
         'años o más y semanas cotizadas (875 en 2026; suben cada año). Revisa '

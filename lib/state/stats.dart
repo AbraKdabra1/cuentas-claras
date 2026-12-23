@@ -318,6 +318,9 @@ FlowTotals pendingFixedInMonth(
     DateTime.utc(year, month, 1),
     end,
   )) {
+    // Un cobro manual no se genera solo: hasta hoy, o ya se registró con "Me
+    // pagaron" o no llegó; solo falta si su día es después de hoy (§5w).
+    if (p.recurring.manual && !p.date.isAfter(today)) continue;
     final cents = p.recurring.amountCents;
     switch (p.recurring.kind) {
       case TxnKind.income:
@@ -366,11 +369,14 @@ List<CategorySpend> categorySpending(
 
 /// Una categoría principal en "Por categoría" del mes (§5n): lo gastado y el
 /// presupuesto suyos o, si tiene subcategorías, la suma de las de ellas; y sus
-/// subcategorías con gasto o con presupuesto.
+/// subcategorías con gasto o con presupuesto. `budgetedSpent` es la parte de
+/// `spent` que cuenta contra `budget`: solo la de las subcategorías que tienen
+/// presupuesto (si no, la renta sin presupuesto pintaría Hogar de rojo, §5w).
 typedef CategoryGroupSpend = ({
   Category category,
   int spent,
   int? budget,
+  int budgetedSpent,
   List<CategorySpend> subs,
 });
 
@@ -395,7 +401,13 @@ List<CategoryGroupSpend> categoryGroupSpending(
     final own = summary.expenseByCategory[top.id] ?? 0;
     if (children.isEmpty) {
       if (own > 0 || (top.budgetCents != null && !top.archived)) {
-        rows.add((category: top, spent: own, budget: top.budgetCents, subs: []));
+        rows.add((
+          category: top,
+          spent: own,
+          budget: top.budgetCents,
+          budgetedSpent: own,
+          subs: [],
+        ));
       }
       continue;
     }
@@ -409,7 +421,18 @@ List<CategoryGroupSpend> categoryGroupSpending(
         ? null
         : budgets.fold<int>(0, (a, b) => a + b);
     if (spent > 0 || budget != null) {
-      rows.add((category: top, spent: spent, budget: budget, subs: subs));
+      rows.add((
+        category: top,
+        spent: spent,
+        budget: budget,
+        budgetedSpent: subs.fold(
+          0,
+          (sum, r) => r.category.budgetCents == null || r.category.archived
+              ? sum
+              : sum + r.spent,
+        ),
+        subs: subs,
+      ));
     }
   }
   rows.sort((a, b) {

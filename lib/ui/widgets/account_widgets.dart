@@ -42,12 +42,15 @@ class AccountAvatar extends StatelessWidget {
   }
 }
 
-/// "Principal · Débito", "Ahorro · GAT 10.5 % · ≈ $87 al mes".
-String accountSubtitle(AccountStatus s) {
+/// "Principal · Débito", "Ahorro · GAT 10.5 % · ≈ $87 al mes". Con `brief`
+/// (en Dinero, donde la banda ya dice de qué son), lo que cabe en un
+/// renglón: "Principal", "GAT 10.5 % · ≈ $87 al mes".
+String accountSubtitle(AccountStatus s, {bool brief = false}) {
   final a = s.account;
+  final hasGat = a.type.isSaving && (a.gatBp ?? 0) > 0;
   final parts = [
     if (a.main && !a.archived) 'Principal',
-    a.type.label,
+    if (!brief || !(a.main || hasGat)) a.type.label,
     if (a.gatBp case final gat? when a.type.isSaving && gat > 0) formatGat(gat),
     if (s.monthlyYieldCents case final y? when y > 0)
       '≈ ${formatMoneyShort(y)} al mes',
@@ -68,16 +71,16 @@ class AccountTile extends StatelessWidget {
     final colors = context.appColors;
     final a = status.account;
     final balance = status.balanceCents;
+    final subtitle = accountSubtitle(status, brief: true);
     final tile = ListTile(
       leading: AccountAvatar(type: a.type),
       title: Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        accountSubtitle(status),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+      // "Efectivo" no se repite debajo de "Efectivo".
+      subtitle: subtitle == a.name
+          ? null
+          : Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
       trailing: Text(
-        formatMoney(balance),
+        formatMoneyShort(balance),
         style: theme.textTheme.titleMedium?.copyWith(
           color: balance < 0 ? colors.expense : null,
           fontFeatures: kTabularFigures,

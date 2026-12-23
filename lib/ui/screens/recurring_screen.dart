@@ -6,7 +6,6 @@ import '../../app.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../core/quincena.dart';
-import '../../core/recurrence.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../../state/quincena_plan.dart';
@@ -94,7 +93,7 @@ class RecurringScreen extends StatelessWidget {
               if (all.isNotEmpty)
                 CollapsibleSection(
                   id: Sections.fixedMonthly,
-                  title: 'Cada mes (equivalente)',
+                  title: 'Resumen de cada mes',
                   child: _FixedSummary(totals: fixedMonthlyTotals(all, today)),
                 ),
             ],
@@ -227,9 +226,8 @@ class _QuincenaBand extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
                   child: Text(
-                    'Palomea cada fijo cuando apartes su parte; mantenlo '
-                    'presionado para anotar otro monto. Solo lleva la cuenta: '
-                    'no registra movimientos.',
+                    'Marca cada uno cuando apartes su parte. ¿Otro monto? '
+                    'Mantenlo presionado.',
                     style: muted,
                   ),
                 ),
@@ -409,7 +407,7 @@ class _FixedSummary extends StatelessWidget {
       AmountStat(
         label: 'Gastos fijos',
         cents: totals.expense,
-        color: colors.expense,
+        color: theme.colorScheme.onSurface,
       ),
       if (totals.saving > 0)
         AmountStat(
@@ -474,38 +472,27 @@ class _RecurringTile extends StatelessWidget {
     final colors = context.appColors;
     final r = recurring;
     final next = this.next;
-    final when = next == null
-        ? null
+    // Cada cuánto y cuándo toca: "Mensual · mié 21 oct" (§5w). Los días
+    // exactos están en su editor.
+    final when = !r.active
+        ? 'en pausa'
+        : next == null
+        ? 'ya terminó'
         : relativeDayLabel(next, state.today).toLowerCase();
-    final status = !r.active
-        ? 'En pausa'
-        : when == null
-        ? 'Ya terminó'
-        : r.manual
-        ? 'Cobro manual · próximo: $when'
-        : 'Próximo: $when';
 
     final tile = ListTile(
       onTap: () => showRecurringEditor(context, recurring: r),
       leading: CategoryAvatar(category: state.categoryById(r.categoryId)),
       title: Text(r.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      // Un renglón cada uno, para que el próximo pago siempre se vea.
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            describeFrequency(r.frequency, r.day, r.startDate, short: true),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          Text(status, maxLines: 1, overflow: TextOverflow.ellipsis),
-        ],
+      subtitle: Text(
+        '${r.frequency.label} · $when',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       ),
-      isThreeLine: true,
       trailing: Text(
-        formatMoney(r.amountCents),
+        formatMoneyShort(r.amountCents),
         style: theme.textTheme.titleMedium?.copyWith(
-          color: colors.kind(r.kind),
+          color: r.kind == TxnKind.expense ? null : colors.kind(r.kind),
           fontFeatures: kTabularFigures,
         ),
       ),
