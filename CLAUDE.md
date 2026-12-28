@@ -2135,7 +2135,7 @@ las mejoras se juntan en `main` y se publica una versión solo cuando él lo pid
 cada fase o arreglo. La 1.7.0 (fases 18 a 20 y el selector de categorías) se publicó el
 7-dic-2026 y la 1.8.0 (fases 21 a 25, §12) después. La 1.9.0 (fase 26, §5w) se publicó el
 23-dic-2026, la 1.10.0 (fases 27 a 31, §13) el 27-dic-2026 y, el 28-dic-2026, la 1.11.0 (fases 32,
-§5ab, y 33, §5ac) y la 1.12.0 (fase 34, §5ad).
+§5ab, y 33, §5ac), la 1.12.0 (fase 34, §5ad) y la 1.13.0 (fases 35 a 38, §5ae a §5ah).
 
 ## 10. Plan por fases
 
