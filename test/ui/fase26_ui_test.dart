@@ -131,6 +131,7 @@ void main() {
         'Compra con tarjeta de crédito': find.byType(TxnEditorSheet),
         'Transferir entre cuentas': find.byType(TransferSheet),
         'Calendario de pagos': find.byType(CalendarScreen),
+        'Dividir un ticket': find.byType(TxnEditorSheet),
         'Presté dinero': find.byType(LendingEditorSheet),
         'Quién me debe': find.byType(MoneyScreen),
         'Pagos fijos': find.byType(RecurringScreen),

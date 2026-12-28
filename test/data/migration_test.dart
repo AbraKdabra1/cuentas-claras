@@ -634,6 +634,30 @@ void main() {
     await repo.close();
   });
 
+  test('migrar v14 → v15: los movimientos siguen sueltos', () async {
+    final v14 = await openAppDatabase(
+      factory: databaseFactoryFfi,
+      path: path,
+      version: 14,
+    );
+    await v14.insert('txns', {
+      'date': '2026-12-20',
+      'kind': 'expense',
+      'nature': 'variable',
+      'category_id': 1,
+      'amount_cents': 135000,
+      'created_at': '2026-12-20T10:00:00.000',
+    });
+    final before = await totals(v14);
+    await v14.close();
+
+    final repo = await Repository.open(factory: databaseFactoryFfi, path: path);
+    expect(await repo.db.getVersion(), kDbVersion);
+    expect(await totals(repo.db), before);
+    expect((await repo.getAllTxns()).single.splitId, isNull);
+    await repo.close();
+  });
+
   test('una BD nueva y una migrada tienen el mismo esquema', () async {
     final old = await openAppDatabase(
       factory: databaseFactoryFfi,

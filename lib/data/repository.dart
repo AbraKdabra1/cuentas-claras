@@ -248,6 +248,53 @@ class Repository {
   Future<void> deleteTxn(int id) =>
       db.delete('txns', where: 'id = ?', whereArgs: [id]);
 
+  /// Guarda las partes de un ticket (§5ag), todas o ninguna: la primera es la
+  /// que se queda con el resto y su id las une. Las de `replacing` que ya no
+  /// estén se borran. Con una sola parte deja de ser un ticket dividido.
+  Future<void> saveSplit(
+    List<Txn> parts, {
+    Iterable<int> replacing = const [],
+  }) => db.transaction((tx) async {
+    final kept = {for (final p in parts) p.id};
+    for (final id in replacing) {
+      if (kept.contains(id)) continue;
+      await tx.delete('txns', where: 'id = ?', whereArgs: [id]);
+    }
+    int? splitId;
+    for (final (i, p) in parts.indexed) {
+      final row = p.toMap()..['split_id'] = splitId;
+      var id = p.id;
+      if (id == null) {
+        id = await tx.insert('txns', row);
+      } else {
+        await tx.update('txns', row, where: 'id = ?', whereArgs: [id]);
+      }
+      if (i == 0 && parts.length > 1) {
+        splitId = id;
+        await tx.update(
+          'txns',
+          {'split_id': id},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+    }
+  });
+
+  /// Borra las partes de un ticket, todas o ninguna.
+  Future<void> deleteTxns(Iterable<int> ids) => db.transaction((tx) async {
+    for (final id in ids) {
+      await tx.delete('txns', where: 'id = ?', whereArgs: [id]);
+    }
+  });
+
+  /// Las vuelve a insertar con su mismo id ("Deshacer").
+  Future<void> insertTxns(Iterable<Txn> txns) => db.transaction((tx) async {
+    for (final t in txns) {
+      await tx.insert('txns', t.toMap());
+    }
+  });
+
   // -------------------------------------------------------------------- fijos
 
   Future<List<Recurring>> getRecurring() async {

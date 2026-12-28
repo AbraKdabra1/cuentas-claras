@@ -21,9 +21,9 @@ const int kFrequentShown = 6;
 /// Los gastos anotados a mano al menos [kFrequentTimes] veces con la misma
 /// categoría, el mismo concepto (sin acentos ni mayúsculas) y el mismo monto
 /// en los últimos [kFrequentDays] días; primero los más repetidos y, entre
-/// iguales, el más reciente. No cuentan los fijos, las mensualidades ni lo
-/// pagado en otra moneda. `usable` descarta los que ya no se pueden capturar
-/// (categoría archivada, tarjeta cerrada…).
+/// iguales, el más reciente. No cuentan los fijos, las mensualidades, las
+/// partes de un ticket ni lo pagado en otra moneda. `usable` descarta los que
+/// ya no se pueden capturar (categoría archivada, tarjeta cerrada…).
 List<FrequentExpense> frequentExpenses(
   Iterable<Txn> txns,
   DateTime today, {
@@ -37,6 +37,7 @@ List<FrequentExpense> frequentExpenses(
         t.nature == Nature.fixed ||
         t.recurringId != null ||
         t.planId != null ||
+        t.splitId != null ||
         t.isForeign ||
         !t.date.isAfter(from) ||
         t.date.isAfter(today)) {

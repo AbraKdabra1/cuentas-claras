@@ -272,7 +272,10 @@ class _LendingEditorSheetState extends State<LendingEditorSheet> {
           const SizedBox(height: 16),
           SegmentedButton<bool>(
             segments: const [
-              ButtonSegment(value: true, label: Text('Se lo presto ahora')),
+              ButtonSegment(
+                value: true,
+                label: Text('Se lo presto ahora', textAlign: TextAlign.center),
+              ),
               ButtonSegment(value: false, label: Text('Ya me debía')),
             ],
             selected: {_now},

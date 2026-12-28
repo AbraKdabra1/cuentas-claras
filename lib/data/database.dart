@@ -8,7 +8,7 @@ const String kDbFileName = 'cuentas_claras.db';
 
 /// Versión actual del esquema. Para cambiarlo: súbela y agrega la migración
 /// correspondiente en [_migrations]; nunca borres ni recrees tablas con datos.
-const int kDbVersion = 14;
+const int kDbVersion = 15;
 
 /// Datos de la v5 (CLAUDE.md §5f): los ingresos fijos quincenales pasan a
 /// cobro manual y, si no hay periodos, el primero empieza en el último
@@ -400,6 +400,8 @@ CREATE TABLE lending_moves(
   created_at TEXT NOT NULL
 )''',
   ],
+  // v15: un ticket dividido en varias categorías (fase 37, §5ag).
+  15: ['ALTER TABLE txns ADD COLUMN split_id INTEGER'],
 };
 
 Future<void> _migrate(

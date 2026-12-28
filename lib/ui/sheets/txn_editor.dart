@@ -24,9 +24,11 @@ import '../widgets/glass.dart';
 import '../widgets/goal_widgets.dart';
 import '../widgets/payment_source_field.dart';
 import 'debt_editor.dart';
+import 'split_part_sheet.dart';
 
 /// Abre la hoja de captura: movimiento nuevo (gasto, salvo otro
-/// `initialKind`) o, con `txn`, edición. `initialDebtId` liga el gasto nuevo
+/// `initialKind`) o, con `txn`, edición (una parte abre su ticket completo,
+/// §5ag). `initialDebtId` liga el gasto nuevo
 /// a una deuda (p. ej. "Registrar compra" desde una tarjeta); `initialGoalId`,
 /// el apartado o retiro a una meta, `initialCents` sugiere el monto e
 /// `installments` la abre en "A meses" (§5ac). Al cerrarse muestra el aviso
@@ -45,7 +47,7 @@ Future<void> showTxnEditor(
   final result = await showGlassSheet<_EditorResult>(
     context: context,
     builder: (_) => TxnEditorSheet(
-      txn: txn,
+      txn: txn == null ? null : state.ticketOf(txn).first,
       initialKind: initialKind,
       initialDebtId: initialDebtId,
       initialGoalId: initialGoalId,
@@ -76,23 +78,29 @@ Future<void> showTxnEditor(
   }
 }
 
-/// Borra el movimiento y ofrece "Deshacer" (lo vuelve a insertar con su id).
+/// Borra el movimiento (todo su ticket, si se dividió) y ofrece "Deshacer"
+/// (lo vuelve a insertar con su id).
 void deleteTxnWithUndo(
   ScaffoldMessengerState messenger,
   AppState state,
   Txn txn,
 ) {
+  final parts = state.ticketOf(txn);
   unawaited(state.deleteTxn(txn));
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
-        content: const Text('Movimiento eliminado'),
+        content: Text(
+          parts.length > 1
+              ? 'Ticket eliminado (${parts.length} partes)'
+              : 'Movimiento eliminado',
+        ),
         // Con acción, el SnackBar no se cierra solo salvo que se pida.
         persist: false,
         action: SnackBarAction(
           label: 'Deshacer',
-          onPressed: () => unawaited(state.restoreTxn(txn)),
+          onPressed: () => unawaited(state.restoreTxns(parts)),
         ),
       ),
     );
@@ -298,6 +306,11 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   /// Falta con qué se compró, o el día de corte de la tarjeta.
   String? _creditError;
 
+  /// Ticket dividido (§5ag): las partes de otras categorías. La de arriba se
+  /// queda con el resto.
+  late final List<SplitPart> _parts;
+  String? _splitError;
+
   /// Otra moneda (§5t): su código (`null` = pesos) y el tipo de cambio.
   String? _currency;
   final _rate = TextEditingController();
@@ -323,7 +336,8 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       _nature == Nature.fixed &&
       _repeat &&
       _kind != TxnKind.withdrawal &&
-      !_isPlan;
+      !_isPlan &&
+      !_isTicket;
 
   @override
   void initState() {
@@ -353,11 +367,16 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       _currency = t.currency;
       _rate.text = formatFxRate(t.rateE4!);
     }
+    _parts = [
+      if (t != null)
+        for (final p in _state.ticketOf(t).skip(1))
+          (old: p, categoryId: p.categoryId, cents: p.amountCents),
+    ];
     final cents = t == null
         ? widget.initialCents
         : t.isForeign
         ? t.foreignCents!
-        : t.amountCents;
+        : _state.ticketTotalOf(t) ?? t.amountCents;
     final text = cents == null ? '' : formatMoneyInput(cents);
     _amount = TextEditingController.fromValue(
       TextEditingValue(
@@ -381,10 +400,11 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   }
 
   /// Se puede capturar en otra moneda: gastos e ingresos sueltos (no
-  /// apartados, compras a meses, fijos nuevos ni cobros).
+  /// apartados, compras a meses, tickets divididos, fijos nuevos ni cobros).
   bool get _canForeign =>
       (_kind == TxnKind.expense || _kind == TxnKind.income) &&
       !_isPlan &&
+      !_isTicket &&
       !_createsRecurring &&
       _openedPeriod == null;
 
@@ -452,9 +472,26 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   /// Se guarda como compra a meses, no como gasto.
   bool get _isPlan => _msi && _kind == TxnKind.expense;
 
-  /// Puede ser a meses: un gasto nuevo, o uno suelto que se anotó de contado
-  /// y se quiere cambiar (no un pago, un fijo ni los intereses de un corte).
-  bool get _canSplit {
+  /// El gasto está dividido en varias categorías (§5ag).
+  bool get _isTicket =>
+      _parts.isNotEmpty && _kind == TxnKind.expense && !_isPlan;
+
+  /// Se puede dividir: un gasto suelto de contado en pesos, ya con su
+  /// categoría (antes solo estorbaría); no lo que se repite ni el abono de
+  /// una deuda.
+  bool get _canDivide =>
+      _isLoose &&
+      _categoryId != null &&
+      !_isPlan &&
+      _currency == null &&
+      !_createsRecurring &&
+      (_debtId == null || _credit != null);
+
+  int get _partsCents => _parts.fold(0, (sum, p) => sum + p.cents);
+
+  /// Un gasto nuevo, o uno suelto que se anotó de contado y se quiere cambiar
+  /// (no un pago, un fijo ni los intereses de un corte).
+  bool get _isLoose {
     if (_kind != TxnKind.expense) return false;
     final t = widget.txn;
     if (t == null) return true;
@@ -607,6 +644,15 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       return;
     }
 
+    if (_isTicket && amount.cents! <= _partsCents) {
+      setState(
+        () => _splitError =
+            'Las otras partes suman ${formatMoneyShort(_partsCents)}: el '
+            'total del ticket debe ser mayor',
+      );
+      return;
+    }
+
     final note = _note.text.trim();
     final old = widget.txn;
     final foreignCents = foreign == null
@@ -663,7 +709,23 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
         );
       } else {
         if (foreign != null) await _state.rememberRate(foreign, rate!);
-        await _state.saveTxn(txn);
+        final ticket = old == null ? const <Txn>[] : _state.ticketOf(old);
+        final split = _isTicket;
+        if (split || ticket.length > 1) {
+          await _state.saveSplit([
+            txn.copyWith(amountCents: split ? pesos - _partsCents : pesos),
+            if (split)
+              for (final p in _parts)
+                txn.copyWith(
+                  id: () => p.old?.id,
+                  categoryId: p.categoryId,
+                  amountCents: p.cents,
+                  createdAt: p.old?.createdAt ?? _state.clock(),
+                ),
+          ], replacing: ticket);
+        } else {
+          await _state.saveTxn(txn);
+        }
         final month = _state.month;
         final otherMonth =
             _date.year != month.year || _date.month != month.month;
@@ -673,6 +735,8 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
             : goal != null
             ? '«${goal.name}»: llevas '
                   '${goalProgressText(_state.goalStatusOf(goal))}'
+            : split
+            ? 'Ticket registrado en ${_parts.length + 1} partes'
             : otherMonth
             ? '${_kind.label} registrado en '
                   '${formatMonthYear(_date.year, _date.month)}'
@@ -694,6 +758,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       _isNew &&
       _kind == TxnKind.expense &&
       !_msi &&
+      _parts.isEmpty &&
       widget.initialDebtId == null &&
       _amount.text.isEmpty;
 
@@ -798,8 +863,11 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   }
 
   /// Título al editar.
-  String get _title =>
-      _openedPeriod != null ? 'Editar cobro' : 'Editar movimiento';
+  String get _title => _openedPeriod != null
+      ? 'Editar cobro'
+      : _isTicket
+      ? 'Editar ticket'
+      : 'Editar movimiento';
 
   /// Lo que hay en "Más opciones" mientras está plegado: "Hoy · Variable".
   /// Gasto o ingreso y la cuenta ya están a la vista (§5p y §5w).
@@ -839,12 +907,16 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           errorText: _amountError,
           prefix: _foreign ?? r'$',
           // A meses, el resumen usa el monto; en otra moneda, la línea de
-          // cuánto es en pesos; y los frecuentes se quitan al escribir.
-          onChanged: (_) => setState(() => _amountError = null),
+          // cuánto es en pesos; y los frecuentes se quitan al escribir. En un
+          // ticket cambia lo que queda.
+          onChanged: (_) => setState(() {
+            _amountError = null;
+            _splitError = null;
+          }),
         ),
         // A la vista en todo gasto (§5ac): antes solo salía al elegir una
         // tarjeta ya configurada.
-        if (_canSplit) ...[
+        if (_isLoose && !_isTicket) ...[
           const SizedBox(height: 12),
           SegmentedButton<bool>(
             key: const ValueKey('txn-msi'),
@@ -880,6 +952,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
             _showCategoryError = false;
           }),
         ),
+        ..._splitFields(state, mutedSmall),
         if (_isPlan)
           ..._planFields(state, mutedSmall)
         else
@@ -963,6 +1036,159 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
         ),
       ],
     );
+  }
+
+  /// Agrega una parte al ticket o cambia la `index`.
+  Future<void> _editPart([int? index]) async {
+    final total = readAmount(_amount.text).cents;
+    if (total == null) {
+      setState(() => _amountError = 'Primero escribe el total del ticket');
+      return;
+    }
+    final current = index == null ? null : _parts[index];
+    final part = await showSplitPartSheet(
+      context,
+      part: current,
+      availableCents: total - _partsCents + (current?.cents ?? 0),
+      mainName: _state.categoryById(_categoryId ?? -1)?.name,
+    );
+    if (part == null || !mounted) return;
+    setState(() {
+      _splitError = null;
+      if (index == null) {
+        _parts.add(part);
+      } else {
+        _parts[index] = part;
+      }
+    });
+  }
+
+  /// "Dividir en varias categorías" (§5ag) y, ya dividido, cuánto va a cada
+  /// una.
+  List<Widget> _splitFields(AppState state, TextStyle? muted) {
+    if (!_isTicket) {
+      if (!_canDivide) return const [];
+      return [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const ValueKey('txn-split'),
+            onPressed: () => unawaited(_editPart()),
+            icon: const Icon(Icons.call_split_rounded),
+            label: const Text('Dividir en varias categorías'),
+          ),
+        ),
+      ];
+    }
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final total = readAmount(_amount.text).cents;
+    final rest = total == null ? null : total - _partsCents;
+
+    Widget row({
+      required int? categoryId,
+      required String name,
+      String? detail,
+      required String amount,
+      Color? amountColor,
+      Key? key,
+      Widget? trailing,
+      VoidCallback? onTap,
+    }) {
+      final category = state.categoryById(categoryId ?? -1);
+      return InkWell(
+        key: key,
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Row(
+            children: [
+              const SizedBox(width: 12),
+              Icon(
+                category == null
+                    ? Icons.category_outlined
+                    : categoryIcon(category.icon),
+                size: 20,
+                color: category == null
+                    ? scheme.onSurfaceVariant
+                    : categoryColor(context, category),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name, style: theme.textTheme.bodyMedium),
+                    if (detail != null) Text(detail, style: muted),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                amount,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: amountColor,
+                  fontFeatures: kTabularFigures,
+                ),
+              ),
+              trailing ?? const SizedBox(width: 48),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return [
+      const SizedBox(height: 12),
+      Container(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        decoration: BoxDecoration(
+          color: scheme.primary.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            row(
+              key: const ValueKey('split-rest'),
+              categoryId: _categoryId,
+              name:
+                  state.categoryById(_categoryId ?? -1)?.name ??
+                  'La categoría de arriba',
+              detail: 'Lo que queda',
+              amount: rest == null ? '—' : formatMoneyShort(rest),
+              amountColor: rest != null && rest <= 0 ? scheme.error : null,
+            ),
+            for (final (i, p) in _parts.indexed)
+              row(
+                key: ValueKey('split-$i'),
+                categoryId: p.categoryId,
+                name: state.categoryById(p.categoryId)?.name ?? 'Categoría',
+                amount: formatMoneyShort(p.cents),
+                onTap: () => unawaited(_editPart(i)),
+                trailing: IconButton(
+                  tooltip: 'Quitar',
+                  onPressed: () => setState(() {
+                    _parts.removeAt(i);
+                    _splitError = null;
+                  }),
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                ),
+              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => unawaited(_editPart()),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Agregar otra categoría'),
+              ),
+            ),
+          ],
+        ),
+      ),
+      if (_splitError != null) ErrorText(_splitError!),
+    ];
   }
 
   /// Gasto | Ingreso | Ahorro, siempre a la vista (§5w); en ahorro, además,
@@ -1063,7 +1289,10 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           child: Text(_natureHelp, style: mutedSmall),
         ),
       ],
-      if (_isNew && _nature == Nature.fixed && !_isWithdrawal) ...[
+      if (_isNew &&
+          _nature == Nature.fixed &&
+          !_isWithdrawal &&
+          !_isTicket) ...[
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Repetir automáticamente'),
@@ -1127,7 +1356,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           ),
         ),
       if (_canForeign) ..._currencyFields(mutedSmall),
-      if (_kind == TxnKind.expense && _credit == null)
+      if (_kind == TxnKind.expense && _credit == null && !_isTicket)
         ..._debtField(state, mutedSmall),
     ];
   }
@@ -1239,7 +1468,11 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     final out = <Widget>[];
     switch (_kind) {
       case TxnKind.expense:
-        final credits = state.creditDebts(stores: _isNew, including: _debtId);
+        // Un crédito de tienda compra a meses: no sirve para un ticket.
+        final credits = state.creditDebts(
+          stores: _isNew && !_isTicket,
+          including: _debtId,
+        );
         final accounts = _accountsWhere(state, (_) => true);
         if (accounts.isEmpty && credits.isEmpty) return const [];
         final credit = _credit;

@@ -181,6 +181,14 @@ List<Feature> featuresFor(AppState state) {
     ),
     Feature(
       FeatureGroup.register,
+      Icons.call_split_rounded,
+      'Dividir un ticket',
+      'Anota el total, elige una categoría y toca «Dividir».',
+      words: 'separar repartir super partes categorias cuenta',
+      open: (c, _) => unawaited(showTxnEditor(c)),
+    ),
+    Feature(
+      FeatureGroup.register,
       Icons.volunteer_activism_outlined,
       'Presté dinero',
       'Anota a quién y cuánto: no cuenta como gasto.',

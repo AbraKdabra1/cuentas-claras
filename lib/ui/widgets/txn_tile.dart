@@ -50,6 +50,9 @@ class TxnTile extends StatelessWidget {
       ?state.goalById(txn.goalId)?.name,
       // Capturado en otra moneda (§5t).
       if (txn.isForeign) formatForeign(txn.foreignCents!, txn.currency!),
+      // Una parte de un ticket dividido (§5ag).
+      if (state.ticketTotalOf(txn) case final total?)
+        'de un ticket de ${formatMoneyShort(total)}',
     ];
 
     return ListTile(

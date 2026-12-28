@@ -303,6 +303,7 @@ class Txn {
     this.foreignCents,
     this.rateE4,
     this.goalId,
+    this.splitId,
   });
 
   final int? id;
@@ -343,6 +344,10 @@ class Txn {
   /// (§5aa).
   final int? goalId;
 
+  /// Parte de un ticket dividido en varias categorías (§5ag): el id de su
+  /// primera parte, que se queda con el resto. `null` = no se dividió.
+  final int? splitId;
+
   bool get isForeign =>
       currency != null && foreignCents != null && rateE4 != null;
 
@@ -373,6 +378,7 @@ class Txn {
     int? Function()? foreignCents,
     int? Function()? rateE4,
     int? Function()? goalId,
+    int? Function()? splitId,
   }) => Txn(
     id: id != null ? id() : this.id,
     date: date ?? this.date,
@@ -391,6 +397,7 @@ class Txn {
     foreignCents: foreignCents != null ? foreignCents() : this.foreignCents,
     rateE4: rateE4 != null ? rateE4() : this.rateE4,
     goalId: goalId != null ? goalId() : this.goalId,
+    splitId: splitId != null ? splitId() : this.splitId,
   );
 
   Map<String, Object?> toMap() => {
@@ -411,6 +418,7 @@ class Txn {
     'foreign_cents': foreignCents,
     'rate_e4': rateE4,
     'goal_id': goalId,
+    'split_id': splitId,
   };
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
@@ -431,6 +439,7 @@ class Txn {
     foreignCents: _intOrNull(m['foreign_cents']),
     rateE4: _intOrNull(m['rate_e4']),
     goalId: _intOrNull(m['goal_id']),
+    splitId: _intOrNull(m['split_id']),
   );
 }
 

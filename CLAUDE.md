@@ -1733,7 +1733,8 @@ Una compra con cosas de varias categorías: $1,200 en el súper, $200 de medicin
 dividió). Cada parte es un movimiento normal con la misma fecha, concepto, tipo y cuenta o tarjeta:
 así los totales, presupuestos, Análisis, ciclos de tarjeta, CSV y Excel salen bien sin cambiar nada.
 
-- **Captura:** en un gasto de contado, debajo de la categoría, **Dividir en varias categorías**. El monto
+- **Captura:** en un gasto de contado, al elegir la categoría sale debajo **Dividir en varias
+  categorías**. El monto
   sigue siendo el total; se agregan partes (monto y categoría, `SplitPartSheet`) y la categoría
   principal **se queda con el resto**: "Despensa: $850 (lo que queda)". Las partes deben sumar menos que
   el total. Tocar una la cambia; la x la quita; sin partes vuelve a ser un gasto normal.
@@ -1875,7 +1876,8 @@ lib/
                       pc, calendar, lending (Me deben), features (¿Qué quieres hacer?)
              sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor,
                       card_cycle_sheet, account_editor, transfer_sheet, plan_sheet,
-                      afore_editor, goal_editor, debt_pay_sheet, lending_editor
+                      afore_editor, goal_editor, debt_pay_sheet, lending_editor,
+                      split_part_sheet
              widgets/ glass, collapsible_section, period_switcher, category_avatar,
                       category_picker, txn_tile, charts, common, payment_source_field,
                       goal_widgets, payment_row, lock_gate
@@ -2062,6 +2064,10 @@ varios años son pocos miles) y recarga después de cada cambio.
   mueven nada; un periodo cerrado y lo que pasa; avisos y su pantalla; calendario sin sumarlo; borrar un
   mes, a alguien y todo; respaldo y v13 sin las tablas; CSV, Excel y PC; migración v13→v14. Widgets:
   anotar, cobrar de más, pagar todo, darlo por perdido, corregir, la cuenta, letra grande.
+- Fase 37: dividir un ticket: las partes suman el total y cada categoría lo suyo, editarlo (cambiar,
+  agregar y quitar partes, volver a uno normal), borrar una borra todo y "Deshacer", no son frecuentes,
+  con tarjeta suma al corte, respaldo y v14 sin la columna, migración v14→v15. Widgets: pide el total,
+  lo que queda, partes de más, tocar cualquiera abre el ticket, cuándo no se ofrece, letra grande.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa

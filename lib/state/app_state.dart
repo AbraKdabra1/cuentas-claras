@@ -415,27 +415,73 @@ class AppState extends ChangeNotifier {
   /// Periodos de cobros borrados, para "Deshacer".
   final Map<int, Period> _deletedPeriods = {};
 
-  /// Quita el movimiento de la lista en memoria **antes** de borrarlo en la
-  /// BD; si no, `Dismissible` falla porque el elemento sigue en el árbol. Si
-  /// era un cobro, su periodo desaparece al recargar (§5f).
+  /// Las partes de cada ticket dividido (§5ag): primero la que se queda con el
+  /// resto.
+  Map<int, List<Txn>> get _tickets => _cached('tickets', () {
+    final out = <int, List<Txn>>{};
+    for (final t in _txns) {
+      if (t.splitId case final id?) (out[id] ??= []).add(t);
+    }
+    for (final MapEntry(key: main, value: parts) in out.entries) {
+      parts.sort(
+        (a, b) => a.id == main
+            ? -1
+            : b.id == main
+            ? 1
+            : a.id!.compareTo(b.id!),
+      );
+    }
+    return out;
+  });
+
+  /// El ticket completo de una parte; si no se dividió, solo el movimiento.
+  List<Txn> ticketOf(Txn t) => _tickets[t.splitId] ?? [t];
+
+  /// Lo que costó todo el ticket, o `null` si no se dividió.
+  int? ticketTotalOf(Txn t) {
+    final parts = ticketOf(t);
+    return parts.length < 2
+        ? null
+        : parts.fold<int>(0, (sum, p) => sum + p.amountCents);
+  }
+
+  /// Guarda un ticket dividido, o el que deja de estarlo (una sola parte).
+  /// `replacing`: las partes que tenía.
+  Future<void> saveSplit(
+    List<Txn> parts, {
+    Iterable<Txn> replacing = const [],
+  }) async {
+    await repo.saveSplit(parts, replacing: [for (final t in replacing) t.id!]);
+    await reload();
+  }
+
+  /// Quita el movimiento (con todo su ticket, si se dividió) de la lista en
+  /// memoria **antes** de borrarlo en la BD, para que desaparezca al
+  /// instante. Si era un cobro, su periodo desaparece al recargar (§5f).
   Future<void> deleteTxn(Txn t) async {
     final period = periodOpenedBy(t.id!);
     if (period != null) _deletedPeriods[t.id!] = period;
+    final ids = {for (final p in ticketOf(t)) p.id!};
     _txns = [
       for (final x in _txns)
-        if (x.id != t.id) x,
+        if (!ids.contains(x.id)) x,
     ];
     notifyListeners();
-    await repo.deleteTxn(t.id!);
+    await repo.deleteTxns(ids);
     await reload();
   }
 
   /// Deshace un borrado: vuelve a insertar el movimiento con su mismo id (y,
   /// si era un cobro, su periodo).
-  Future<void> restoreTxn(Txn t) async {
-    await repo.insertTxn(t);
-    final period = _deletedPeriods.remove(t.id);
-    if (period != null) await repo.insertPeriod(period);
+  Future<void> restoreTxn(Txn t) => restoreTxns([t]);
+
+  /// Lo mismo con todas las partes de un ticket.
+  Future<void> restoreTxns(List<Txn> txns) async {
+    await repo.insertTxns(txns);
+    for (final t in txns) {
+      final period = _deletedPeriods.remove(t.id);
+      if (period != null) await repo.insertPeriod(period);
+    }
     await reload();
   }
 
@@ -1257,9 +1303,7 @@ class AppState extends ChangeNotifier {
     },
     lendings: _lendings,
     lendingMoves: _lendingMoves,
-    lendingBalances: {
-      for (final l in openLendings) l.lending.id!: l.owedCents,
-    },
+    lendingBalances: {for (final l in openLendings) l.lending.id!: l.owedCents},
     today: today,
     year: year,
   );
