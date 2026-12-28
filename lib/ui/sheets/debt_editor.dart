@@ -94,7 +94,8 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
   String? _cutError;
   String? _lastRealError;
 
-  // Tarjeta (§5p): tasa de interés anual y CAT, opcionales.
+  // Tarjeta (§5p): tasa de interés anual y CAT, opcionales. Un préstamo
+  // también puede llevar su tasa, para el plan de deudas (§5ab).
   late final TextEditingController _rate;
   late final TextEditingController _cat;
   String? _rateError;
@@ -168,6 +169,7 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
   }
 
   bool get _isCard => _type == DebtType.card;
+  bool get _hasRate => _isCard || _type == DebtType.loan;
 
   /// Sin saldo inicial vale $0: tarjeta (compras sin registrar) y tienda.
   bool get _zeroOk => _isCard || _type == DebtType.store;
@@ -250,12 +252,11 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
         : null;
     final rateText = _rate.text.trim();
     final catText = _cat.text.trim();
-    final rate = _isCard && rateText.isNotEmpty ? parseRate(rateText) : null;
+    final rate = _hasRate && rateText.isNotEmpty ? parseRate(rateText) : null;
     final cat = _isCard && catText.isNotEmpty ? parseRate(catText) : null;
     final rateError =
-        _isCard &&
-            ((rateText.isNotEmpty && rate == null) ||
-                (catText.isNotEmpty && cat == null))
+        (_hasRate && rateText.isNotEmpty && rate == null) ||
+            (_isCard && catText.isNotEmpty && cat == null)
         ? 'Escribe un porcentaje (ej. 52.5)'
         : null;
     final cutText = _cutDay.text.trim();
@@ -314,6 +315,7 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
       dueDays: dueDays,
       rateBp: rate,
       catBp: cat,
+      payCents: old?.payCents,
     );
     final CardStatement? lastStatement = lastCut == null
         ? null
@@ -503,6 +505,24 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
           ),
         ],
         if (_isCard) ..._cardFields(today, muted, colors),
+        if (_type == DebtType.loan) ...[
+          const SizedBox(height: 16),
+          _PercentField(
+            fieldKey: const ValueKey('loan-rate'),
+            controller: _rate,
+            label: 'Tasa de interés anual (opcional)',
+            onChanged: (_) => setState(() => _rateError = null),
+          ),
+          if (_rateError != null) ErrorText(_rateError!),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Viene en tu contrato. Con ella, el plan de deudas calcula '
+              'cuánto te ahorras si adelantas pagos.',
+              style: muted,
+            ),
+          ),
+        ],
         if (_showPlan) ...[
           const SizedBox(height: 8),
           SwitchListTile(

@@ -31,7 +31,12 @@ class DebtDetailScreen extends StatelessWidget {
   ) async {
     final messenger = ScaffoldMessenger.of(context);
     final hadPlan = state.statusOf(d).plan != null;
+    // Antes de liquidarla: después ya no se sabe cuánto se le pagaba.
+    final freed = d.closed ? 0 : state.freedPerQuincena(d);
     await state.setDebtClosed(d, !d.closed);
+    if (freed > 0 && context.mounted) {
+      await _offerFreed(context, state, d, freed);
+    }
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -45,6 +50,40 @@ class DebtDetailScreen extends StatelessWidget {
           ),
         ),
       );
+  }
+
+  /// Con el plan de deudas en uso (§5ab): lo que se le pagaba a la que se
+  /// terminó puede sumarse a lo que da de más para las que faltan.
+  Future<void> _offerFreed(
+    BuildContext context,
+    AppState state,
+    Debt d,
+    int cents,
+  ) async {
+    final amount = formatMoneyShort(cents);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Terminaste «${d.name}»'),
+        content: Text(
+          'Le pagabas ≈ $amount cada quincena. ¿Lo sumas a tu plan para '
+          'terminar antes las que faltan?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('No'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text('Sumar $amount'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await state.setDebtExtra((state.debtExtraCents ?? 0) + cents);
+    }
   }
 
   @override

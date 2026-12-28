@@ -42,8 +42,14 @@ Future<AppState> pumpApp(
   return state;
 }
 
-Finder navItem(String label) =>
-    find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
+/// Una pestaña de la barra. Inicio solo tiene el símbolo $ (§5o): se busca
+/// por su ícono.
+Finder navItem(String label) => find.descendant(
+  of: find.byType(NavigationBar),
+  matching: label == r'$'
+      ? find.byIcon(Icons.attach_money_rounded)
+      : find.text(label),
+);
 
 /// Los recuadros Entró, Salió y Ahorro de Movimientos, que también filtran
 /// (§5w): tocar el elegido otra vez quita el filtro.

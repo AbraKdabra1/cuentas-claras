@@ -19,6 +19,42 @@ import 'category_avatar.dart';
   return (cents: cents, error: null);
 }
 
+/// Pregunta un monto en un diálogo ("Otro" en AFORE y en el plan de deudas).
+/// Devuelve los centavos, o `null` si se cancela o no es válido.
+Future<int?> askAmount(
+  BuildContext context, {
+  required String title,
+  required Key fieldKey,
+}) {
+  var text = '';
+  return showDialog<int>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: TextField(
+        key: fieldKey,
+        autofocus: true,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: const InputDecoration(
+          prefixText: r'$ ',
+          border: OutlineInputBorder(),
+        ),
+        onChanged: (v) => text = v,
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(readAmount(text).cents),
+          child: const Text('Calcular'),
+        ),
+      ],
+    ),
+  );
+}
+
 /// Campo grande de monto con teclado numérico. Acepta "1234.5", "1,234.50" o
 /// "12,5" (ver [parseMoney]).
 class AmountField extends StatelessWidget {

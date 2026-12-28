@@ -130,6 +130,10 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
     noviembre a estas alturas" y en qué categorías. Reglas en §5z.
 32. **Metas de ahorro con nombre y fecha** (pedido el 27-dic-2026, fase 30): "Viaje: llevas $8,000 de
     $20,000; aparta $2,000 por quincena para tenerlo el 31 dic". Reglas en §5aa.
+33. **Plan para salir de deudas** (pedido el 28-dic-2026, fase 32): cuándo termina, cuál pagar
+    primero y cuánto se ahorra si da un poco más cada quincena. Reglas en §5ab.
+34. **La pestaña de Inicio solo muestra el símbolo $** (pedido el 28-dic-2026, fase 32), en lugar
+    de la casa y sin texto. Reglas en §5ab.
 
 Las ideas que estaban "fuera de v1" (bloqueo, recordatorio diario, widget, .xlsx, PC y monedas) ya
 se hicieron en las fases 21 a 25 (§12). El 27-dic-2026 Abraham aceptó otras cinco mejoras (fases 27
@@ -312,6 +316,8 @@ ALTER TABLE recurring ADD COLUMN debt_id INTEGER;   -- sus movimientos generados
   número de pagos; en MSI el pago se calcula como saldo ÷ meses redondeado hacia arriba), con
   fecha de fin en el último pago; los pagos que genera bajan el saldo solos. Se muestra "faltan
   N pagos · termina en mayo 2027" (N = saldo ÷ pago, redondeado hacia arriba).
+- **Tasa de un préstamo** (opcional, fase 32): se captura en su editor (`rate_bp`) y solo sirve para el
+  plan de deudas (§5ab); no cambia su saldo, que ya incluye los intereses.
 - Saldo ≤ 0 → se ofrece marcarla liquidada (`closed = 1`, pausa su fijo ligado); no se borra su
   historial. Borrar una deuda borra sus `debt_moves` y desliga (no borra) sus gastos y fijos.
 - El respaldo JSON y el CSV incluyen deudas y `debt_moves`.
@@ -1327,7 +1333,8 @@ manda esta.
 - Fondo de cristal (§5k) más tranquilo: manchas al 12 % en claro y 16 % en oscuro, y paneles más
   opacos, para que el texto se lea sin competir.
 
-**Navegación:** la barra no cambia. El botón flotante dice lo que hace y hace siempre lo mismo:
+**Navegación:** la barra no cambia (desde la fase 32, la pestaña de Inicio es solo el símbolo $,
+§5ab). El botón flotante dice lo que hace y hace siempre lo mismo:
 **"+ Gasto"** en $, Movimientos y Dinero; **"+ Fijo"** en Fijos. Agregar cuenta y agregar deuda son
 botones con nombre al final de su banda en Dinero.
 
@@ -1490,11 +1497,66 @@ ALTER TABLE recurring ADD COLUMN goal_id INTEGER;  -- sus apartados generados la
 - **Arreglo:** editar una mensualidad o un abono (§5p) ya no lo separa de su compra (`plan_id` se
   perdía al guardar).
 
+## 5ab. Plan para salir de deudas y pestaña $ (fase 32; pedido el 28-dic-2026)
+
+**Pestaña $:** en la barra, Inicio es solo el ícono `attach_money_rounded` (30), centrado y sin
+texto (`_HomeDestination` en `home_shell.dart`); el lector de pantalla y el tooltip siguen diciendo
+"Inicio". Las demás pestañas no cambian.
+
+**Plan de deudas** (puro, `lib/state/payoff.dart`; pantalla `DebtPlanScreen`). Contesta: ¿cuándo
+termino?, ¿a cuál le doy primero? y ¿cuánto gano si doy más? No mueve dinero ni crea movimientos: es
+una estimación que se recalcula con cada cambio.
+
+**Esquema v12** (migración en `onUpgrade`, sin borrar nada):
+
+```sql
+ALTER TABLE debts ADD COLUMN pay_cents INTEGER;  -- lo que le paga al mes a mano; NULL = no se ha
+                                                 -- dicho; 0 = tarjeta que paga completa cada mes
+```
+
+En `settings`: `debt_extra` (lo que da de más cada quincena, en centavos; si no existe, aún no usa el
+plan) y `debt_order` (`interest` | `small`). Son datos: "Borrar todo" los quita; van en el respaldo.
+
+**Cómo se paga cada deuda:**
+- Con un fijo ligado activo o abonos de tienda: **sola**, con sus fechas.
+- Si no: lo que dijo que le paga al mes (el último día del mes; en una tarjeta configurada, en sus
+  fechas límite) o, en préstamos y meses sin intereses con número de pagos, lo que falta ÷ los pagos
+  que faltan. Si no se sabe, la app **pregunta** (`DebtPaySheet`).
+- **Tarjeta** configurada y al corriente: se da por hecho que la paga completa. No cobra intereses,
+  así que queda **fuera del plan** (abajo, "La pagas completa cada mes", con cuándo terminan sus
+  compras a meses). Atrasada, sin configurar o marcada "Solo una parte": entra al plan.
+
+**Intereses:** solo de tarjetas que no se pagan completas y de préstamos con tasa: saldo × tasa ÷ 360 ×
+días × 1.16 (IVA). El saldo de un préstamo ya incluye sus intereses; con la tasa, lo que se debe hoy es
+el valor presente de los pagos que faltan (`loanPrincipal`), y por eso adelantar ahorra. Sin tasa, el
+plan ofrece "Agregar la tasa de X".
+
+**Reparto:** lo que da de más va a la **primera** de la lista; al terminarla, lo que le pagaba pasa a la
+siguiente. "Como vas" es sin dar de más ni pasar nada. Orden: **Más intereses** (por defecto; una
+tarjeta sin tasa va primero y los empates, la más chica) o **Más chica**; se puede elegir solo si
+cambia algo, y dice la diferencia ("Pagas ≈ $175 menos que empezando por la más chica"). La quincena
+actual cuenta mientras no haya dado a mano lo de más; lo ya dado se descuenta (`handPaidIn`), también
+si con eso terminó una. Se calcula hasta 40 años: más que eso es "Así no terminas".
+
+**Pantalla**, en este orden: "Terminas de pagar en **septiembre 2027**" con "9 meses antes que como vas
+y pagas ≈ $3,367 menos de intereses"; lo que falta por decir; "¿Cuánto más puedes dar cada quincena?"
+(Nada, $200, $500, $1,000, Otro) con lo que suele sobrarle por periodo (`averageLeftover`, hasta 3
+cerrados); qué toca esta quincena ("Da $500 a Moto" con **Registrar pago**, que abre el pago con el
+monto puesto); las deudas en su orden; las tarjetas que paga completas; y la nota de que es una
+estimación y de pedir que los adelantos de un préstamo se vayan a capital. Tocar una deuda cambia
+cuánto le paga (si se paga sola, abre su detalle).
+
+**Entradas:** "Plan para salir de deudas" al final de la banda Tarjetas y deudas de Dinero (solo si hay
+algo que adelantar; en uso dice "Terminas en …") y en "¿Qué quieres hacer?".
+
+**Al liquidar** una deuda con el plan en uso y otras por pagar, la app ofrece sumar lo que le pagaba
+(la mitad de lo de un mes, en pesos cerrados) a lo que da de más cada quincena.
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18
-(§5o): **$ · Movimientos · Dinero · Análisis** ("$" es Inicio); Ajustes con el engrane de $; Fijos
-dentro de Movimientos (selector Movimientos | Fijos).
+(§5o): **$ · Movimientos · Dinero · Análisis** ("$" es Inicio y solo lleva ese símbolo, sin texto,
+§5ab); Ajustes con el engrane de $; Fijos dentro de Movimientos (selector Movimientos | Fijos).
 
 **Captura (hoja inferior, desde "+ Gasto" de Inicio, el + de Movimientos y Ahorros)**
 - A la vista: título, monto grande con teclado numérico y foco automático, categorías como chips
@@ -1533,7 +1595,8 @@ liquidar). En la captura, un gasto se puede ligar a una deuda ("Abono a…" / "C
 pantalla de cada una (§5aa); con cuentas, "Tienes ahorrado" y sus cuentas de ahorro (§5o).
 
 **Dinero (fase 18, §5o):** neto, Cuentas, Ahorro e inversión, Deudas y tarjetas, AFORE (§5q),
-archivadas; pantalla de cada cuenta con su historial, Transferir y Actualizar saldo.
+archivadas; pantalla de cada cuenta con su historial, Transferir y Actualizar saldo. Al final de las
+deudas, el **Plan para salir de deudas** (§5ab).
 
 **Análisis > Mes (mes seleccionado, ‹ octubre 2026 ›, tocar el mes abre un selector de mes/año;
 lo que antes estaba en Inicio):**
@@ -1582,17 +1645,18 @@ lib/
   state/     app_state.dart  stats.dart  period_stats.dart  quincena_plan.dart  debts.dart
              card_stats.dart  reminders.dart  accounts.dart  plans.dart
              home_widget_data.dart  pc_page.dart  frequent.dart  compare.dart  goals.dart
+             payoff.dart (plan de deudas)
              (puros salvo app_state)
   ui/        home_shell.dart (PageView de 4 pestañas)  theme.dart
              features.dart (índice de funciones, §5w)
              backup_actions.dart  update_actions.dart  reset_actions.dart
              screens/ summary ($), movements_hub (Movimientos | Fijos), movements, recurring,
                       money (Dinero), account, analysis + month_view, settings, debts_view
-                      (banda), savings, goal, categories, debt_detail, card, afore, pc,
-                      features (¿Qué quieres hacer?)
+                      (banda), savings, goal, categories, debt_detail, debt_plan, card, afore,
+                      pc, features (¿Qué quieres hacer?)
              sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor,
                       card_cycle_sheet, account_editor, transfer_sheet, plan_sheet,
-                      afore_editor, goal_editor
+                      afore_editor, goal_editor, debt_pay_sheet
              widgets/ glass, collapsible_section, period_switcher, category_avatar, txn_tile,
                       charts, common, payment_source_field, goal_widgets, lock_gate
 android/…/kotlin/…/  MainActivity.kt (canales)  LibreWidget.kt (widget)
@@ -1748,6 +1812,14 @@ varios años son pocos miles) y recarga después de cada cambio.
   Transferir; respaldo con metas y v10 sin ellas; migración v10→v11. Widgets: crear, apartar con el
   monto sugerido, retirar, dejarlo fijo, terminar, editar, eliminar, la captura solo en ahorro, letra
   grande. Editar un abono conserva su compra.
+- Fase 32: plan de deudas (lo que se libera pasa a la siguiente, dar de más, un extra que se reparte
+  entre dos, intereses mes por mes, un pago que no alcanza, préstamo con tasa: como va paga lo mismo y
+  adelantar ahorra, los dos órdenes, sin saber cuánto paga); con sus deudas (fijo ligado, lo ya dado en
+  la quincena, tarjeta completa / en parte / atrasada / sin configurar, tienda, préstamo sin fijo, lo
+  que se libera al liquidar, lo que suele sobrar); respaldo y v11 sin la columna; migración v11→v12.
+  Widgets: la pestaña $ sin texto ni casa y centrada, del dato que falta al plan, el orden, registrar
+  el pago, otro monto, tarjeta en parte, sin deudas, la tasa de un préstamo, sumar lo que se libera,
+  letra grande.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -1802,7 +1874,7 @@ los datos.
 las mejoras se juntan en `main` y se publica una versión solo cuando él lo pide, no después de
 cada fase o arreglo. La 1.7.0 (fases 18 a 20 y el selector de categorías) se publicó el
 7-dic-2026 y la 1.8.0 (fases 21 a 25, §12) después. La 1.9.0 (fase 26, §5w) se publicó el
-23-dic-2026 y la 1.10.0 (fases 27 a 31, §13) el 27-dic-2026.
+23-dic-2026 y la 1.10.0 (fases 27 a 31, §13) el 27-dic-2026. Sin publicar: la fase 32 (§5ab).
 
 ## 10. Plan por fases
 
@@ -1843,6 +1915,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 29 | Comparar con meses anteriores en Análisis (§5z) | Pruebas de §8 en verde |
 | 30 | Metas de ahorro con nombre y fecha (§5aa): esquema v11 | Pruebas de §8 en verde; migración v10→v11 sin pérdida |
 | 31 | Revisión final y versión 1.10.0 (fases 27 a 30) | Capturas en claro, oscuro y letra al 140 % revisadas; release 1.10.0 publicado |
+| 32 | Plan para salir de deudas y pestaña $ sin texto (§5ab): esquema v12 | Pruebas de §8 en verde; migración v11→v12 sin pérdida; va en la siguiente versión |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.
@@ -1921,6 +1994,6 @@ publicar al final):
 | 30 | Metas de ahorro con nombre y fecha (§5aa) |
 | 31 | Revisión final (claro, oscuro, letra grande, migración, compilar) y publicación |
 
-**Para después**, fuera de esta versión salvo que lo pida: un plan para liquidar deudas antes, y los
-datos de AFORE de 2027 (el salario mínimo cambia el 1-ene y la UMA el 1-feb: actualizar los dos en
-febrero, §5q).
+**Para después**, fuera de esta versión salvo que lo pida: un plan para liquidar deudas antes (hecho en
+la fase 32, §5ab), y los datos de AFORE de 2027 (el salario mínimo cambia el 1-ene y la UMA el 1-feb:
+actualizar los dos en febrero, §5q).

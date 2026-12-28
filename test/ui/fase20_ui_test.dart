@@ -99,6 +99,15 @@ void main() {
       containsIn(AforeScreen, r'Tu pensión sería de ≈ $38,737 al mes'),
       findsOneWidget,
     );
+
+    // Otro monto.
+    await tapAndSettle(tester, textIn(AforeScreen, 'Otro'));
+    await tester.enterText(find.byKey(const ValueKey('afore-extra')), '1500');
+    await tapAndSettle(tester, find.text('Calcular'));
+    expect(
+      containsIn(AforeScreen, r'Con $1,500 más al mes tendrías'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('editar el sueldo cambia la proyección', (tester) async {

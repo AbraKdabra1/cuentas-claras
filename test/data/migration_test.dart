@@ -533,6 +533,32 @@ void main() {
     await repo.close();
   });
 
+  test('migrar v11 → v12: las deudas siguen igual, sin pago al mes', () async {
+    final v11 = await openAppDatabase(
+      factory: databaseFactoryFfi,
+      path: path,
+      version: 11,
+    );
+    await v11.insert('debts', {
+      'name': 'Moto',
+      'type': 'loan',
+      'opening_cents': 1800000,
+      'opening_date': '2026-12-01',
+      'installments': 10,
+    });
+    final before = await totals(v11);
+    await v11.close();
+
+    final repo = await Repository.open(factory: databaseFactoryFfi, path: path);
+    expect(await repo.db.getVersion(), kDbVersion);
+    expect(await totals(repo.db), before);
+    final moto = (await repo.getDebts()).single;
+    expect(moto.openingCents, 1800000);
+    expect(moto.installments, 10);
+    expect(moto.payCents, isNull);
+    await repo.close();
+  });
+
   test('una BD nueva y una migrada tienen el mismo esquema', () async {
     final old = await openAppDatabase(
       factory: databaseFactoryFfi,

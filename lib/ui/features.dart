@@ -13,6 +13,7 @@ import '../state/app_state.dart';
 import 'backup_actions.dart';
 import 'screens/afore_screen.dart';
 import 'screens/categories_screen.dart';
+import 'screens/debt_plan_screen.dart';
 import 'screens/pc_screen.dart';
 import 'screens/savings_screen.dart';
 import 'screens/settings_screen.dart';
@@ -194,6 +195,14 @@ List<Feature> featuresFor(AppState state) {
       'Cuánto debes, qué toca pagar y antes de qué día.',
       words: 'tdc corte limite prestamo msi coppel liverpool intereses pagar',
       open: (_, goTo) => goTo(HomePlace.money),
+    ),
+    Feature(
+      FeatureGroup.payments,
+      Icons.flag_circle_outlined,
+      'Plan para salir de deudas',
+      'Cuál pagar primero, cuándo terminas y cuánto te ahorras si das más.',
+      words: 'liquidar adelantar bola de nieve avalancha intereses acabar',
+      open: (c, _) => unawaited(openDebtPlan(c)),
     ),
     Feature(
       FeatureGroup.payments,

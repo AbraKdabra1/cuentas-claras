@@ -4,6 +4,7 @@ import 'package:cuentas_claras/state/app_state.dart';
 import 'package:cuentas_claras/ui/features.dart';
 import 'package:cuentas_claras/ui/screens/analysis_screen.dart';
 import 'package:cuentas_claras/ui/screens/categories_screen.dart';
+import 'package:cuentas_claras/ui/screens/debt_plan_screen.dart';
 import 'package:cuentas_claras/ui/screens/features_screen.dart';
 import 'package:cuentas_claras/ui/screens/money_screen.dart';
 import 'package:cuentas_claras/ui/screens/movements_screen.dart';
@@ -130,6 +131,7 @@ void main() {
         'Agregar un pago fijo': find.byType(RecurringEditorSheet),
         'Apartar para mis pagos de la quincena': find.byType(RecurringScreen),
         'Mis tarjetas y deudas': find.byType(MoneyScreen),
+        'Plan para salir de deudas': find.byType(DebtPlanScreen),
         'Agregar una tarjeta o deuda': find.byType(DebtEditorSheet),
         'Mis cuentas': find.byType(MoneyScreen),
         'Agregar una cuenta': find.byType(AccountEditorSheet),

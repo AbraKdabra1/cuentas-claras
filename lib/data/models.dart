@@ -544,6 +544,7 @@ class Debt {
     this.dueDays = kDefaultDueDays,
     this.rateBp,
     this.catBp,
+    this.payCents,
   });
 
   /// Días del corte a la fecha límite si no se dice otra cosa (§5h).
@@ -559,12 +560,16 @@ class Debt {
   /// Tarjeta: días del corte a la fecha límite sugerida.
   final int dueDays;
 
-  /// Tarjeta: tasa de interés anual en centésimas de punto (52 % = 5200),
-  /// para estimar intereses (§5p).
+  /// Tarjeta o préstamo: tasa de interés anual en centésimas de punto (52 %
+  /// = 5200), para estimar intereses (§5p, §5ab).
   final int? rateBp;
 
   /// Tarjeta: CAT sin IVA en centésimas de punto; solo informativo.
   final int? catBp;
+
+  /// Lo que se le paga al mes a mano, para el plan de deudas (§5ab). `null`
+  /// = no se ha dicho; 0 = tarjeta que se paga completa cada mes.
+  final int? payCents;
 
   /// Tarjeta con día de corte: tiene ciclos (§5h).
   bool get isConfiguredCard => type == DebtType.card && cutDay != null;
@@ -600,6 +605,7 @@ class Debt {
     int? dueDays,
     int? Function()? rateBp,
     int? Function()? catBp,
+    int? Function()? payCents,
   }) => Debt(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -614,6 +620,7 @@ class Debt {
     dueDays: dueDays ?? this.dueDays,
     rateBp: rateBp != null ? rateBp() : this.rateBp,
     catBp: catBp != null ? catBp() : this.catBp,
+    payCents: payCents != null ? payCents() : this.payCents,
   );
 
   Map<String, Object?> toMap() => {
@@ -630,6 +637,7 @@ class Debt {
     'due_days': dueDays,
     'rate_bp': rateBp,
     'cat_bp': catBp,
+    'pay_cents': payCents,
   };
 
   factory Debt.fromMap(Map<String, Object?> m) => Debt(
@@ -648,6 +656,8 @@ class Debt {
     // Los respaldos de antes de la v9 no los traen.
     rateBp: _intOrNull(m['rate_bp']),
     catBp: _intOrNull(m['cat_bp']),
+    // Los respaldos de antes de la v12 no lo traen.
+    payCents: _intOrNull(m['pay_cents']),
   );
 }
 
@@ -700,9 +710,7 @@ class CardCycle {
     dueManual: dueManual ?? this.dueManual,
     realCents: realCents != null ? realCents() : this.realCents,
     minCents: minCents != null ? minCents() : this.minCents,
-    interestTxnId: interestTxnId != null
-        ? interestTxnId()
-        : this.interestTxnId,
+    interestTxnId: interestTxnId != null ? interestTxnId() : this.interestTxnId,
   );
 
   Map<String, Object?> toMap() => {
@@ -1248,7 +1256,11 @@ List<DateTime> planDates(
 }) {
   final freq = p.frequency;
   if (freq != null) {
-    return firstOccurrences(freq, p.firstDate ?? p.purchaseDate, p.installments);
+    return firstOccurrences(
+      freq,
+      p.firstDate ?? p.purchaseDate,
+      p.installments,
+    );
   }
   final cutDay = card?.cutDay;
   if (card == null || cutDay == null) return const [];

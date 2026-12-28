@@ -122,6 +122,29 @@ PeriodSummary periodSummary({
   );
 }
 
+/// Cuánto sobró en promedio en los últimos periodos cerrados (hasta
+/// `count`), sin contar lo que pasó de uno a otro; `null` si no hay ninguno.
+/// Ayuda a saber cuánto se puede dar de más a las deudas (§5ab).
+({int cents, int periods})? averageLeftover(
+  List<Period> periods,
+  Iterable<Txn> txns, {
+  int count = 3,
+}) {
+  final closed = [
+    for (final p in periods)
+      if (p.endDate != null) p,
+  ];
+  if (closed.isEmpty) return null;
+  final last = closed.sublist(
+    closed.length > count ? closed.length - count : 0,
+  );
+  var sum = 0;
+  for (final t in txns) {
+    if (last.any((p) => p.contains(t.date))) sum += t.signedCents;
+  }
+  return (cents: sum ~/ last.length, periods: last.length);
+}
+
 /// El fijo de cobro manual que marca la fecha habitual: el activo de mayor
 /// monto, o `null` si no hay.
 Recurring? paydaySourceOf(Iterable<Recurring> recurring) {

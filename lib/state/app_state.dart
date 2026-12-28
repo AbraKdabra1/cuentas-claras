@@ -30,6 +30,7 @@ import 'home_widget_data.dart';
 import 'pc_page.dart';
 import 'period_stats.dart';
 import 'goals.dart';
+import 'payoff.dart';
 import 'plans.dart';
 import 'quincena_plan.dart';
 import 'reminders.dart';
@@ -1566,6 +1567,90 @@ class AppState extends ChangeNotifier {
         ? status.withBalance(cardStatusOf(d).owedTotal)
         : status;
   }
+
+  // ----------------------------------------------- plan de deudas (§5ab)
+
+  /// Lo que da de más a sus deudas cada quincena; `null` si aún no usa el
+  /// plan.
+  int? get debtExtraCents =>
+      int.tryParse(_settings[SettingKeys.debtExtra] ?? '');
+
+  Future<void> setDebtExtra(int cents) async {
+    await _putSetting(SettingKeys.debtExtra, '$cents');
+    notifyListeners();
+  }
+
+  PayoffOrder get debtOrder =>
+      PayoffOrder.fromCode(_settings[SettingKeys.debtOrder]);
+
+  Future<void> setDebtOrder(PayoffOrder order) async {
+    await _putSetting(SettingKeys.debtOrder, order.code);
+    notifyListeners();
+  }
+
+  /// Guarda cuánto se le paga al mes a una deuda (0 = tarjeta que se paga
+  /// completa).
+  Future<void> setDebtPay(Debt d, int cents) async {
+    await repo.updateDebt(d.copyWith(payCents: () => cents));
+    await reload();
+  }
+
+  /// Lo que hace falta de cada deuda abierta y lo que ya se dio a mano en
+  /// esta quincena en las que quedaron en cero.
+  ({List<PayoffDebt> debts, int settled}) get _payoffInput =>
+      _cached('payoffInput', () {
+        final q = currentQuincena;
+        final out = <PayoffDebt>[];
+        var settled = 0;
+        for (final d in _debts) {
+          final status = statusOf(d);
+          final p = payoffDebt(
+            status,
+            card: d.isConfiguredCard ? cardStatusOf(d) : null,
+            schedules: planSchedulesAll,
+            today: today,
+            quincena: q,
+          );
+          if (p != null) {
+            out.add(p);
+          } else if (d.type != DebtType.card) {
+            settled += handPaidIn(status, q.start, today);
+          }
+        }
+        return (debts: out, settled: settled);
+      });
+
+  /// El plan con el orden elegido (o con `order`, para comparar).
+  PayoffPlan payoff([PayoffOrder? order]) {
+    final o = order ?? debtOrder;
+    return _cached('payoff-${o.code}', () {
+      final input = _payoffInput;
+      return payoffPlan(
+        input.debts,
+        today: today,
+        quincena: currentQuincena,
+        extraCents: debtExtraCents ?? 0,
+        order: o,
+        settledCents: input.settled,
+      );
+    });
+  }
+
+  /// Lo que se libera cada quincena al liquidar una deuda, en pesos cerrados.
+  /// 0 si no usa el plan, si no hay otras que pagar o si no se sabe cuánto le
+  /// pagaba.
+  int freedPerQuincena(Debt d) {
+    if (debtExtraCents == null || d.closed) return 0;
+    if (!payoff().debts.any((p) => p.id != d.id)) return 0;
+    final status = statusOf(d);
+    if (d.type == DebtType.card) return (d.payCents ?? 0) ~/ 200 * 100;
+    final monthly = status.plan?.monthlyCents ?? d.payCents ?? 0;
+    return monthly ~/ 200 * 100;
+  }
+
+  /// Cuánto le ha sobrado en promedio en sus últimos periodos.
+  ({int cents, int periods})? get usualLeftover =>
+      _cached('leftover', () => averageLeftover(_periods, _txns));
 
   // ------------------------------------ compras a meses y a abonos (§5p)
 

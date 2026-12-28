@@ -63,6 +63,12 @@ abstract final class SettingKeys {
   static const aforeReturnBp = 'afore_return_bp';
   static const aforeVoluntary = 'afore_voluntary';
 
+  /// Fase 32 (§5ab): plan de deudas. Lo que da de más cada quincena
+  /// (centavos) y cuál va primero ('interest' | 'small').
+  static const debtExtra = 'debt_extra';
+  static const debtOrder = 'debt_order';
+
+  /// Los datos de la AFORE (§5q).
   static const afore = [
     aforeBalance,
     aforeBalanceDate,
@@ -366,10 +372,8 @@ class Repository {
       return (from: null, to: null);
     }
     return switch (kind) {
-      TxnKind.income || TxnKind.expense => (
-        from: usable(accountId) ?? defaults.main,
-        to: null,
-      ),
+      TxnKind.income ||
+      TxnKind.expense => (from: usable(accountId) ?? defaults.main, to: null),
       TxnKind.saving => (
         from: usable(accountId) ?? defaults.main,
         to: usable(toAccountId) ?? defaults.saving,
@@ -471,9 +475,9 @@ class Repository {
     final debts = {
       for (final d in (await tx.query('debts')).map(Debt.fromMap)) d.id!: d,
     };
-    final cycles = (await tx.query(
-      'card_cycles',
-    )).map(CardCycle.fromMap).toList();
+    final cycles = (await tx.query('card_cycles'))
+        .map(CardCycle.fromMap)
+        .toList();
     var created = 0;
     for (final p in plans) {
       final debt = debts[p.debtId];
@@ -1104,8 +1108,13 @@ class Repository {
     await tx.execute(kEnsureSavingCategorySql);
     await applyCategoryGroupsV7(tx);
     // Sin cuentas, nada de lo apartado está pasado a una (§5o); los datos
-    // de la AFORE son datos, no ajustes (§5q).
-    for (final key in [SettingKeys.savingsAbsorbed, ...SettingKeys.afore]) {
+    // de la AFORE y del plan de deudas son datos, no ajustes (§5q, §5ab).
+    for (final key in [
+      SettingKeys.savingsAbsorbed,
+      SettingKeys.debtExtra,
+      SettingKeys.debtOrder,
+      ...SettingKeys.afore,
+    ]) {
       await tx.delete('settings', where: 'key = ?', whereArgs: [key]);
     }
   });

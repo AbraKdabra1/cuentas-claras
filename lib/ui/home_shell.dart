@@ -142,13 +142,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   static const _destinations = [
-    // "$" es Inicio (§5o).
-    NavigationDestination(
-      icon: Icon(Icons.home_outlined),
-      selectedIcon: Icon(Icons.home_rounded),
-      label: r'$',
-      tooltip: 'Inicio',
-    ),
+    _HomeDestination(),
     NavigationDestination(
       icon: Icon(Icons.receipt_long_outlined),
       selectedIcon: Icon(Icons.receipt_long_rounded),
@@ -222,6 +216,34 @@ class _HomeShellState extends State<HomeShell> {
           onDestinationSelected: _goTo,
           destinations: _destinations,
         ),
+      ),
+    );
+  }
+}
+
+/// La pestaña de Inicio: solo el símbolo $, sin nombre debajo (§5ab). La barra
+/// reserva el renglón del nombre aunque esté vacío; se baja la mitad de ese
+/// renglón para que el $ quede centrado.
+class _HomeDestination extends StatelessWidget {
+  const _HomeDestination();
+
+  @override
+  Widget build(BuildContext context) {
+    const icon = Icon(
+      Icons.attach_money_rounded,
+      size: 30,
+      semanticLabel: 'Inicio',
+    );
+    // Renglón de 16 (la barra lo agranda hasta 1.3) y 4 de separación.
+    final label = MediaQuery.textScalerOf(context)
+        .clamp(maxScaleFactor: 1.3)
+        .scale(16);
+    return Transform.translate(
+      offset: Offset(0, (label + 4) / 2),
+      child: const NavigationDestination(
+        icon: icon,
+        label: '',
+        tooltip: 'Inicio',
       ),
     );
   }

@@ -91,37 +91,11 @@ class _AforeScreenState extends State<AforeScreen> {
   int _extra = kAforeExtras[1];
 
   Future<void> _otherExtra() async {
-    final controller = TextEditingController();
-    final cents = await showDialog<int>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('¿Cuánto más al mes?'),
-        content: TextField(
-          key: const ValueKey('afore-extra'),
-          controller: controller,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(
-            prefixText: r'$ ',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final c = readAmount(controller.text).cents;
-              Navigator.of(ctx).pop(c);
-            },
-            child: const Text('Calcular'),
-          ),
-        ],
-      ),
+    final cents = await askAmount(
+      context,
+      title: '¿Cuánto más al mes?',
+      fieldKey: const ValueKey('afore-extra'),
     );
-    controller.dispose();
     if (cents != null && cents > 0 && mounted) setState(() => _extra = cents);
   }
 

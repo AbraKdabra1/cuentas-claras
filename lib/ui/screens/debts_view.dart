@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
+import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../core/periods.dart';
 import '../../data/models.dart';
@@ -9,6 +12,7 @@ import '../../state/debts.dart';
 import '../sheets/debt_editor.dart';
 import '../theme.dart';
 import '../widgets/debt_widgets.dart';
+import 'debt_plan_screen.dart';
 
 /// Botón de la banda Deudas y tarjetas para agregar una.
 class AddDebtButton extends StatelessWidget {
@@ -68,6 +72,7 @@ class DebtsBand extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final s in open) DebtTile(status: s),
+        const _PlanRow(),
         const AddDebtButton(),
         if (closed.isNotEmpty)
           ExpansionTile(
@@ -75,6 +80,31 @@ class DebtsBand extends StatelessWidget {
             children: [for (final s in closed) DebtTile(status: s)],
           ),
       ],
+    );
+  }
+}
+
+/// Lleva al plan para salir de deudas (§5ab) si hay alguna que adelantar.
+class _PlanRow extends StatelessWidget {
+  const _PlanRow();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final p = state.payoff();
+    if (p.isEmpty) return const SizedBox.shrink();
+    final end = state.debtExtraCents == null ? null : p.plan.end;
+    return ListTile(
+      key: const ValueKey('debts-plan'),
+      leading: const Icon(Icons.flag_circle_outlined),
+      title: const Text('Plan para salir de deudas'),
+      subtitle: Text(
+        end == null
+            ? 'Cuándo terminas y cuál pagar primero.'
+            : 'Terminas en ${formatMonthYear(end.year, end.month)}.',
+      ),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () => unawaited(openDebtPlan(context)),
     );
   }
 }
