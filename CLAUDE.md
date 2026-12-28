@@ -124,6 +124,8 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
 
 29. **Buscar en todo el historial y gastos frecuentes** (pedido el 27-dic-2026, fase 27). Reglas en
     §5x.
+30. **Respaldo fuera del teléfono** (pedido el 27-dic-2026, fase 28): mandarlo a Huawei Drive, al
+    correo o a donde sea con la hoja "Compartir". Reglas en §5y.
 
 Las ideas que estaban "fuera de v1" (bloqueo, recordatorio diario, widget, .xlsx, PC y monedas) ya
 se hicieron en las fases 21 a 25 (§12). El 27-dic-2026 Abraham aceptó otras cinco mejoras (fases 27
@@ -1291,8 +1293,8 @@ no se captura desde ahí.
   §5t); y el año mes por mes con total. Datos de `AppState.pcDashboard`; para ver lo nuevo se
   recarga la página.
 - **Descargas** (`/descargar?que=…&anio=…`, `AppState.pcDownload`): Excel del año y con todo
-  (§5s), CSV del año y el respaldo `.json` (el mismo de "Guardar respaldo"; descargarlo no cuenta
-  como respaldo hecho en el aviso de 30 días).
+  (§5s), CSV del año y el respaldo `.json` (el mismo de "Guardar respaldo"; desde la fase 28
+  descargarlo cuenta como último respaldo, §5y).
 - **Seguridad:** encabezados `Cache-Control: no-store`, `X-Frame-Options: DENY`,
   `Content-Security-Policy` sin scripts, `Referrer-Policy: no-referrer`. Es HTTP sin cifrar dentro
   de la red de la casa; en redes públicas no conviene usarlo (se dice en la pantalla). El cuerpo
@@ -1399,6 +1401,27 @@ página (`SettingsScreen(page: …)`).
   principal) y cierra la hoja con "Café: $45 registrado" y **Deshacer**. **Mantener presionado** llena
   la hoja para cambiar algo antes de guardar. Al escribir un monto se pliegan.
 
+## 5y. Respaldo fuera del teléfono (fase 28; pedido el 27-dic-2026)
+
+El respaldo automático (§5e) queda en el mismo teléfono: si se pierde, se pierde todo. Lo que se
+investigó (27-dic-2026, soporte de Huawei): la **copia de seguridad en la nube de Huawei no guarda
+los archivos descargados** y solo incluye los datos de algunas apps de terceros, así que no cubre
+esta app; en cambio, desde "Compartir" se puede "Guardar en Huawei Drive". Una subida automática a la
+nube pediría cuenta y contraseña dentro de la app o servicios de Google: no se hizo.
+
+- **Enviar respaldo** (`sendBackup`): abre "Compartir" de Android con el `.json` completo (el mismo de
+  "Guardar respaldo"), para mandarlo a Huawei Drive, al correo, a WhatsApp… Está en Ajustes >
+  Respaldo ("Enviar respaldo fuera del teléfono", primero), en el aviso de respaldo de Inicio (en
+  lugar de "Guardar respaldo") y en el índice de funciones.
+- Android no dice si de verdad se mandó: al regresar, la app pregunta "¿Ya quedó fuera del teléfono?"
+  y solo con "Sí, ya quedó" lo anota como último respaldo. "Todavía no" deja el aviso.
+- **Descargar el respaldo desde la PC** (§5v) ahora sí cuenta como último respaldo (cambia lo que
+  decía §5v): ya está fuera del teléfono.
+- El archivo no va cifrado: la página lo dice ("mándalo solo a un lugar tuyo").
+- Android: canal `cuentas_claras/share` (`ShareGateway`, `MainActivity.kt`): copia el archivo a
+  `cacheDir/share` (borra los de días anteriores) y lo presta con el `FileProvider` de las
+  actualizaciones (`ACTION_SEND` con permiso de lectura). Sin permisos ni paquetes nuevos.
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18
@@ -1485,7 +1508,7 @@ lib/
              card_cycles.dart  updates.dart  afore.dart  currency.dart  (puro)
   data/      models.dart database.dart seed.dart repository.dart backup.dart (CSV)
              xlsx.dart (escritor .xlsx)  xlsx_report.dart  pc_server.dart
-             reminder_scheduler.dart  auto_backup_gateway.dart  file_gateway.dart
+             reminder_scheduler.dart  auto_backup_gateway.dart  file_gateway.dart  share_gateway.dart
              update_gateway.dart  lock_gateway.dart  home_widget_gateway.dart
   state/     app_state.dart  stats.dart  period_stats.dart  quincena_plan.dart  debts.dart
              card_stats.dart  reminders.dart  accounts.dart  plans.dart
@@ -1645,6 +1668,8 @@ varios años son pocos miles) y recarga después de cada cambio.
   última vez, la principal si ya no está, o la tarjeta). Widgets: buscar en todo el historial con su
   total y volver al mes; un toque con "Deshacer", mantener presionado, plegarse al escribir, solo en
   gastos.
+- Fase 28: enviar el respaldo (archivo completo que se puede restaurar, se anota solo si dice que
+  quedó, si falla lo dice); el aviso de Inicio; descargarlo desde la PC cuenta.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -1736,6 +1761,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 25 | Ver y descargar desde la PC por Wi-Fi (§5v) | Pruebas de §8 en verde; va en la 1.8.0 |
 | 26 | Interfaz más sencilla (§5w): accesos en $, índice de funciones, filtros con los totales, Dinero en renglones, Análisis plegado, Ajustes en páginas, color solo para avisar | Pruebas de §8 en verde; ninguna función menos; va en la 1.9.0 |
 | 27 | Buscar en todo el historial y gastos frecuentes (§5x) | Pruebas de §8 en verde |
+| 28 | Respaldo fuera del teléfono con "Compartir" (§5y) | Pruebas de §8 en verde; APK compilado; Abraham lo prueba en su Huawei |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.
@@ -1809,7 +1835,7 @@ publicar al final):
 | Fase | Qué |
 |---|---|
 | 27 | Buscar en todo el historial y gastos frecuentes en un toque (§5x) |
-| 28 | Respaldo fuera del teléfono (primero, ver qué funciona bien en su Huawei) |
+| 28 | Respaldo fuera del teléfono (§5y) |
 | 29 | Comparar con meses anteriores ("Llevas $600 más en Comida que el mes pasado a estas alturas") |
 | 30 | Metas de ahorro con nombre y fecha ("Viaje: llevas $8,000 de $20,000; aparta $1,500 por quincena") |
 | 31 | Revisión final (claro, oscuro, letra grande, migración, compilar) y publicación |

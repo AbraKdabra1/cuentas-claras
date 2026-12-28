@@ -373,11 +373,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
       ListTile(
+        leading: const Icon(Icons.cloud_upload_outlined),
+        title: const Text('Enviar respaldo fuera del teléfono'),
+        subtitle: const Text(
+          'A Huawei Drive, a tu correo o a WhatsApp contigo. Si pierdes el '
+          'teléfono, con él recuperas todo.',
+        ),
+        onTap: () => unawaited(sendBackup(context)),
+      ),
+      ListTile(
         leading: const Icon(Icons.save_alt_rounded),
         title: const Text('Guardar respaldo'),
         subtitle: const Text(
-          'Un archivo .json con todo: guárdalo fuera del teléfono (Drive, '
-          'correo, la PC).',
+          'El mismo archivo .json en la carpeta que elijas.',
         ),
         onTap: () => unawaited(saveBackup(context)),
       ),
@@ -404,6 +412,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         isThreeLine: true,
         value: state.autoBackupEnabled,
         onChanged: (v) => unawaited(state.setAutoBackup(v)),
+      ),
+      _help(
+        'El archivo no lleva contraseña: mándalo solo a un lugar tuyo. La '
+        'copia de seguridad de Huawei no guarda tus descargas; por eso '
+        'conviene enviarlo.',
       ),
     ];
   }

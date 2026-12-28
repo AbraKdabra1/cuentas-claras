@@ -79,8 +79,8 @@ class SummaryScreen extends StatelessWidget {
                   text:
                       'Respalda tus datos: viven solo en este teléfono. '
                       '${lastBackupText(state.lastBackup, today)}.',
-                  action: 'Guardar respaldo',
-                  onAction: () => saveBackup(context),
+                  action: 'Enviar respaldo',
+                  onAction: () => unawaited(sendBackup(context)),
                 ),
               if (state.updateNotice case final update?)
                 _Notice(

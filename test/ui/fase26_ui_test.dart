@@ -114,7 +114,7 @@ void main() {
     });
 
     testWidgets('cada función abre lo suyo', (tester) async {
-      final files = useFakeFiles();
+      final share = useFakeShare();
       final state = await pumpApp(tester, seed: seedAll);
       final opens = <String, Finder>{
         'Registrar un gasto': find.byType(TxnEditorSheet),
@@ -138,7 +138,7 @@ void main() {
         'Buscar un movimiento': find.byKey(const ValueKey('movements-search')),
         'Categorías y presupuestos': find.byType(CategoriesScreen),
         'Meta de ahorro': find.byType(Slider),
-        'Guardar un respaldo': find.text('Respaldo guardado'),
+        'Enviar un respaldo': find.text('¿Ya quedó fuera del teléfono?'),
         'Respaldos y restaurar': find.text('Restaurar respaldo'),
         'Exportar a Excel': find.byKey(const ValueKey('xlsx-year')),
         // Abre el servidor de verdad: se prueba en la fase 25.
@@ -172,7 +172,7 @@ void main() {
             expect(textIn(TxnEditorSheet, 'A meses'), findsOneWidget);
         }
       }
-      expect(files.saved, hasLength(1));
+      expect(share.sent, hasLength(1));
     });
 
     testWidgets('lo que le falta a una función lo dice y lo abre', (

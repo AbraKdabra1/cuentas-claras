@@ -95,7 +95,10 @@ void main() {
       expect(csv!.name, startsWith('CuentasClaras-movimientos-todo-'));
       expect(utf8.decode(csv.bytes.skip(3).toList()), contains('Restaurantes'));
 
+      expect(s.lastBackup, isNull);
       final backup = await s.pcDownload('respaldo', null);
+      // Ya está en la PC: cuenta como respaldo (§5y).
+      expect(s.lastBackup, s.today);
       expect(backup!.mimeType, 'application/json');
       final json = jsonDecode(utf8.decode(backup.bytes)) as Map;
       expect(json['txns'], hasLength(1));

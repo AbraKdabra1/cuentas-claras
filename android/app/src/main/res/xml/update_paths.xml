@@ -2,4 +2,6 @@
 <!-- Carpeta de cacheDir donde lib/data/update_gateway.dart descarga el APK. -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <!-- El respaldo que se manda a otra app (lib/data/share_gateway.dart). -->
+    <cache-path name="share" path="share/" />
 </paths>

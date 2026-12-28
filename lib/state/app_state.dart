@@ -1071,10 +1071,13 @@ class AppState extends ChangeNotifier {
           ),
         );
       case 'respaldo':
+        final bytes = await Backup.toJsonBytes(repo);
+        // Quedó en la PC: ya es un respaldo fuera del teléfono (§5y).
+        await markBackedUp();
         return (
           name: Backup.suggestedFileName(now),
           mimeType: 'application/json',
-          bytes: await Backup.toJsonBytes(repo),
+          bytes: bytes,
         );
     }
     return null;

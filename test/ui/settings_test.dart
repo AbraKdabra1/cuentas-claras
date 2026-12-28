@@ -191,7 +191,7 @@ void main() {
   });
 
   testWidgets('Inicio avisa del respaldo con 15 movimientos', (tester) async {
-    final files = useFakeFiles();
+    final share = useFakeShare();
     final state = await pumpApp(
       tester,
       seed: (s) async {
@@ -207,8 +207,14 @@ void main() {
       matching: find.textContaining('Respalda tus datos'),
     );
     expect(banner, findsOneWidget);
-    await tapAndSettle(tester, textIn(SummaryScreen, 'Guardar respaldo'));
-    expect(files.saved, hasLength(1));
+    // Se manda fuera del teléfono (§5y); si no llegó, el aviso sigue.
+    await tapAndSettle(tester, textIn(SummaryScreen, 'Enviar respaldo'));
+    await tapAndSettle(tester, find.text('Todavía no'));
+    expect(state.lastBackup, isNull);
+    expect(banner, findsOneWidget);
+    await tapAndSettle(tester, textIn(SummaryScreen, 'Enviar respaldo'));
+    await tapAndSettle(tester, find.text('Sí, ya quedó'));
+    expect(share.sent, hasLength(2));
     expect(state.lastBackup, state.today);
     expect(banner, findsNothing);
   });

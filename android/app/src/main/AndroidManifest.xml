@@ -55,7 +55,8 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_libre_info" />
         </receiver>
-        <!-- Comparte el APK descargado (cacheDir/updates) con el instalador. -->
+        <!-- Comparte el APK descargado (cacheDir/updates) con el instalador y
+             el respaldo (cacheDir/share) con la app que se elija. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates"

@@ -4,11 +4,56 @@ import '../app.dart';
 import '../data/backup.dart';
 import '../data/file_gateway.dart';
 import '../data/repository.dart';
+import '../data/share_gateway.dart';
 import '../data/xlsx_report.dart';
 
 void _say(ScaffoldMessengerState messenger, String text) => messenger
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(text)));
+
+/// Manda el respaldo fuera del teléfono con la hoja "Compartir" (§5y). Como
+/// Android no dice si llegó, lo pregunta antes de anotarlo como último
+/// respaldo.
+Future<void> sendBackup(BuildContext context) async {
+  final state = AppScope.read(context);
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await ShareGateway.instance.shareFile(
+      fileName: Backup.suggestedFileName(state.clock()),
+      bytes: await Backup.toJsonBytes(state.repo),
+      mimeType: 'application/json',
+      title: 'Enviar respaldo',
+    );
+  } catch (e) {
+    _say(messenger, 'No se pudo enviar el respaldo. ($e)');
+    return;
+  }
+  if (!context.mounted) return;
+  // Queda debajo de "Compartir" y se ve al regresar.
+  final done = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('¿Ya quedó fuera del teléfono?'),
+      content: const Text(
+        'Si lo mandaste a Huawei Drive, a tu correo o a otro lugar tuyo, lo '
+        'anoto como tu último respaldo.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('Todavía no'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('Sí, ya quedó'),
+        ),
+      ],
+    ),
+  );
+  if (done != true) return;
+  await state.markBackedUp();
+  _say(messenger, 'Respaldo anotado: hoy');
+}
 
 /// Guarda el respaldo completo (.json) donde elija el usuario y, si lo
 /// guardó, lo anota como último respaldo.

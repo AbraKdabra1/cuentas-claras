@@ -272,11 +272,12 @@ List<Feature> featuresFor(AppState state) {
     // ------------------------------------------------- mis datos y la app
     Feature(
       FeatureGroup.app,
-      Icons.save_alt_rounded,
-      'Guardar un respaldo',
-      'Un archivo con todo, por si cambias o pierdes el teléfono.',
-      words: 'copia seguridad json backup',
-      open: (c, _) => unawaited(saveBackup(c)),
+      Icons.cloud_upload_outlined,
+      'Enviar un respaldo',
+      'Todo en un archivo a Huawei Drive o a tu correo, por si pierdes el '
+          'teléfono.',
+      words: 'guardar copia seguridad json backup nube whatsapp',
+      open: (c, _) => unawaited(sendBackup(c)),
     ),
     Feature(
       FeatureGroup.app,

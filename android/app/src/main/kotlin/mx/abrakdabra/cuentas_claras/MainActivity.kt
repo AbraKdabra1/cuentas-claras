@@ -1,5 +1,6 @@
 package mx.abrakdabra.cuentas_claras
 
+import android.content.ClipData
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Intent
@@ -99,6 +100,40 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
 
+        // Enviar el respaldo a otra app (CLAUDE.md §5y):
+        // lib/data/share_gateway.dart.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                if (call.method != "share") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val name = call.argument<String>("name")
+                val bytes = call.argument<ByteArray>("bytes")
+                val mimeType = call.argument<String>("mimeType") ?: "*/*"
+                val title = call.argument<String>("title")
+                if (name == null || bytes == null) {
+                    result.error("args", "Faltan el nombre o el contenido", null)
+                    return@setMethodCallHandler
+                }
+                val main = Handler(Looper.getMainLooper())
+                io.execute {
+                    try {
+                        val file = writeToShare(name, bytes)
+                        main.post {
+                            try {
+                                startActivity(shareIntent(file, mimeType, title))
+                                result.success(null)
+                            } catch (e: Exception) {
+                                result.error("share", e.message, null)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        main.post { result.error("share", e.message, null) }
+                    }
+                }
+            }
+
         // Actualizaciones (CLAUDE.md §5i): lib/data/update_gateway.dart. La
         // descarga la hace Dart en cacheDir/updates; aquí solo se abre el
         // instalador de Android con un FileProvider.
@@ -173,6 +208,31 @@ class MainActivity : FlutterFragmentActivity() {
             true
         }
 
+    /** Copia el archivo a cacheDir/share y borra los de días anteriores (el de
+     *  hoy podría seguir subiendo). */
+    private fun writeToShare(name: String, bytes: ByteArray): File {
+        val dir = File(cacheDir, SHARE_DIR)
+        dir.mkdirs()
+        val yesterday = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+        dir.listFiles()?.forEach { if (it.lastModified() < yesterday) it.delete() }
+        // Solo el nombre: nunca una ruta fuera de la carpeta.
+        return File(dir, File(name).name).apply { writeBytes(bytes) }
+    }
+
+    private fun shareIntent(file: File, mimeType: String, title: String?): Intent {
+        val uri = FileProvider.getUriForFile(this, "$packageName.updates", file)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, file.name)
+            clipData = ClipData.newRawUri(file.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return Intent.createChooser(send, title).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
     /** Escribe en Download/Cuentas Claras sin permisos y deja solo los `keep`
      *  respaldos automáticos más recientes que creó la app. */
     @RequiresApi(Build.VERSION_CODES.Q)
@@ -224,6 +284,8 @@ class MainActivity : FlutterFragmentActivity() {
         private const val CHANNEL = "cuentas_claras/backups"
         private const val FOLDER = "Cuentas Claras"
         private const val PREFIX = "cuentas-claras-auto-"
+        private const val SHARE_CHANNEL = "cuentas_claras/share"
+        private const val SHARE_DIR = "share"
         private const val UPDATES_CHANNEL = "cuentas_claras/updates"
         private const val UPDATES_DIR = "updates"
         private const val WIDGET_CHANNEL = "cuentas_claras/widget"
