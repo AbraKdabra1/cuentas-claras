@@ -6,6 +6,7 @@ import '../core/dates.dart';
 import '../core/periods.dart';
 import '../data/models.dart';
 import 'card_stats.dart';
+import 'lendings.dart';
 import 'period_stats.dart';
 import 'plans.dart';
 import 'stats.dart';
@@ -28,6 +29,9 @@ enum CalendarKind {
 
   /// Corte de una tarjeta. Informativo.
   cardCut,
+
+  /// Alguien quedó de pagarle (§5af). No se suma: puede no pagar.
+  lendingDue,
 }
 
 /// Algo que pasa un día del calendario.
@@ -41,6 +45,7 @@ class CalendarItem {
     this.first = false,
     this.installment,
     this.cardId,
+    this.lendingId,
     this.dueDate,
   });
 
@@ -60,6 +65,9 @@ class CalendarItem {
 
   /// La tarjeta, si es de una.
   final int? cardId;
+
+  /// Quién quedó de pagarle.
+  final int? lendingId;
 
   /// La fecha límite de verdad, si ya pasó sin pagarse (sale en hoy).
   final DateTime? dueDate;
@@ -152,6 +160,7 @@ PaymentCalendar paymentCalendar({
   required Iterable<Installment> installments,
   PeriodSummary? summary,
   Iterable<CardStatus> cards = const [],
+  Iterable<LendingStatus> lendings = const [],
   int? paydayCents,
 }) {
   final tomorrow = addDays(today, 1);
@@ -258,8 +267,21 @@ PaymentCalendar paymentCalendar({
       );
     }
   }
-  // En un día, primero lo que entra, luego lo que se paga y al final las
-  // tarjetas.
+  for (final l in lendings) {
+    final due = l.lending.dueDate;
+    if (due == null || l.settled || due.isBefore(today)) continue;
+    items.add(
+      CalendarItem(
+        date: due,
+        kind: CalendarKind.lendingDue,
+        name: l.lending.name,
+        cents: l.owedCents,
+        lendingId: l.lending.id,
+      ),
+    );
+  }
+  // En un día, primero lo que entra, luego lo que se paga y al final lo que
+  // solo informa.
   int order(CalendarItem i) => switch (i.kind) {
     CalendarKind.payday => 0,
     CalendarKind.income => 1,
@@ -267,6 +289,7 @@ PaymentCalendar paymentCalendar({
     CalendarKind.installment => 3,
     CalendarKind.cardDue => 4,
     CalendarKind.cardCut => 5,
+    CalendarKind.lendingDue => 6,
   };
   items.sort((a, b) {
     final c = a.date.compareTo(b.date);

@@ -9,6 +9,7 @@ typedef AccountEntry = ({
   Txn? txn,
   AccountMove? move,
   DebtMove? debtMove,
+  LendingMove? lendingMove,
 });
 
 /// Una cuenta con su saldo y, si es de ahorro con GAT, cuánto ganaría al mes.
@@ -53,6 +54,7 @@ AccountStatus accountStatus(
   required Iterable<Txn> txns,
   required Iterable<AccountMove> moves,
   required Iterable<DebtMove> debtMoves,
+  Iterable<LendingMove> lendingMoves = const [],
 }) {
   final id = a.id!;
   bool counts(DateTime d) => !d.isBefore(a.openingDate);
@@ -65,6 +67,7 @@ AccountStatus accountStatus(
           txn: t,
           move: null,
           debtMove: null,
+          lendingMove: null,
         ),
     for (final m in moves)
       if (m.accountId == id && counts(m.date))
@@ -74,6 +77,7 @@ AccountStatus accountStatus(
           txn: null,
           move: m,
           debtMove: null,
+          lendingMove: null,
         ),
     for (final m in debtMoves)
       if (m.accountId == id && counts(m.date))
@@ -83,6 +87,18 @@ AccountStatus accountStatus(
           txn: null,
           move: null,
           debtMove: m,
+          lendingMove: null,
+        ),
+    // Lo que prestó y lo que le pagaron (§5af).
+    for (final m in lendingMoves)
+      if (m.accountId == id && counts(m.date))
+        (
+          date: m.date,
+          cents: m.cashCents,
+          txn: null,
+          move: null,
+          debtMove: null,
+          lendingMove: m,
         ),
   ]..sort((x, y) => y.date.compareTo(x.date));
   final balance = history.fold(a.openingCents, (sum, e) => sum + e.cents);

@@ -134,6 +134,8 @@ Future<void> exportCsv(BuildContext context, {int? year}) async {
       debts: state.debts,
       accounts: state.accounts,
       accountMoves: state.accountMoves,
+      lendings: state.lendings,
+      lendingMoves: state.lendingMoves,
       year: year,
     );
     final saved = await state.whileExternal(

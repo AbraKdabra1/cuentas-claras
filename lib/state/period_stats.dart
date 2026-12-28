@@ -5,6 +5,7 @@ library;
 import '../core/dates.dart';
 import '../core/periods.dart';
 import '../data/models.dart';
+import 'lendings.dart';
 import 'plans.dart';
 import 'stats.dart';
 
@@ -18,6 +19,7 @@ class PeriodSummary {
     required this.nextPayday,
     required this.pending,
     this.installments = const [],
+    this.lentOut = 0,
   });
 
   /// El periodo abierto.
@@ -29,6 +31,9 @@ class PeriodSummary {
 
   /// Apartados menos retiros del periodo.
   final int netSaved;
+
+  /// Lo prestado menos lo que le pagaron en el periodo (§5af).
+  final int lentOut;
 
   /// Próximo cobro estimado: inicio del periodo + duración estimada.
   final DateTime nextPayday;
@@ -53,9 +58,10 @@ class PeriodSummary {
 
   /// Lo que queda hoy, sin restar lo que falta por pagar (de aquí parte el
   /// calendario, §5ae).
-  int get remaining => available - expense - netSaved;
+  int get remaining => available - expense - netSaved - lentOut;
 
-  /// Libre = ingresos + lo que pasó − gastos − apartado neto − pendientes.
+  /// Libre = ingresos + lo que pasó − gastos − apartado neto − lo prestado −
+  /// pendientes.
   int get free => remaining - pendingCents;
 
   /// Parte de lo disponible que ya se gastó; `null` si no hay nada.
@@ -77,6 +83,8 @@ PeriodSummary periodSummary({
   required DateTime today,
   Iterable<PlanSchedule> plans = const [],
   Set<int> closedDebts = const {},
+  Iterable<LendingMove> lendingMoves = const [],
+  Set<int> savingAccounts = const {},
 }) {
   var income = 0;
   var expense = 0;
@@ -123,6 +131,10 @@ PeriodSummary periodSummary({
       addDays(next, -1),
       skipDebts: closedDebts,
     ),
+    lentOut: lentOut([
+      for (final m in lendingMoves)
+        if (open.contains(m.date)) m,
+    ], savingAccounts),
   );
 }
 

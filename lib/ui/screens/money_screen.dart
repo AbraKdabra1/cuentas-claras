@@ -15,6 +15,7 @@ import '../widgets/glass.dart';
 import 'account_screen.dart';
 import 'afore_screen.dart';
 import 'debts_view.dart';
+import 'lending_screen.dart';
 import 'savings_screen.dart';
 
 /// Abre la pantalla de una cuenta.
@@ -183,6 +184,13 @@ class MoneyScreen extends StatelessWidget {
                 title: 'Tarjetas y deudas',
                 padChild: false,
                 child: DebtsBand(),
+              ),
+              // Aparte: aún no lo tiene, no suma a Tienes (§5af).
+              const CollapsibleSection(
+                id: Sections.lendings,
+                title: 'Me deben',
+                padChild: false,
+                child: LendingsBand(),
               ),
               // Aparte: no suma a Tienes ni a Ahorro (§5q).
               const CollapsibleSection(

@@ -499,6 +499,136 @@ class Goal {
   );
 }
 
+/// Alguien que le debe dinero (§5af): lo contrario de una deuda con una
+/// persona.
+class Lending {
+  const Lending({
+    this.id,
+    required this.name,
+    this.openingCents = 0,
+    required this.openingDate,
+    this.dueDate,
+    this.note,
+  });
+
+  final int? id;
+  final String name;
+
+  /// Lo que ya le debía al anotarlo. No mueve nada.
+  final int openingCents;
+  final DateTime openingDate;
+
+  /// Cuándo quedó de pagar, opcional.
+  final DateTime? dueDate;
+  final String? note;
+
+  Map<String, Object?> toMap() => {
+    if (id != null) 'id': id,
+    'name': name,
+    'opening_cents': openingCents,
+    'opening_date': toYmd(openingDate),
+    'due_date': dueDate == null ? null : toYmd(dueDate!),
+    'note': note,
+  };
+
+  factory Lending.fromMap(Map<String, Object?> m) => Lending(
+    id: _intOrNull(m['id']),
+    name: m['name'] as String,
+    openingCents: _intOrNull(m['opening_cents']) ?? 0,
+    openingDate: parseYmd(m['opening_date'] as String),
+    dueDate: tryParseYmd(m['due_date'] as String?),
+    note: m['note'] as String?,
+  );
+}
+
+enum LendingMoveKind {
+  lend('lend', 'Le prestaste'),
+  collect('collect', 'Te pagó'),
+
+  /// Ya no se lo va a pagar: baja lo que debe sin que entre dinero.
+  forgive('forgive', 'Lo diste por perdido');
+
+  const LendingMoveKind(this.code, this.label);
+  final String code;
+  final String label;
+
+  static LendingMoveKind fromCode(String code) =>
+      LendingMoveKind.values.firstWhere(
+        (k) => k.code == code,
+        orElse: () =>
+            throw FormatException('Movimiento de préstamo desconocido', code),
+      );
+}
+
+/// Un préstamo que hizo, un pago que recibió o lo que dio por perdido. No es
+/// gasto ni ingreso (§5af).
+class LendingMove {
+  const LendingMove({
+    this.id,
+    required this.lendingId,
+    required this.date,
+    required this.kind,
+    required this.amountCents,
+    this.accountId,
+    this.note,
+    required this.createdAt,
+  });
+
+  final int? id;
+  final int lendingId;
+  final DateTime date;
+  final LendingMoveKind kind;
+
+  /// Con signo: prestar sube lo que le deben; lo demás lo baja.
+  final int amountCents;
+
+  /// Cuenta de la que salió o a la que entró.
+  final int? accountId;
+  final String? note;
+  final DateTime createdAt;
+
+  /// Lo que entra (+) o sale (−) de la cuenta.
+  int get cashCents => kind == LendingMoveKind.forgive ? 0 : -amountCents;
+
+  LendingMove copyWith({
+    DateTime? date,
+    int? amountCents,
+    int? Function()? accountId,
+    String? Function()? note,
+  }) => LendingMove(
+    id: id,
+    lendingId: lendingId,
+    date: date ?? this.date,
+    kind: kind,
+    amountCents: amountCents ?? this.amountCents,
+    accountId: accountId != null ? accountId() : this.accountId,
+    note: note != null ? note() : this.note,
+    createdAt: createdAt,
+  );
+
+  Map<String, Object?> toMap() => {
+    if (id != null) 'id': id,
+    'lending_id': lendingId,
+    'date': toYmd(date),
+    'kind': kind.code,
+    'amount_cents': amountCents,
+    'account_id': accountId,
+    'note': note,
+    'created_at': createdAt.toIso8601String(),
+  };
+
+  factory LendingMove.fromMap(Map<String, Object?> m) => LendingMove(
+    id: _intOrNull(m['id']),
+    lendingId: _int(m['lending_id']),
+    date: parseYmd(m['date'] as String),
+    kind: LendingMoveKind.fromCode(m['kind'] as String),
+    amountCents: _int(m['amount_cents']),
+    accountId: _intOrNull(m['account_id']),
+    note: m['note'] as String?,
+    createdAt: DateTime.parse(m['created_at'] as String),
+  );
+}
+
 enum DebtType {
   loan('loan', 'Préstamo'),
   msi('msi', 'Meses sin intereses'),

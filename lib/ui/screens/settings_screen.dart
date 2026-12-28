@@ -327,7 +327,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     SwitchListTile(
       secondary: const Icon(Icons.event_note_outlined),
       title: const Text('Un día antes de cada pago'),
-      subtitle: const Text('A las 19:00: qué se cobra mañana.'),
+      subtitle: const Text(
+        'A las 19:00: qué se cobra mañana. También, a las 9:00, si alguien '
+        'quedó de pagarte ese día.',
+      ),
       value: state.remindPayments,
       onChanged: (v) => _setReminder(state.setRemindPayments, v),
     ),

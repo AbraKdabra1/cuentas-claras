@@ -25,9 +25,9 @@ abstract final class XlsxExport {
   }
 
   /// Las hojas del libro. Con `year`, solo ese año (por mes); sin él, todo
-  /// (por mes y, en categorías, por año). `accountBalances` y
-  /// `debtBalances`: saldo de hoy de las cuentas activas y lo que falta de
-  /// las deudas abiertas, por id.
+  /// (por mes y, en categorías, por año). `accountBalances`, `debtBalances`
+  /// y `lendingBalances`: saldo de hoy de las cuentas activas, lo que falta
+  /// de las deudas abiertas y lo que le deben, por id.
   static List<XlsxSheet> sheets({
     required Iterable<Txn> txns,
     required Iterable<DebtMove> debtMoves,
@@ -38,6 +38,9 @@ abstract final class XlsxExport {
     Iterable<AccountMove> accountMoves = const [],
     Map<int, int> accountBalances = const {},
     Map<int, int> debtBalances = const {},
+    List<Lending> lendings = const [],
+    Iterable<LendingMove> lendingMoves = const [],
+    Map<int, int> lendingBalances = const {},
     required DateTime today,
     int? year,
   }) {
@@ -53,6 +56,8 @@ abstract final class XlsxExport {
       debts: debts,
       accounts: accounts,
       accountMoves: accountMoves,
+      lendings: lendings,
+      lendingMoves: lendingMoves,
       year: year,
     );
     return [
@@ -63,8 +68,18 @@ abstract final class XlsxExport {
       ),
       _byMonth(inRange, year),
       _byCategory(inRange, categories, year),
-      if (accountBalances.isNotEmpty || debtBalances.isNotEmpty)
-        _balances(accounts, debts, accountBalances, debtBalances, today),
+      if (accountBalances.isNotEmpty ||
+          debtBalances.isNotEmpty ||
+          lendingBalances.isNotEmpty)
+        _balances(
+          accounts,
+          debts,
+          lendings,
+          accountBalances,
+          debtBalances,
+          lendingBalances,
+          today,
+        ),
     ];
   }
 
@@ -78,6 +93,9 @@ abstract final class XlsxExport {
     Iterable<AccountMove> accountMoves = const [],
     Map<int, int> accountBalances = const {},
     Map<int, int> debtBalances = const {},
+    List<Lending> lendings = const [],
+    Iterable<LendingMove> lendingMoves = const [],
+    Map<int, int> lendingBalances = const {},
     required DateTime today,
     int? year,
   }) => buildXlsx(
@@ -91,6 +109,9 @@ abstract final class XlsxExport {
       accountMoves: accountMoves,
       accountBalances: accountBalances,
       debtBalances: debtBalances,
+      lendings: lendings,
+      lendingMoves: lendingMoves,
+      lendingBalances: lendingBalances,
       today: today,
       year: year,
     ),
@@ -271,8 +292,10 @@ abstract final class XlsxExport {
   static XlsxSheet _balances(
     List<Account> accounts,
     List<Debt> debts,
+    List<Lending> lendings,
     Map<int, int> accountBalances,
     Map<int, int> debtBalances,
+    Map<int, int> lendingBalances,
     DateTime today,
   ) {
     final rows = <List<Object?>>[
@@ -307,6 +330,20 @@ abstract final class XlsxExport {
     }
     bold.add(rows.length);
     rows.add(['Neto (tienes menos debes)', '', Cents(have - owe)]);
+    // Aparte: aún no lo tiene, así que no suma al neto (§5af).
+    if (lendingBalances.isNotEmpty) {
+      rows.add(const []);
+      for (final l in lendings) {
+        final cents = lendingBalances[l.id];
+        if (cents != null) rows.add([l.name, 'Te debe', Cents(cents)]);
+      }
+      bold.add(rows.length);
+      rows.add([
+        'Te deben',
+        '',
+        Cents(lendingBalances.values.fold(0, (a, b) => a + b)),
+      ]);
+    }
     return XlsxSheet(
       'Cuentas y deudas',
       rows: rows,

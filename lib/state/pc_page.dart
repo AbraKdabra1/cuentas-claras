@@ -49,6 +49,7 @@ class PcDashboard {
     required this.hasAccounts,
     required this.have,
     required this.owe,
+    this.lent = 0,
     required this.month,
     required this.income,
     required this.expense,
@@ -68,6 +69,9 @@ class PcDashboard {
   final bool hasAccounts;
   final int have;
   final int owe;
+
+  /// Lo que le deben (§5af); no suma al neto.
+  final int lent;
 
   /// Primer día del mes que se ve.
   final DateTime month;
@@ -183,12 +187,14 @@ String pcDashboardHtml(PcDashboard d) {
       '<div class="big">${htmlEscape(d.freeTitle)}</div>'
       '<div class="muted">${htmlEscape(d.freeLine)}</div></div>',
     );
-  if (d.hasAccounts || d.owe != 0) {
+  if (d.hasAccounts || d.owe != 0 || d.lent != 0) {
     b.write(
       '<div class="card"><div class="muted">Neto (tienes menos debes)</div>'
       '<div class="big">${_money(d.have - d.owe)}</div>'
       '<div class="row"><span>Tienes</span><span>${_money(d.have)}</span></div>'
       '<div class="row"><span>Debes</span><span>${_money(d.owe)}</span></div>'
+      '${d.lent == 0 ? '' : '<div class="row"><span>Te deben (aparte)</span>'
+                '<span>${_money(d.lent)}</span></div>'}'
       '</div>',
     );
   }

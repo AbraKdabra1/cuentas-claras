@@ -15,6 +15,7 @@ import '../sheets/txn_editor.dart';
 import '../theme.dart';
 import '../widgets/account_widgets.dart';
 import '../widgets/glass.dart';
+import 'lending_screen.dart';
 
 /// Pantalla de una cuenta (§5o): su saldo, transferir, actualizar saldo y su
 /// historial con el efecto de cada movimiento en ella.
@@ -298,7 +299,9 @@ class _EntryTile extends StatelessWidget {
         AccountMoveKind.earning => Icons.trending_up_rounded,
       };
     }
-    return Icons.credit_card_rounded;
+    return entry.lendingMove != null
+        ? Icons.person_outline_rounded
+        : Icons.credit_card_rounded;
   }
 
   (String, String) _describe(AppState state) {
@@ -340,6 +343,13 @@ class _EntryTile extends StatelessWidget {
       }
       return (m.note ?? m.kind.label, m.kind.label);
     }
+    if (entry.lendingMove case final m?) {
+      final name = state.lendingById(m.lendingId)?.lending.name ?? 'alguien';
+      return (
+        m.kind == LendingMoveKind.lend ? 'Préstamo a $name' : 'Pago de $name',
+        'Me deben',
+      );
+    }
     final d = entry.debtMove!;
     final debt = state.debtById(d.debtId)?.name ?? 'deuda';
     return (
@@ -353,6 +363,10 @@ class _EntryTile extends StatelessWidget {
   Future<void> _open(BuildContext context, AppState state) async {
     if (entry.txn case final t?) {
       await showTxnEditor(context, txn: t);
+      return;
+    }
+    if (entry.lendingMove case final m?) {
+      await openLending(context, m.lendingId);
       return;
     }
     final m = entry.move;

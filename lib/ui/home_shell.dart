@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import 'features.dart';
 import 'screens/analysis_screen.dart';
 import 'screens/card_screen.dart';
+import 'screens/lending_screen.dart';
 import 'screens/money_screen.dart';
 import 'screens/movements_hub.dart';
 import 'screens/summary_screen.dart';
@@ -104,6 +105,16 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  /// Tocar el aviso de que alguien quedó de pagarle abre su pantalla (§5af).
+  void _onLendingJump() {
+    final s = _state;
+    final id = s?.lendingJump.value;
+    if (s == null || id == null) return;
+    s.lendingJump.value = null;
+    _goTo(0);
+    unawaited(openLending(context, id));
+  }
+
   /// Al tocar el recordatorio diario (o el botón del widget): Inicio y la
   /// captura de un gasto (§5r).
   void _onCaptureJump() {
@@ -123,9 +134,11 @@ class _HomeShellState extends State<HomeShell> {
       final s = _state = AppScope.read(context);
       s.homeJump.addListener(_onHomeJump);
       s.cardJump.addListener(_onCardJump);
+      s.lendingJump.addListener(_onLendingJump);
       s.captureJump.addListener(_onCaptureJump);
       _onHomeJump();
       _onCardJump();
+      _onLendingJump();
       _onCaptureJump();
       unawaited(s.askNotificationPermissionOnce());
     });
@@ -135,6 +148,7 @@ class _HomeShellState extends State<HomeShell> {
   void dispose() {
     _state?.homeJump.removeListener(_onHomeJump);
     _state?.cardJump.removeListener(_onCardJump);
+    _state?.lendingJump.removeListener(_onLendingJump);
     _state?.captureJump.removeListener(_onCaptureJump);
     _lifecycle.dispose();
     _pages.dispose();

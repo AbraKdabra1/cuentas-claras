@@ -803,8 +803,9 @@ class Repository {
         'SELECT (SELECT COUNT(*) FROM txns '
         'WHERE account_id = ? OR to_account_id = ?)'
         ' + (SELECT COUNT(*) FROM account_moves WHERE account_id = ?)'
-        ' + (SELECT COUNT(*) FROM debt_moves WHERE account_id = ?)',
-        [id, id, id, id],
+        ' + (SELECT COUNT(*) FROM debt_moves WHERE account_id = ?)'
+        ' + (SELECT COUNT(*) FROM lending_moves WHERE account_id = ?)',
+        [id, id, id, id, id],
       ),
     );
     return (n ?? 0) > 0;
@@ -941,6 +942,50 @@ class Repository {
     await tx.delete('goals', where: 'id = ?', whereArgs: [id]);
   });
 
+  // --------------------------------------------------------- me deben (§5af)
+
+  Future<List<Lending>> getLendings() async {
+    final rows = await db.query('lendings', orderBy: 'name, id');
+    return rows.map(Lending.fromMap).toList();
+  }
+
+  /// Anota a alguien que le debe. `first` es el préstamo de ahora (sin él, ya
+  /// le debía: solo el saldo inicial). Devuelve su id.
+  Future<int> insertLending(Lending l, {LendingMove? first}) =>
+      db.transaction((tx) async {
+        final id = await tx.insert('lendings', l.toMap());
+        if (first != null) {
+          await tx.insert('lending_moves', {
+            ...first.toMap(),
+            'lending_id': id,
+          });
+        }
+        return id;
+      });
+
+  Future<void> updateLending(Lending l) =>
+      db.update('lendings', l.toMap(), where: 'id = ?', whereArgs: [l.id]);
+
+  /// La borra con su historial.
+  Future<void> deleteLending(int id) => db.transaction((tx) async {
+    await tx.delete('lending_moves', where: 'lending_id = ?', whereArgs: [id]);
+    await tx.delete('lendings', where: 'id = ?', whereArgs: [id]);
+  });
+
+  Future<List<LendingMove>> getLendingMoves() async {
+    final rows = await db.query('lending_moves', orderBy: 'date DESC, id DESC');
+    return rows.map(LendingMove.fromMap).toList();
+  }
+
+  Future<int> insertLendingMove(LendingMove m) =>
+      db.insert('lending_moves', m.toMap());
+
+  Future<void> updateLendingMove(LendingMove m) =>
+      db.update('lending_moves', m.toMap(), where: 'id = ?', whereArgs: [m.id]);
+
+  Future<void> deleteLendingMove(int id) =>
+      db.delete('lending_moves', where: 'id = ?', whereArgs: [id]);
+
   // ------------------------------------------------ palomitas de quincena (§5d)
 
   Future<List<SetAside>> getSetAsides() async {
@@ -1041,7 +1086,8 @@ class Repository {
     }
   }
 
-  /// Ingresos + retiros − gastos − apartados entre dos fechas (inclusivas).
+  /// Ingresos + retiros − gastos − apartados entre dos fechas (inclusivas),
+  /// menos lo prestado neto (igual que `lentOut`, §5af).
   static Future<int> _netBetween(
     DatabaseExecutor db,
     DateTime from,
@@ -1053,7 +1099,15 @@ class Repository {
       'FROM txns WHERE date >= ? AND date <= ?',
       [toYmd(from), toYmd(to)],
     );
-    return (rows.first['net']! as num).toInt();
+    final lent = await db.rawQuery(
+      'SELECT COALESCE(SUM(amount_cents), 0) AS net FROM lending_moves '
+      "WHERE kind != 'forgive' AND date >= ? AND date <= ? "
+      'AND (account_id IS NULL OR account_id NOT IN '
+      "(SELECT id FROM accounts WHERE type IN ('savings', 'investment')))",
+      [toYmd(from), toYmd(to)],
+    );
+    return (rows.first['net']! as num).toInt() -
+        (lent.first['net']! as num).toInt();
   }
 
   // ------------------------------------------------------------------ ajustes
@@ -1078,14 +1132,13 @@ class Repository {
 
   // ------------------------------------------------------------ borrar (§5j)
 
-  /// Borra los movimientos y los pagos o cambios de deudas fechados entre
-  /// `from` y `to` (inclusivos). Los periodos de los cobros borrados se quitan
+  /// Borra los movimientos y los pagos o cambios de deudas, de cuentas y de
+  /// lo prestado fechados entre `from` y `to` (inclusivos). Los periodos de
+  /// los cobros borrados se quitan
   /// al recalcular. Fijos, deudas, categorías y ajustes no cambian; los pagos
   /// fijos borrados no se vuelven a registrar (su `generated_until` sigue).
-  Future<({int txns, int debtMoves, int accountMoves})> deleteBetween(
-    DateTime from,
-    DateTime to,
-  ) => db.transaction((tx) async {
+  Future<({int txns, int debtMoves, int accountMoves, int lendingMoves})>
+  deleteBetween(DateTime from, DateTime to) => db.transaction((tx) async {
     final args = [toYmd(from), toYmd(to)];
     const where = 'date >= ? AND date <= ?';
     final txns = await tx.delete('txns', where: where, whereArgs: args);
@@ -1096,8 +1149,18 @@ class Repository {
       where: where,
       whereArgs: args,
     );
+    final lendingMoves = await tx.delete(
+      'lending_moves',
+      where: where,
+      whereArgs: args,
+    );
     await _recalcPeriods(tx);
-    return (txns: txns, debtMoves: moves, accountMoves: accountMoves);
+    return (
+      txns: txns,
+      debtMoves: moves,
+      accountMoves: accountMoves,
+      lendingMoves: lendingMoves,
+    );
   });
 
   /// Deja la app como recién instalada: sin movimientos, fijos, deudas,
@@ -1143,6 +1206,8 @@ class Repository {
     'account_moves',
     'plans',
     'goals',
+    'lendings',
+    'lending_moves',
   ];
   static const backupFormat = 'cuentas_claras_backup';
   static const backupFormatVersion = 1;
@@ -1200,6 +1265,9 @@ class Repository {
       data['plans']!.forEach(Plan.fromMap);
       // Los de antes de la v11 no traen metas: quedan vacías.
       data['goals']!.forEach(Goal.fromMap);
+      // Los de antes de la v14 no traen a quién le prestó: queda vacío.
+      data['lendings']!.forEach(Lending.fromMap);
+      data['lending_moves']!.forEach(LendingMove.fromMap);
     } catch (e) {
       throw BackupException('El respaldo está dañado o incompleto.');
     }

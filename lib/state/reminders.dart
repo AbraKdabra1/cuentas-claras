@@ -9,6 +9,7 @@ import '../core/money.dart';
 import '../core/recurrence.dart';
 import '../data/models.dart';
 import 'card_stats.dart';
+import 'lendings.dart';
 import 'plans.dart';
 import 'stats.dart';
 
@@ -58,6 +59,14 @@ String cardPayload(int debtId) => 'tarjeta:$debtId';
 /// La tarjeta que abre un aviso, o `null` si no es de tarjeta.
 int? cardIdFromPayload(String payload) => payload.startsWith('tarjeta:')
     ? int.tryParse(payload.substring('tarjeta:'.length))
+    : null;
+
+/// El aviso de alguien que quedó de pagarle abre su pantalla (§5af).
+String lendingPayload(int lendingId) => 'prestamo:$lendingId';
+
+/// A quién abre un aviso, o `null` si no es de un préstamo.
+int? lendingIdFromPayload(String payload) => payload.startsWith('prestamo:')
+    ? int.tryParse(payload.substring('prestamo:'.length))
     : null;
 
 class Reminder {
@@ -112,6 +121,7 @@ List<Reminder> buildReminders({
   bool payments = true,
   Iterable<CardStatus> cards = const [],
   Iterable<Installment> installments = const [],
+  Iterable<LendingStatus> lendings = const [],
   int? dailyAt,
   bool loggedToday = false,
 }) {
@@ -181,6 +191,24 @@ List<Reminder> buildReminders({
             '${_joinAll([for (final r in list) '${r.name} ${formatMoneyShort(r.cents)}'])}.';
       }
       out.add(Reminder(id: id++, when: when, title: title, body: body));
+    }
+    // El día en que alguien quedó de pagarle (§5af).
+    for (final l in lendings) {
+      final due = l.lending.dueDate;
+      if (due == null || l.settled || due.isAfter(until)) continue;
+      final when = at(due, kCardReminderHour);
+      if (!when.isAfter(now)) continue;
+      out.add(
+        Reminder(
+          id: id++,
+          when: when,
+          title:
+              'Hoy quedó de pagarte ${l.lending.name}: '
+              '${formatMoneyShort(l.owedCents)}',
+          body: 'Cuando te pague, anótalo en la app con «Me pagó».',
+          payload: lendingPayload(l.lending.id!),
+        ),
+      );
     }
   }
 

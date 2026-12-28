@@ -22,6 +22,7 @@ import 'sheets/account_editor.dart';
 import 'sheets/afore_editor.dart';
 import 'sheets/debt_editor.dart';
 import 'sheets/goal_editor.dart';
+import 'sheets/lending_editor.dart';
 import 'sheets/payday_sheet.dart';
 import 'sheets/recurring_editor.dart';
 import 'sheets/transfer_sheet.dart';
@@ -178,6 +179,14 @@ List<Feature> featuresFor(AppState state) {
       open: (c, _) =>
           unawaited(canTransfer ? showTransferSheet(c) : showAccountEditor(c)),
     ),
+    Feature(
+      FeatureGroup.register,
+      Icons.volunteer_activism_outlined,
+      'Presté dinero',
+      'Anota a quién y cuánto: no cuenta como gasto.',
+      words: 'prestar prestamo amigo familiar fiado me deben',
+      open: (c, _) => unawaited(showLendingEditor(c)),
+    ),
     // ------------------------------------------------------- pagos y deudas
     Feature(
       FeatureGroup.payments,
@@ -246,6 +255,14 @@ List<Feature> featuresFor(AppState state) {
       'Tarjetas, préstamos, crédito de tienda o lo que le debes a alguien.',
       words: 'nueva tdc credito prestamo abonos persona',
       open: (c, _) => unawaited(showDebtEditor(c)),
+    ),
+    Feature(
+      FeatureGroup.payments,
+      Icons.person_outline_rounded,
+      'Quién me debe',
+      'Cuánto te falta cobrar y los pagos que te han hecho.',
+      words: 'prestamo cobrar abono presté amigo familiar',
+      open: (_, goTo) => goTo(HomePlace.money),
     ),
     // ------------------------------------------------------------ mi dinero
     Feature(

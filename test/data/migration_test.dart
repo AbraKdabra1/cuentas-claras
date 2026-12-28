@@ -599,6 +599,41 @@ void main() {
     await repo.close();
   });
 
+  test('migrar v13 → v14: todo sigue igual y nadie le debe', () async {
+    final v13 = await openAppDatabase(
+      factory: databaseFactoryFfi,
+      path: path,
+      version: 13,
+    );
+    final cat = (await v13.query(
+      'categories',
+      where: "kind = 'income'",
+    )).first['id'];
+    final txn = await v13.insert('txns', {
+      'date': '2026-12-15',
+      'kind': 'income',
+      'nature': 'fixed',
+      'category_id': cat,
+      'amount_cents': 1000000,
+      'created_at': '2026-12-15T10:00:00.000',
+    });
+    await v13.insert('periods', {
+      'start_date': '2026-12-15',
+      'income_txn_id': txn,
+    });
+    final before = await totals(v13);
+    await v13.close();
+
+    final repo = await Repository.open(factory: databaseFactoryFfi, path: path);
+    expect(await repo.db.getVersion(), kDbVersion);
+    expect(await totals(repo.db), before);
+    expect(await repo.getLendings(), isEmpty);
+    expect(await repo.getLendingMoves(), isEmpty);
+    await repo.recalcPeriods();
+    expect((await repo.getPeriods()).single.carryCents, 0);
+    await repo.close();
+  });
+
   test('una BD nueva y una migrada tienen el mismo esquema', () async {
     final old = await openAppDatabase(
       factory: databaseFactoryFfi,

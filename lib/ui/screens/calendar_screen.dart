@@ -14,6 +14,7 @@ import '../theme.dart';
 import '../widgets/glass.dart';
 import '../widgets/payment_row.dart';
 import 'card_screen.dart';
+import 'lending_screen.dart';
 
 /// Hasta cuántos meses adelante se puede ver.
 const int kCalendarMonthsAhead = 12;
@@ -291,6 +292,7 @@ class _DayCell extends StatelessWidget {
     final short = left != null && left < 0;
     final payday = items.any((i) => i.kind == CalendarKind.payday);
     final income = items.any((i) => i.kind == CalendarKind.income);
+    final lent = items.any((i) => i.kind == CalendarKind.lendingDue);
     final card = items.any(
       (i) => i.kind == CalendarKind.cardDue || i.kind == CalendarKind.cardCut,
     );
@@ -300,6 +302,7 @@ class _DayCell extends StatelessWidget {
       if (payday) 'próximo cobro',
       if (out > 0) 'se paga ${formatMoneyShort(out)}',
       if (card) 'tarjeta',
+      if (lent) 'quedaron de pagarte',
       if (left != null)
         short
             ? 'te faltarían ${formatMoneyShort(-left)}'
@@ -370,7 +373,7 @@ class _DayCell extends StatelessWidget {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        if (income) _Dot(colors.income),
+                        if (income || lent) _Dot(colors.income),
                         if (card) _Dot(colors.fixed),
                       ],
                     ),
@@ -515,6 +518,13 @@ class _DayDetail extends StatelessWidget {
         name: 'Corta ${i.name}',
         when: 'Lo que compres después entra al siguiente corte',
         onTap: openCard,
+      ),
+      CalendarKind.lendingDue => PaymentRow(
+        icon: Icons.person_outline_rounded,
+        name: '${i.name} quedó de pagarte',
+        when: 'No se suma hasta que te pague',
+        amount: amount,
+        onTap: () => unawaited(openLending(context, i.lendingId!)),
       ),
     };
   }

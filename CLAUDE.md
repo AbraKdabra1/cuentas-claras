@@ -1688,7 +1688,6 @@ CREATE TABLE lendings(                       -- quién le debe
   opening_cents INTEGER NOT NULL DEFAULT 0,  -- lo que ya le debía al anotarlo; no mueve nada
   opening_date TEXT NOT NULL,
   due_date TEXT,                             -- cuándo quedó de pagar (opcional)
-  closed INTEGER NOT NULL DEFAULT 0,
   note TEXT
 );
 CREATE TABLE lending_moves(
@@ -1703,7 +1702,8 @@ CREATE TABLE lending_moves(
 );
 ```
 
-- **Te debe** = lo que ya debía + Σ movimientos (puro, `lib/state/lendings.dart`).
+- **Te debe** = lo que ya debía + Σ movimientos (puro, `lib/state/lendings.dart`). En $0 está pagado: no
+  hay un estado aparte que guardar.
 - **Libre:** prestar lo baja y cobrar lo sube, en el periodo de su fecha (`lentOut`). No, si el dinero
   salió o entró de una cuenta de ahorro o inversión: ese no era para gastar. Lo dado por perdido no
   mueve nada (ya se había restado al prestarlo). Cuenta igual en lo que pasa de un periodo a otro y en
@@ -1714,8 +1714,8 @@ CREATE TABLE lending_moves(
   cuentas. Opcional: "¿Cuándo quedó de pagarte?" y una nota.
 - **Pantalla de cada persona** (`LendingScreen`): "Te debe $X", cuánto ha pagado y su fecha; **Me pagó**
   (con lo que falta ya puesto; no acepta de más), **Le presté más**, su historial (tocar uno lo corrige
-  o lo borra), editar y **Ya no me va a pagar** (pone lo que falta en $0 y la cierra). Al pagar todo, se
-  cierra sola y se puede reabrir prestándole más.
+  o lo borra), editar y **Ya no me va a pagar** (deja lo que falta en $0). Al pagar todo pasa a "Ya te
+  pagaron" y regresa si le presta más.
 - **Dinero:** banda "Me deben" con cada quien y lo que falta ("quedó de pagar el 15 nov"; en rojo si ya
   pasó) y "Anotar un préstamo". **No suma** a Tienes ni al neto: es dinero que aún no tiene.
 - **$:** el renglón "Te deben" en Tu dinero solo si alguien le debe.
@@ -1809,7 +1809,8 @@ liquidar). En la captura, un gasto se puede ligar a una deuda ("Abono a…" / "C
 **Ahorros (se abre desde la barra de ahorro de Inicio y desde Dinero):** ver §5f; "Tus metas" y la
 pantalla de cada una (§5aa); con cuentas, "Tienes ahorrado" y sus cuentas de ahorro (§5o).
 
-**Dinero (fase 18, §5o):** neto, Cuentas, Ahorro e inversión, Deudas y tarjetas, AFORE (§5q),
+**Dinero (fase 18, §5o):** neto, Cuentas, Ahorro e inversión, Deudas y tarjetas, Me deben (§5af),
+AFORE (§5q),
 archivadas; pantalla de cada cuenta con su historial, Transferir y Actualizar saldo. Al final de las
 deudas, el **Plan para salir de deudas** (§5ab).
 
@@ -1863,7 +1864,7 @@ lib/
   state/     app_state.dart  stats.dart  period_stats.dart  quincena_plan.dart  debts.dart
              card_stats.dart  reminders.dart  accounts.dart  plans.dart
              home_widget_data.dart  pc_page.dart  frequent.dart  compare.dart  goals.dart
-             payoff.dart (plan de deudas)  calendar.dart
+             payoff.dart (plan de deudas)  calendar.dart  lendings.dart
              (puros salvo app_state)
   ui/        home_shell.dart (PageView de 4 pestañas)  theme.dart
              features.dart (índice de funciones, §5w)
@@ -1871,10 +1872,10 @@ lib/
              screens/ summary ($), movements_hub (Movimientos | Fijos), movements, recurring,
                       money (Dinero), account, analysis + month_view, settings, debts_view
                       (banda), savings, goal, categories, debt_detail, debt_plan, card, afore,
-                      pc, calendar, features (¿Qué quieres hacer?)
+                      pc, calendar, lending (Me deben), features (¿Qué quieres hacer?)
              sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor,
                       card_cycle_sheet, account_editor, transfer_sheet, plan_sheet,
-                      afore_editor, goal_editor, debt_pay_sheet
+                      afore_editor, goal_editor, debt_pay_sheet, lending_editor
              widgets/ glass, collapsible_section, period_switcher, category_avatar,
                       category_picker, txn_tile, charts, common, payment_source_field,
                       goal_widgets, payment_row, lock_gate
@@ -2056,6 +2057,11 @@ varios años son pocos miles) y recarga después de cada cambio.
   corte, vencida sale hoy), mensualidades, sin periodos y con el cobro atrasado. Widgets: con cuánto
   llega, tocar un día, semana en domingo, marcar un pago, otros meses, cuando no alcanza, sin cobros,
   letra grande.
+- Fase 36: me deben: prestar baja lo libre y el saldo de la cuenta sin ser gasto, cobrar los sube sin
+  ser ingreso, desde una cuenta de ahorro no cambia lo libre, lo que ya debía y lo dado por perdido no
+  mueven nada; un periodo cerrado y lo que pasa; avisos y su pantalla; calendario sin sumarlo; borrar un
+  mes, a alguien y todo; respaldo y v13 sin las tablas; CSV, Excel y PC; migración v13→v14. Widgets:
+  anotar, cobrar de más, pagar todo, darlo por perdido, corregir, la cuenta, letra grande.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa

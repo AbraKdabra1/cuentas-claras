@@ -31,6 +31,7 @@ import 'home_widget_data.dart';
 import 'pc_page.dart';
 import 'period_stats.dart';
 import 'goals.dart';
+import 'lendings.dart';
 import 'payoff.dart';
 import 'plans.dart';
 import 'quincena_plan.dart';
@@ -101,6 +102,8 @@ class AppState extends ChangeNotifier {
   List<AccountMove> _accountMoves = const [];
   List<Plan> _plans = const [];
   List<Goal> _goals = const [];
+  List<Lending> _lendings = const [];
+  List<LendingMove> _lendingMoves = const [];
   Map<String, String> _settings = const {};
   late DateTime _month;
   TxnFilter _filter = const TxnFilter();
@@ -343,11 +346,20 @@ class AppState extends ChangeNotifier {
       repo.getAllSettings(),
     ).wait;
     // `.wait` de un registro llega hasta 9 elementos.
-    final (accounts, accountMoves, plans, goals) = await (
+    final (
+      accounts,
+      accountMoves,
+      plans,
+      goals,
+      lendings,
+      lendingMoves,
+    ) = await (
       repo.getAccounts(),
       repo.getAccountMoves(),
       repo.getPlans(),
       repo.getGoals(),
+      repo.getLendings(),
+      repo.getLendingMoves(),
     ).wait;
     _categories = cats;
     _categoryById = {for (final c in cats) c.id!: c};
@@ -362,6 +374,8 @@ class AppState extends ChangeNotifier {
     _accountMoves = accountMoves;
     _plans = plans;
     _goals = goals;
+    _lendings = lendings;
+    _lendingMoves = lendingMoves;
     _settings = settings;
     notifyListeners();
     unawaited(_syncReminders());
@@ -787,6 +801,11 @@ class AppState extends ChangeNotifier {
       today: today,
       plans: planSchedulesAll,
       closedDebts: _closedDebtIds,
+      lendingMoves: _lendingMoves,
+      savingAccounts: {
+        for (final a in _accounts)
+          if (a.type.isSaving) a.id!,
+      },
     );
   });
 
@@ -921,6 +940,7 @@ class AppState extends ChangeNotifier {
         installments: installmentsBetween(addDays(today, 1), to),
         summary: summary,
         cards: [for (final c in configuredCards) cardStatusOf(c)],
+        lendings: lendingStatuses,
         paydayCents: suggestedPaydayCents,
       ),
     );
@@ -969,6 +989,10 @@ class AppState extends ChangeNotifier {
   /// deuda.
   final ValueNotifier<int?> cardJump = ValueNotifier(null);
 
+  /// Se pide al tocar el aviso de que alguien quedó de pagarle: abre su
+  /// pantalla.
+  final ValueNotifier<int?> lendingJump = ValueNotifier(null);
+
   /// Se pide al tocar el recordatorio diario (y, desde la fase 24, el botón
   /// del widget): Inicio y, encima, la captura de un gasto.
   final ValueNotifier<bool> captureJump = ValueNotifier(false);
@@ -980,11 +1004,12 @@ class AppState extends ChangeNotifier {
       captureJump.value = true;
       return;
     }
-    final cardId = cardIdFromPayload(payload);
-    if (cardId == null) {
-      requestShowHome();
+    if (cardIdFromPayload(payload) case final id?) {
+      cardJump.value = id;
+    } else if (lendingIdFromPayload(payload) case final id?) {
+      lendingJump.value = id;
     } else {
-      cardJump.value = cardId;
+      requestShowHome();
     }
   }
 
@@ -1027,6 +1052,7 @@ class AppState extends ChangeNotifier {
       addDays(today, 1),
       addDays(today, kReminderHorizonDays),
     ),
+    lendings: lendingStatuses,
     dailyAt: remindDaily ? dailyReminderMinutes : null,
     loggedToday: loggedToday,
   );
@@ -1128,6 +1154,7 @@ class AppState extends ChangeNotifier {
       hasAccounts: hasAccounts,
       have: totalInAccounts,
       owe: totalDebts,
+      lent: totalLentCents,
       month: m,
       income: summary.income,
       expense: summary.expense,
@@ -1191,6 +1218,8 @@ class AppState extends ChangeNotifier {
             debts: _debts,
             accounts: _accounts,
             accountMoves: _accountMoves,
+            lendings: _lendings,
+            lendingMoves: _lendingMoves,
             year: year,
           ),
         );
@@ -1225,6 +1254,11 @@ class AppState extends ChangeNotifier {
     debtBalances: {
       for (final d in _debts)
         if (!d.closed) d.id!: statusOf(d).balanceCents,
+    },
+    lendings: _lendings,
+    lendingMoves: _lendingMoves,
+    lendingBalances: {
+      for (final l in openLendings) l.lending.id!: l.owedCents,
     },
     today: today,
     year: year,
@@ -1506,9 +1540,8 @@ class AppState extends ChangeNotifier {
 
   /// Lo que se borraría de un mes: movimientos, cuántos de ellos son cobros
   /// (abrieron un periodo) y pagos o cambios de deudas.
-  ({int txns, int paydays, int debtMoves, int accountMoves}) countInMonth(
-    DateTime month,
-  ) {
+  ({int txns, int paydays, int debtMoves, int accountMoves, int lendingMoves})
+  countInMonth(DateTime month) {
     bool inMonth(DateTime d) => d.year == month.year && d.month == month.month;
     final txns = [
       for (final t in _txns)
@@ -1519,6 +1552,7 @@ class AppState extends ChangeNotifier {
       paydays: txns.where((t) => periodOpenedBy(t.id!) != null).length,
       debtMoves: _debtMoves.where((m) => inMonth(m.date)).length,
       accountMoves: _accountMoves.where((m) => inMonth(m.date)).length,
+      lendingMoves: _lendingMoves.where((m) => inMonth(m.date)).length,
     );
   }
 
@@ -1548,7 +1582,7 @@ class AppState extends ChangeNotifier {
     );
     _deletedPeriods.clear();
     await reload();
-    return r.txns + r.debtMoves + r.accountMoves;
+    return r.txns + r.debtMoves + r.accountMoves + r.lendingMoves;
   }
 
   /// Borra todos los datos (ver [Repository.resetAll]).
@@ -2080,6 +2114,78 @@ class AppState extends ChangeNotifier {
     await reload();
   }
 
+  // -------------------------------------------------------- me deben (§5af)
+
+  List<Lending> get lendings => _lendings;
+  List<LendingMove> get lendingMoves => _lendingMoves;
+
+  /// Cómo va cada quien, por nombre.
+  List<LendingStatus> get lendingStatuses => _cached(
+    'lendings',
+    () => [for (final l in _lendings) lendingStatus(l, _lendingMoves)],
+  );
+
+  /// Los que aún deben: primero el que quedó de pagar antes.
+  List<LendingStatus> get openLendings => [
+    for (final l in lendingStatuses)
+      if (!l.settled) l,
+  ]..sort(compareLendings);
+
+  LendingStatus? lendingById(int id) {
+    for (final l in lendingStatuses) {
+      if (l.lending.id == id) return l;
+    }
+    return null;
+  }
+
+  /// Todo lo que le deben. No suma a Tienes ni al neto.
+  int get totalLentCents =>
+      lendingStatuses.fold(0, (sum, l) => sum + l.owedCents);
+
+  /// Anota a alguien nuevo: con `first`, el préstamo de ahora; sin él, ya le
+  /// debía. Devuelve su id.
+  Future<int> addLending(Lending l, {LendingMove? first}) async {
+    final id = await repo.insertLending(l, first: first);
+    await reload();
+    return id;
+  }
+
+  Future<void> updateLending(Lending l) async {
+    await repo.updateLending(l);
+    await reload();
+  }
+
+  Future<void> deleteLending(Lending l) async {
+    await repo.deleteLending(l.id!);
+    await reload();
+  }
+
+  /// Guarda un movimiento nuevo (`id == null`) o editado.
+  Future<void> saveLendingMove(LendingMove m) async {
+    if (m.id == null) {
+      await repo.insertLendingMove(m);
+    } else {
+      await repo.updateLendingMove(m);
+    }
+    await reload();
+  }
+
+  Future<void> deleteLendingMove(LendingMove m) async {
+    await repo.deleteLendingMove(m.id!);
+    await reload();
+  }
+
+  /// "Ya no me va a pagar": lo que falta queda en $0 sin que entre dinero.
+  Future<void> forgiveLending(LendingStatus l) => saveLendingMove(
+    LendingMove(
+      lendingId: l.lending.id!,
+      date: today,
+      kind: LendingMoveKind.forgive,
+      amountCents: -l.owedCents,
+      createdAt: clock(),
+    ),
+  );
+
   // --------------------------------------------------------- cuentas (§5o)
 
   /// Todas, las archivadas al final.
@@ -2132,6 +2238,7 @@ class AppState extends ChangeNotifier {
           txns: _txns,
           moves: _accountMoves,
           debtMoves: _debtMoves,
+          lendingMoves: _lendingMoves,
         ),
     },
   );
@@ -2143,6 +2250,7 @@ class AppState extends ChangeNotifier {
         txns: _txns,
         moves: _accountMoves,
         debtMoves: _debtMoves,
+        lendingMoves: _lendingMoves,
       );
 
   int _sumBalances(Iterable<Account> list) =>
@@ -2373,6 +2481,7 @@ abstract final class Sections {
   static const fixedSavings = 'fijos_apartados';
   static const fixedMonthly = 'fijos_mes';
   static const debts = 'fijos_deudas';
+  static const lendings = 'dinero_me_deben';
   static const moneyAccounts = 'dinero_cuentas';
   static const moneySavings = 'dinero_ahorro';
   static const moneyArchived = 'dinero_archivadas';

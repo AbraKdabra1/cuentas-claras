@@ -81,6 +81,8 @@ abstract final class CsvExport {
     required Iterable<Debt> debts,
     Iterable<Account> accounts = const [],
     Iterable<AccountMove> accountMoves = const [],
+    Iterable<Lending> lendings = const [],
+    Iterable<LendingMove> lendingMoves = const [],
     int? year,
   }) {
     // Categoría principal y subcategoría por separado (§5n): en Excel se
@@ -94,6 +96,7 @@ abstract final class CsvExport {
     }
     final recName = {for (final r in recurring) r.id: r.name};
     final debtName = {for (final d in debts) d.id: d.name};
+    final lendingName = {for (final l in lendings) l.id: l.name};
     // Cuentas (§5o): en apartados y retiros, "De › A".
     final accountName = {for (final a in accounts) a.id: a.name};
     String accountOf(Txn t) {
@@ -176,6 +179,28 @@ abstract final class CsvExport {
               ...extra(null),
             ],
           ),
+      // Lo que prestó y le pagaron: tampoco es gasto ni ingreso (§5af). Con
+      // quién va en "Deuda".
+      for (final m in lendingMoves)
+        if (inYear(m.date))
+          (
+            m.date,
+            3,
+            [
+              m.date,
+              'Me deben',
+              m.kind.label,
+              '',
+              '',
+              m.note ?? '',
+              Cents(m.amountCents.abs()),
+              null,
+              '',
+              lendingName[m.lendingId] ?? '',
+              accountName[m.accountId] ?? '',
+              ...extra(null),
+            ],
+          ),
     ];
     rows.sort((a, b) {
       final c = a.$1.compareTo(b.$1);
@@ -196,6 +221,8 @@ abstract final class CsvExport {
     required Iterable<Debt> debts,
     Iterable<Account> accounts = const [],
     Iterable<AccountMove> accountMoves = const [],
+    Iterable<Lending> lendings = const [],
+    Iterable<LendingMove> lendingMoves = const [],
     int? year,
   }) {
     String text(Object? cell) => switch (cell) {
@@ -213,6 +240,8 @@ abstract final class CsvExport {
       debts: debts,
       accounts: accounts,
       accountMoves: accountMoves,
+      lendings: lendings,
+      lendingMoves: lendingMoves,
       year: year,
     );
     final buf = StringBuffer()
@@ -232,6 +261,8 @@ abstract final class CsvExport {
     required Iterable<Debt> debts,
     Iterable<Account> accounts = const [],
     Iterable<AccountMove> accountMoves = const [],
+    Iterable<Lending> lendings = const [],
+    Iterable<LendingMove> lendingMoves = const [],
     int? year,
   }) => Uint8List.fromList([
     0xEF,
@@ -246,6 +277,8 @@ abstract final class CsvExport {
         debts: debts,
         accounts: accounts,
         accountMoves: accountMoves,
+        lendings: lendings,
+        lendingMoves: lendingMoves,
         year: year,
       ),
     ),

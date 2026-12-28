@@ -17,6 +17,7 @@ import 'package:cuentas_claras/ui/sheets/account_editor.dart';
 import 'package:cuentas_claras/ui/sheets/afore_editor.dart';
 import 'package:cuentas_claras/ui/sheets/debt_editor.dart';
 import 'package:cuentas_claras/ui/sheets/goal_editor.dart';
+import 'package:cuentas_claras/ui/sheets/lending_editor.dart';
 import 'package:cuentas_claras/ui/sheets/payday_sheet.dart';
 import 'package:cuentas_claras/ui/sheets/recurring_editor.dart';
 import 'package:cuentas_claras/ui/sheets/transfer_sheet.dart';
@@ -130,6 +131,8 @@ void main() {
         'Compra con tarjeta de crédito': find.byType(TxnEditorSheet),
         'Transferir entre cuentas': find.byType(TransferSheet),
         'Calendario de pagos': find.byType(CalendarScreen),
+        'Presté dinero': find.byType(LendingEditorSheet),
+        'Quién me debe': find.byType(MoneyScreen),
         'Pagos fijos': find.byType(RecurringScreen),
         'Agregar un pago fijo': find.byType(RecurringEditorSheet),
         'Apartar para mis pagos de la quincena': find.byType(RecurringScreen),

@@ -26,6 +26,7 @@ import '../widgets/glass.dart';
 import '../widgets/payment_row.dart';
 import 'calendar_screen.dart';
 import 'card_screen.dart';
+import 'lending_screen.dart';
 import 'features_screen.dart';
 import 'savings_screen.dart';
 import 'settings_screen.dart';
@@ -547,6 +548,19 @@ class _MyMoneyCard extends StatelessWidget {
             value: formatMoneyShort(state.totalDebts),
             onTap: () => goTo(HomePlace.money),
           ),
+          if (state.totalLentCents > 0)
+            _MoneyRow(
+              key: const ValueKey('home-lent'),
+              icon: Icons.person_outline_rounded,
+              label: 'Te deben',
+              value: formatMoneyShort(state.totalLentCents),
+              onTap: () => switch (state.openLendings) {
+                [final only] => unawaited(
+                  openLending(context, only.lending.id!),
+                ),
+                _ => goTo(HomePlace.money),
+              },
+            ),
           _MoneyRow(
             key: const ValueKey('home-saved'),
             icon: Icons.savings_outlined,
