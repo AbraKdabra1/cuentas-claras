@@ -12,17 +12,20 @@ import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
 import '../widgets/glass.dart';
+import '../widgets/goal_widgets.dart';
 
 /// Abre el editor de un fijo (nuevo o, con `recurring`, existente) y muestra
-/// el aviso al cerrarse.
+/// el aviso al cerrarse. `draft` es uno nuevo con datos ya puestos (p. ej. el
+/// apartado de una meta, §5aa).
 Future<void> showRecurringEditor(
   BuildContext context, {
   Recurring? recurring,
+  Recurring? draft,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
   final message = await showGlassSheet<String>(
     context: context,
-    builder: (_) => RecurringEditorSheet(recurring: recurring),
+    builder: (_) => RecurringEditorSheet(recurring: recurring, draft: draft),
   );
   if (message == null) return;
   messenger
@@ -33,9 +36,10 @@ Future<void> showRecurringEditor(
 /// Hoja para crear o editar un fijo: nombre, tipo, monto, categoría,
 /// frecuencia, primer pago, fecha de fin opcional, pausar y eliminar.
 class RecurringEditorSheet extends StatefulWidget {
-  const RecurringEditorSheet({super.key, this.recurring});
+  const RecurringEditorSheet({super.key, this.recurring, this.draft});
 
   final Recurring? recurring;
+  final Recurring? draft;
 
   @override
   State<RecurringEditorSheet> createState() => _RecurringEditorSheetState();
@@ -51,6 +55,9 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
   /// de ahorro, en el destino de un apartado) al generarse.
   int? _accountId;
   int? _toAccountId;
+
+  /// Meta para la que es un apartado (§5aa).
+  int? _goalId;
   late Frequency _frequency;
   late DateTime _start;
   DateTime? _end;
@@ -76,12 +83,13 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
   @override
   void initState() {
     super.initState();
-    final r = _old;
+    final r = _old ?? widget.draft;
     _kind = r?.kind ?? TxnKind.expense;
     _categoryId = r?.categoryId;
     _debtId = r?.debtId;
     _accountId = r?.accountId;
     _toAccountId = r?.toAccountId;
+    _goalId = r?.goalId;
     _frequency = r?.frequency ?? Frequency.monthly;
     _start = r?.startDate ?? _state.today;
     _end = r?.endDate;
@@ -89,7 +97,9 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
     _manual = r?.manual ?? false;
     _name = TextEditingController(text: r?.name ?? '');
     _amount = TextEditingController(
-      text: r == null ? '' : formatMoneyInput(r.amountCents),
+      text: r == null || r.amountCents == 0
+          ? ''
+          : formatMoneyInput(r.amountCents),
     );
   }
 
@@ -274,6 +284,7 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
       manual: _isManual,
       accountId: _isCardPurchase ? null : _accountId,
       toAccountId: _kind == TxnKind.saving ? _toAccountId : null,
+      goalId: _kind == TxnKind.saving ? _goalId : null,
     );
     final nav = Navigator.of(context);
     setState(() {
@@ -371,7 +382,7 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
         TextField(
           key: const ValueKey('recurring-name'),
           controller: _name,
-          autofocus: _isNew,
+          autofocus: _isNew && widget.draft == null,
           textCapitalization: TextCapitalization.sentences,
           textInputAction: TextInputAction.next,
           maxLength: 60,
@@ -431,6 +442,18 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
                 ),
               ),
         ],
+        if (_kind == TxnKind.saving)
+          if (state.goalsToPick(_goalId) case final goals
+              when goals.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            GoalDropdown(
+              key: const ValueKey('recurring-goal'),
+              label: 'Para la meta (opcional)',
+              goals: goals,
+              value: _goalId,
+              onChanged: (id) => setState(() => _goalId = id),
+            ),
+          ],
         ..._accountFields(state),
         const SectionLabel('Cada cuándo'),
         FrequencyField(value: _frequency, onChanged: _setFrequency),

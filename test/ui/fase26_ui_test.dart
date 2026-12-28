@@ -14,6 +14,7 @@ import 'package:cuentas_claras/ui/screens/summary_screen.dart';
 import 'package:cuentas_claras/ui/sheets/account_editor.dart';
 import 'package:cuentas_claras/ui/sheets/afore_editor.dart';
 import 'package:cuentas_claras/ui/sheets/debt_editor.dart';
+import 'package:cuentas_claras/ui/sheets/goal_editor.dart';
 import 'package:cuentas_claras/ui/sheets/payday_sheet.dart';
 import 'package:cuentas_claras/ui/sheets/recurring_editor.dart';
 import 'package:cuentas_claras/ui/sheets/transfer_sheet.dart';
@@ -133,6 +134,7 @@ void main() {
         'Mis cuentas': find.byType(MoneyScreen),
         'Agregar una cuenta': find.byType(AccountEditorSheet),
         'Mis ahorros': find.byType(SavingsScreen),
+        'Ahorrar para algo': find.byType(GoalEditorSheet),
         'Mi AFORE': find.byType(AforeEditorSheet),
         'Análisis del mes y del año': find.byType(AnalysisScreen),
         'Comparar con el mes pasado': find.byType(AnalysisScreen),

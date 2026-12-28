@@ -1,20 +1,25 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
 import '../../core/money.dart';
 import '../../data/models.dart';
 import '../../state/stats.dart';
+import '../sheets/goal_editor.dart';
 import '../sheets/txn_editor.dart';
 import '../theme.dart';
 import '../widgets/account_widgets.dart';
 import '../widgets/category_avatar.dart';
 import '../widgets/glass.dart';
+import '../widgets/goal_widgets.dart';
 import '../widgets/txn_tile.dart';
 import 'account_screen.dart';
+import 'goal_screen.dart';
 
 /// Ahorros (CLAUDE.md §5f y §5o): lo ahorrado (cuentas de ahorro e inversión
-/// más lo apartado sin cuenta), por categoría de ahorro, y los apartados y
-/// retiros. Apartar y Retirar abren la captura.
+/// más lo apartado sin cuenta), las metas (§5aa), por categoría de ahorro, y
+/// los apartados y retiros. Apartar y Retirar abren la captura.
 class SavingsScreen extends StatelessWidget {
   const SavingsScreen({super.key});
 
@@ -115,6 +120,48 @@ class SavingsScreen extends StatelessWidget {
               ),
             ),
           ),
+          header('Tus metas'),
+          if (state.openGoals.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                '¿Ahorras para algo? Dile a la app cuánto necesitas y para '
+                'cuándo, y te dice cuánto apartar cada quincena.',
+                style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+              ),
+            ),
+          for (final g in state.openGoals)
+            GoalTile(
+              status: state.goalStatusOf(g),
+              today: state.today,
+              onTap: () => unawaited(openGoal(context, g)),
+            ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: TextButton.icon(
+                onPressed: () => unawaited(showGoalEditor(context)),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Nueva meta'),
+              ),
+            ),
+          ),
+          if (state.goals.where((g) => g.closed).toList() case final done
+              when done.isNotEmpty)
+            ExpansionTile(
+              title: Text('Metas terminadas (${done.length})'),
+              shape: const Border(),
+              children: [
+                for (final g in done)
+                  ListTile(
+                    leading: const Icon(Icons.flag_outlined),
+                    title: Text(g.name),
+                    trailing: Text(formatMoneyShort(g.targetCents)),
+                    onTap: () => unawaited(openGoal(context, g)),
+                  ),
+              ],
+            ),
           if (savingAccounts.isNotEmpty) ...[
             header('En tus cuentas'),
             for (final a in savingAccounts)

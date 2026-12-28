@@ -12,6 +12,7 @@ import '../widgets/account_widgets.dart';
 import '../widgets/common.dart';
 import '../widgets/form_fields.dart';
 import '../widgets/glass.dart';
+import '../widgets/goal_widgets.dart';
 
 /// Abre "Transferir" entre dos cuentas (§5o), con la de origen ya elegida si
 /// se da.
@@ -41,6 +42,9 @@ class _TransferSheetState extends State<TransferSheet> {
   final _note = TextEditingController();
   int? _fromId;
   int? _toId;
+
+  /// Meta para la que se aparta o de la que se toma (§5aa).
+  int? _goalId;
   late DateTime _date;
   bool _saving = false;
   String? _amountError;
@@ -94,6 +98,7 @@ class _TransferSheetState extends State<TransferSheet> {
       cents: amount.cents!,
       date: _date,
       note: note.isEmpty ? null : note,
+      goalId: _goalId,
     );
     nav.pop(switch (kind) {
       TransferKind.saving => 'Apartaste ${formatMoney(amount.cents!)}',
@@ -172,6 +177,20 @@ class _TransferSheetState extends State<TransferSheet> {
               ],
             ),
           ),
+        if (kind != null &&
+            kind != TransferKind.neutral &&
+            state.openGoals.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          GoalDropdown(
+            key: const ValueKey('transfer-goal'),
+            label: kind == TransferKind.saving
+                ? 'Para la meta (opcional)'
+                : 'De la meta (opcional)',
+            goals: state.openGoals,
+            value: _goalId,
+            onChanged: (id) => setState(() => _goalId = id),
+          ),
+        ],
         const SectionLabel('Fecha'),
         DateChips(
           value: _date,

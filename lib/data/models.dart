@@ -151,6 +151,7 @@ class Recurring {
     this.manual = false,
     this.accountId,
     this.toAccountId,
+    this.goalId,
   });
 
   final int? id;
@@ -166,6 +167,9 @@ class Recurring {
 
   /// Apartado: cuenta de ahorro a la que va. `null` = la primera de ahorro.
   final int? toAccountId;
+
+  /// Apartado: la meta para la que es (§5aa).
+  final int? goalId;
 
   /// Deuda a la que abonan (o con la que se pagan) sus movimientos generados.
   final int? debtId;
@@ -213,6 +217,7 @@ class Recurring {
     bool? manual,
     int? Function()? accountId,
     int? Function()? toAccountId,
+    int? Function()? goalId,
   }) => Recurring(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -232,6 +237,7 @@ class Recurring {
     manual: manual ?? this.manual,
     accountId: accountId != null ? accountId() : this.accountId,
     toAccountId: toAccountId != null ? toAccountId() : this.toAccountId,
+    goalId: goalId != null ? goalId() : this.goalId,
   );
 
   Map<String, Object?> toMap() => {
@@ -251,6 +257,7 @@ class Recurring {
     'manual': manual ? 1 : 0,
     'account_id': accountId,
     'to_account_id': toAccountId,
+    'goal_id': goalId,
   };
 
   factory Recurring.fromMap(Map<String, Object?> m) => Recurring(
@@ -272,6 +279,7 @@ class Recurring {
     // Los de antes de la v8 no las traen.
     accountId: _intOrNull(m['account_id']),
     toAccountId: _intOrNull(m['to_account_id']),
+    goalId: _intOrNull(m['goal_id']),
   );
 }
 
@@ -294,6 +302,7 @@ class Txn {
     this.currency,
     this.foreignCents,
     this.rateE4,
+    this.goalId,
   });
 
   final int? id;
@@ -330,6 +339,10 @@ class Txn {
   final int? foreignCents;
   final int? rateE4;
 
+  /// Apartado o retiro: la meta para la que se apartó o de la que se tomó
+  /// (§5aa).
+  final int? goalId;
+
   bool get isForeign =>
       currency != null && foreignCents != null && rateE4 != null;
 
@@ -359,6 +372,7 @@ class Txn {
     String? Function()? currency,
     int? Function()? foreignCents,
     int? Function()? rateE4,
+    int? Function()? goalId,
   }) => Txn(
     id: id != null ? id() : this.id,
     date: date ?? this.date,
@@ -376,6 +390,7 @@ class Txn {
     currency: currency != null ? currency() : this.currency,
     foreignCents: foreignCents != null ? foreignCents() : this.foreignCents,
     rateE4: rateE4 != null ? rateE4() : this.rateE4,
+    goalId: goalId != null ? goalId() : this.goalId,
   );
 
   Map<String, Object?> toMap() => {
@@ -395,6 +410,7 @@ class Txn {
     'currency': currency,
     'foreign_cents': foreignCents,
     'rate_e4': rateE4,
+    'goal_id': goalId,
   };
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
@@ -414,6 +430,72 @@ class Txn {
     currency: m['currency'] as String?,
     foreignCents: _intOrNull(m['foreign_cents']),
     rateE4: _intOrNull(m['rate_e4']),
+    goalId: _intOrNull(m['goal_id']),
+  );
+}
+
+/// Algo para lo que se ahorra: "Viaje", $20,000, para junio (§5aa). Lo que
+/// lleva sale de los apartados y retiros con su `goalId`.
+class Goal {
+  const Goal({
+    this.id,
+    required this.name,
+    required this.targetCents,
+    this.targetDate,
+    this.openingCents = 0,
+    this.closed = false,
+    required this.createdAt,
+  });
+
+  final int? id;
+  final String name;
+  final int targetCents;
+
+  /// Para cuándo, opcional.
+  final DateTime? targetDate;
+
+  /// Lo que ya se tenía ahorrado para esto al crearla. No mueve ningún saldo.
+  final int openingCents;
+
+  /// Terminada: ya no se le aparta.
+  final bool closed;
+  final DateTime createdAt;
+
+  Goal copyWith({
+    int? id,
+    String? name,
+    int? targetCents,
+    DateTime? Function()? targetDate,
+    int? openingCents,
+    bool? closed,
+  }) => Goal(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    targetCents: targetCents ?? this.targetCents,
+    targetDate: targetDate != null ? targetDate() : this.targetDate,
+    openingCents: openingCents ?? this.openingCents,
+    closed: closed ?? this.closed,
+    createdAt: createdAt,
+  );
+
+  Map<String, Object?> toMap() => {
+    if (id != null) 'id': id,
+    'name': name,
+    'target_cents': targetCents,
+    'target_date': targetDate == null ? null : toYmd(targetDate!),
+    'opening_cents': openingCents,
+    'closed': closed ? 1 : 0,
+    'created_at': createdAt.toIso8601String(),
+  };
+
+  factory Goal.fromMap(Map<String, Object?> m) => Goal(
+    id: _intOrNull(m['id']),
+    name: m['name'] as String,
+    targetCents: _int(m['target_cents']),
+    targetDate: tryParseYmd(m['target_date'] as String?),
+    openingCents: _intOrNull(m['opening_cents']) ?? 0,
+    closed: (_intOrNull(m['closed']) ?? 0) != 0,
+    createdAt: DateTime.parse(m['created_at'] as String),
   );
 }
 

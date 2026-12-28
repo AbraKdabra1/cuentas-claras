@@ -320,7 +320,7 @@ class _ComparisonBand extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Flexible(
+              Expanded(
                 flex: 2,
                 child: FittedBox(
                   fit: BoxFit.scaleDown,

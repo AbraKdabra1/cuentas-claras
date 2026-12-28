@@ -46,6 +46,8 @@ class TxnTile extends StatelessWidget {
       if (!txn.kind.isSavings && txn.nature != Nature.variable)
         txn.nature.label,
       ?debt?.name,
+      // Apartado para una meta, o retirado de ella (§5aa).
+      ?state.goalById(txn.goalId)?.name,
       // Capturado en otra moneda (§5t).
       if (txn.isForeign) formatForeign(txn.foreignCents!, txn.currency!),
     ];

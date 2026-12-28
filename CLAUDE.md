@@ -128,6 +128,8 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
     correo o a donde sea con la hoja "Compartir". Reglas en §5y.
 31. **Comparar con meses anteriores** (pedido el 27-dic-2026, fase 29): "Llevas $600 más que en
     noviembre a estas alturas" y en qué categorías. Reglas en §5z.
+32. **Metas de ahorro con nombre y fecha** (pedido el 27-dic-2026, fase 30): "Viaje: llevas $8,000 de
+    $20,000; aparta $2,000 por quincena para tenerlo el 31 dic". Reglas en §5aa.
 
 Las ideas que estaban "fuera de v1" (bloqueo, recordatorio diario, widget, .xlsx, PC y monedas) ya
 se hicieron en las fases 21 a 25 (§12). El 27-dic-2026 Abraham aceptó otras cinco mejoras (fases 27
@@ -1441,6 +1443,53 @@ Banda **"Comparado con noviembre"** en Análisis > Mes, entre el balance y "Por 
   pasadas no cuentan) debe ser del día 5 o antes. Así el mes en que empezó a usar la app no parece
   barato.
 
+## 5aa. Metas de ahorro con nombre y fecha (fase 30; pedido el 27-dic-2026)
+
+Además de la meta general de ahorro (% de lo que entra, §5g), que sigue igual: metas para algo en
+concreto (un viaje, la moto, emergencias) con su monto y, opcional, para cuándo.
+
+**Esquema v11** (migración en `onUpgrade`, sin borrar nada):
+
+```sql
+CREATE TABLE goals(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  target_cents INTEGER NOT NULL,
+  target_date TEXT,                          -- opcional
+  opening_cents INTEGER NOT NULL DEFAULT 0,  -- "ya tenía para esto"; no mueve ningún saldo
+  closed INTEGER NOT NULL DEFAULT 0,         -- terminada
+  created_at TEXT NOT NULL
+);
+ALTER TABLE txns ADD COLUMN goal_id INTEGER;       -- apartado para la meta o retiro de ella
+ALTER TABLE recurring ADD COLUMN goal_id INTEGER;  -- sus apartados generados la heredan
+```
+
+- **Lo que lleva** = lo que ya tenía + apartados con esa meta − retiros con esa meta. La meta solo
+  etiqueta apartados y retiros: todo lo de §5c y §5o (lo libre, saldos, % de ahorro) sigue igual.
+- **Cuánto por quincena** (puro, `lib/state/goals.dart`): lo que falta ÷ las quincenas (§5d) que
+  empiezan hasta la fecha; la actual cuenta si aún no se aparta nada para la meta en ella. Se sugiere
+  redondeado hacia arriba a pesos. Si la meta tiene apartados fijos activos, se descuentan los pagos
+  que de verdad van a hacer de mañana a la fecha (un fijo puede empezar después o terminar antes):
+  "Vas bien: con tu apartado fijo lo tendrás el 31 dic" o "Además de tu apartado fijo,
+  aparta $500 por quincena…". Sin fecha: "Te faltan $12,000". Vencida: "La fecha ya pasó: te faltan
+  $X" (sin rojo). Juntada: "¡Ya lo juntaste!".
+- **Ahorros** (`SavingsScreen`): "Tus metas" debajo del total, cada una con su %, barra, "$8,000 de
+  $20,000" y qué toca; "Nueva meta"; las terminadas, plegadas. Tocar una abre su pantalla
+  (`GoalScreen`): **Apartar** (la captura con el monto sugerido, la categoría y la meta: solo
+  Guardar), **Retirar**, **Apartar en automático** (abre el editor de fijos ya lleno:
+  quincenal, desde la siguiente quincena y hasta su fecha, con lo que falta entre los pagos que
+  caben), su historial, editar y **Terminar meta**
+  (pausa sus apartados fijos; el dinero sigue en el ahorro; se puede reabrir).
+- **Captura, fijos y Transferir:** con metas abiertas, en apartados y retiros sale "Para la meta" /
+  "De la meta" (opcional). El aviso al guardar dice cómo va: "«Viaje»: llevas $10,000 de $20,000". Los
+  renglones y la búsqueda incluyen el nombre de la meta. Con una sola categoría de ahorro, la captura
+  ya la trae elegida.
+- **Eliminar** una meta desliga sus apartados, retiros y fijos (no se borran). "Borrar todo" sí borra
+  las metas. El respaldo JSON incluye `goals` (uno de antes de la v11 se restaura igual); el CSV y el
+  Excel no cambian.
+- **Arreglo:** editar una mensualidad o un abono (§5p) ya no lo separa de su compra (`plan_id` se
+  perdía al guardar).
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18
@@ -1480,8 +1529,8 @@ por cubrir, barra de avance, y según el tipo "faltan N pagos · termina en mayo
 del límite". Detalle con su historial y acciones (abonar, pagar tarjeta, actualizar saldo,
 liquidar). En la captura, un gasto se puede ligar a una deuda ("Abono a…" / "Con tarjeta…").
 
-**Ahorros (se abre desde la barra de ahorro de Inicio y desde Dinero):** ver §5f; con cuentas,
-"Tienes ahorrado" y sus cuentas de ahorro (§5o).
+**Ahorros (se abre desde la barra de ahorro de Inicio y desde Dinero):** ver §5f; "Tus metas" y la
+pantalla de cada una (§5aa); con cuentas, "Tienes ahorrado" y sus cuentas de ahorro (§5o).
 
 **Dinero (fase 18, §5o):** neto, Cuentas, Ahorro e inversión, Deudas y tarjetas, AFORE (§5q),
 archivadas; pantalla de cada cuenta con su historial, Transferir y Actualizar saldo.
@@ -1532,20 +1581,20 @@ lib/
              update_gateway.dart  lock_gateway.dart  home_widget_gateway.dart
   state/     app_state.dart  stats.dart  period_stats.dart  quincena_plan.dart  debts.dart
              card_stats.dart  reminders.dart  accounts.dart  plans.dart
-             home_widget_data.dart  pc_page.dart  frequent.dart  compare.dart  (puros salvo
-             app_state)
+             home_widget_data.dart  pc_page.dart  frequent.dart  compare.dart  goals.dart
+             (puros salvo app_state)
   ui/        home_shell.dart (PageView de 4 pestañas)  theme.dart
              features.dart (índice de funciones, §5w)
              backup_actions.dart  update_actions.dart  reset_actions.dart
              screens/ summary ($), movements_hub (Movimientos | Fijos), movements, recurring,
                       money (Dinero), account, analysis + month_view, settings, debts_view
-                      (banda), savings, categories, debt_detail, card, afore, pc,
+                      (banda), savings, goal, categories, debt_detail, card, afore, pc,
                       features (¿Qué quieres hacer?)
              sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor,
                       card_cycle_sheet, account_editor, transfer_sheet, plan_sheet,
-                      afore_editor
+                      afore_editor, goal_editor
              widgets/ glass, collapsible_section, period_switcher, category_avatar, txn_tile,
-                      charts, common, payment_source_field, lock_gate
+                      charts, common, payment_source_field, goal_widgets, lock_gate
 android/…/kotlin/…/  MainActivity.kt (canales)  LibreWidget.kt (widget)
 test/
 ```
@@ -1693,6 +1742,12 @@ varios años son pocos miles) y recarga después de cada cambio.
   quedó, si falla lo dice); el aviso de Inicio; descargarlo desde la PC cuenta.
 - Fase 29: comparación hasta el mismo día, último día y meses cerrados completos, enero contra
   diciembre, febrero corto, sin mes anterior completo, promedio de 3 meses, las 3 categorías.
+- Fase 30: cuánto apartar por quincena (la actual, después de apartar, redondeo, la última, con
+  apartado fijo que alcanza o no), sin fecha, vencida, juntada; el primer apartado fijo en un día que
+  sirva (febrero); el fijo le suma solo; terminar pausa el fijo; borrar no borra lo apartado; orden;
+  Transferir; respaldo con metas y v10 sin ellas; migración v10→v11. Widgets: crear, apartar con el
+  monto sugerido, retirar, dejarlo fijo, terminar, editar, eliminar, la captura solo en ahorro, letra
+  grande. Editar un abono conserva su compra.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -1786,6 +1841,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 27 | Buscar en todo el historial y gastos frecuentes (§5x) | Pruebas de §8 en verde |
 | 28 | Respaldo fuera del teléfono con "Compartir" (§5y) | Pruebas de §8 en verde; APK compilado; Abraham lo prueba en su Huawei |
 | 29 | Comparar con meses anteriores en Análisis (§5z) | Pruebas de §8 en verde |
+| 30 | Metas de ahorro con nombre y fecha (§5aa): esquema v11 | Pruebas de §8 en verde; migración v10→v11 sin pérdida |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.
@@ -1861,7 +1917,7 @@ publicar al final):
 | 27 | Buscar en todo el historial y gastos frecuentes en un toque (§5x) |
 | 28 | Respaldo fuera del teléfono (§5y) |
 | 29 | Comparar con meses anteriores (§5z) |
-| 30 | Metas de ahorro con nombre y fecha ("Viaje: llevas $8,000 de $20,000; aparta $1,500 por quincena") |
+| 30 | Metas de ahorro con nombre y fecha (§5aa) |
 | 31 | Revisión final (claro, oscuro, letra grande, migración, compilar) y publicación |
 
 **Para después**, fuera de esta versión salvo que lo pida: un plan para liquidar deudas antes, y los

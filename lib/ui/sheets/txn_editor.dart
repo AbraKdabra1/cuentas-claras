@@ -20,17 +20,21 @@ import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
 import '../widgets/glass.dart';
+import '../widgets/goal_widgets.dart';
 import '../widgets/payment_source_field.dart';
 
 /// Abre la hoja de captura: movimiento nuevo (gasto, salvo otro
 /// `initialKind`) o, con `txn`, edición. `initialDebtId` liga el gasto nuevo
-/// a una deuda (p. ej. "Registrar compra" desde una tarjeta). Al cerrarse
-/// muestra el aviso que corresponda (con "Deshacer" si se borró).
+/// a una deuda (p. ej. "Registrar compra" desde una tarjeta); `initialGoalId`,
+/// el apartado o retiro a una meta, e `initialCents` sugiere el monto. Al
+/// cerrarse muestra el aviso que corresponda (con "Deshacer" si se borró).
 Future<void> showTxnEditor(
   BuildContext context, {
   Txn? txn,
   TxnKind? initialKind,
   int? initialDebtId,
+  int? initialGoalId,
+  int? initialCents,
 }) async {
   final state = AppScope.read(context);
   final messenger = ScaffoldMessenger.of(context);
@@ -40,6 +44,8 @@ Future<void> showTxnEditor(
       txn: txn,
       initialKind: initialKind,
       initialDebtId: initialDebtId,
+      initialGoalId: initialGoalId,
+      initialCents: initialCents,
     ),
   );
   switch (result) {
@@ -221,11 +227,15 @@ class TxnEditorSheet extends StatefulWidget {
     this.txn,
     this.initialKind,
     this.initialDebtId,
+    this.initialGoalId,
+    this.initialCents,
   });
 
   final Txn? txn;
   final TxnKind? initialKind;
   final int? initialDebtId;
+  final int? initialGoalId;
+  final int? initialCents;
 
   @override
   State<TxnEditorSheet> createState() => _TxnEditorSheetState();
@@ -247,6 +257,9 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   /// retiros. Un movimiento nuevo empieza con la principal.
   int? _accountId;
   int? _toAccountId;
+
+  /// Meta para la que se aparta o de la que se retira (§5aa).
+  late int? _goalId = widget.txn?.goalId ?? widget.initialGoalId;
 
   /// Solo para movimientos nuevos de tipo Fijo.
   bool _repeat = true;
@@ -304,15 +317,26 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     } else {
       _resetAccounts();
     }
+    _pickOnlySavingCategory();
     _date = t?.date ?? _state.today;
     if (t != null && t.isForeign) {
       _currency = t.currency;
       _rate.text = formatFxRate(t.rateE4!);
     }
-    _amount = TextEditingController(
-      text: t == null
-          ? ''
-          : formatMoneyInput(t.isForeign ? t.foreignCents! : t.amountCents),
+    final cents = t == null
+        ? widget.initialCents
+        : t.isForeign
+        ? t.foreignCents!
+        : t.amountCents;
+    final text = cents == null ? '' : formatMoneyInput(cents);
+    _amount = TextEditingController.fromValue(
+      TextEditingValue(
+        text: text,
+        // El monto sugerido queda seleccionado: escribir lo reemplaza.
+        selection: t == null
+            ? TextSelection(baseOffset: 0, extentOffset: text.length)
+            : const TextSelection.collapsed(offset: -1),
+      ),
     );
     _note = TextEditingController(text: t?.note ?? '');
   }
@@ -363,7 +387,15 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     }
     // Apartar y retirar usan otras cuentas que un gasto o un ingreso.
     if (_isNew || changedSides) _resetAccounts();
+    _pickOnlySavingCategory();
   });
+
+  /// Con una sola categoría de ahorro no hay nada que elegir.
+  void _pickOnlySavingCategory() {
+    if (!_isNew || !_kind.isSavings || _categoryId != null) return;
+    final options = _state.categoriesFor(_kind);
+    if (options.length == 1) _categoryId = options.single.id;
+  }
 
   /// Las cuentas por defecto del tipo actual (§5o).
   void _resetAccounts() {
@@ -497,6 +529,9 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       debtId: _kind == TxnKind.expense ? _debtId : null,
       accountId: _isCardPurchase ? null : _accountId,
       toAccountId: _kind.isSavings ? _toAccountId : null,
+      // Editar una mensualidad no la separa de su compra.
+      planId: _kind == TxnKind.expense ? old?.planId : null,
+      goalId: _kind.isSavings ? _goalId : null,
     );
 
     final nav = Navigator.of(context);
@@ -526,8 +561,12 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
         final month = _state.month;
         final otherMonth =
             _date.year != month.year || _date.month != month.month;
+        final goal = _state.goalById(txn.goalId);
         message = !_isNew
             ? 'Cambios guardados'
+            : goal != null
+            ? '«${goal.name}»: llevas '
+                  '${goalProgressText(_state.goalStatusOf(goal))}'
             : otherMonth
             ? '${_kind.label} registrado en '
                   '${formatMonthYear(_date.year, _date.month)}'
@@ -710,6 +749,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           }),
         ),
         ..._paymentFields(state, mutedSmall),
+        ..._goalField(state),
         if (opened != null)
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -1146,6 +1186,25 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
         );
     }
     return [const SizedBox(height: 16), ...out];
+  }
+
+  /// Para qué meta se aparta, o de cuál se toma (§5aa). Sin metas, nada.
+  List<Widget> _goalField(AppState state) {
+    if (!_kind.isSavings) return const [];
+    final goals = state.goalsToPick(_goalId);
+    if (goals.isEmpty) return const [];
+    return [
+      const SizedBox(height: 16),
+      GoalDropdown(
+        key: const ValueKey('txn-goal'),
+        label: _isWithdrawal
+            ? 'De la meta (opcional)'
+            : 'Para la meta (opcional)',
+        goals: goals,
+        value: _goalId,
+        onChanged: (id) => setState(() => _goalId = id),
+      ),
+    ];
   }
 
   /// Con tarjeta configurada: a qué corte entra y, en gastos nuevos, "De

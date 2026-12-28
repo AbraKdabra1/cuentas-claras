@@ -29,6 +29,7 @@ import 'frequent.dart';
 import 'home_widget_data.dart';
 import 'pc_page.dart';
 import 'period_stats.dart';
+import 'goals.dart';
 import 'plans.dart';
 import 'quincena_plan.dart';
 import 'reminders.dart';
@@ -97,6 +98,7 @@ class AppState extends ChangeNotifier {
   List<Account> _accounts = const [];
   List<AccountMove> _accountMoves = const [];
   List<Plan> _plans = const [];
+  List<Goal> _goals = const [];
   Map<String, String> _settings = const {};
   late DateTime _month;
   TxnFilter _filter = const TxnFilter();
@@ -206,6 +208,7 @@ class AppState extends ChangeNotifier {
     final labels = <int, String>{};
     final accounts = {for (final a in _accounts) a.id: a.name};
     final debts = {for (final d in _debts) d.id: d.name};
+    final goals = {for (final g in _goals) g.id: g.name};
     return {
       for (final t in _txns)
         t.id!: searchText(
@@ -215,6 +218,7 @@ class AppState extends ChangeNotifier {
             ?accounts[t.accountId],
             ?accounts[t.toAccountId],
             ?debts[t.debtId],
+            ?goals[t.goalId],
           ].join(' '),
         ),
     };
@@ -337,10 +341,11 @@ class AppState extends ChangeNotifier {
       repo.getAllSettings(),
     ).wait;
     // `.wait` de un registro llega hasta 9 elementos.
-    final (accounts, accountMoves, plans) = await (
+    final (accounts, accountMoves, plans, goals) = await (
       repo.getAccounts(),
       repo.getAccountMoves(),
       repo.getPlans(),
+      repo.getGoals(),
     ).wait;
     _categories = cats;
     _categoryById = {for (final c in cats) c.id!: c};
@@ -354,6 +359,7 @@ class AppState extends ChangeNotifier {
     _accounts = accounts;
     _accountMoves = accountMoves;
     _plans = plans;
+    _goals = goals;
     _settings = settings;
     notifyListeners();
     unawaited(_syncReminders());
@@ -549,8 +555,104 @@ class AppState extends ChangeNotifier {
       debtId: t.debtId,
       accountId: t.accountId,
       toAccountId: t.toAccountId,
+      goalId: t.goalId,
     ),
   );
+
+  // ------------------------------------------------------- metas (§5aa)
+
+  /// Todas las metas: las abiertas por fecha y, al final, las terminadas.
+  List<Goal> get goals => _goals;
+
+  List<Goal> get openGoals => [
+    for (final g in _goals)
+      if (!g.closed) g,
+  ];
+
+  /// Para elegir en la captura: las abiertas y, al editar algo de una
+  /// terminada, esa también.
+  List<Goal> goalsToPick([int? including]) => [
+    for (final g in _goals)
+      if (!g.closed || g.id == including) g,
+  ];
+
+  Goal? goalById(int? id) {
+    for (final g in _goals) {
+      if (g.id == id) return g;
+    }
+    return null;
+  }
+
+  /// Cómo va una meta (también una que aún no se guarda).
+  GoalStatus goalStatusOf(Goal g) => goalStatus(
+    g,
+    txns: _txns,
+    recurring: _recurring,
+    today: today,
+    payDay: payDayInfo.payDay,
+  );
+
+  /// Guarda una meta nueva (`id == null`) o editada y devuelve su id.
+  Future<int> saveGoal(Goal g) async {
+    final int id;
+    if (g.id == null) {
+      id = await repo.insertGoal(g);
+    } else {
+      id = g.id!;
+      await repo.updateGoal(g);
+    }
+    await reload();
+    return id;
+  }
+
+  Future<void> setGoalClosed(Goal g, bool closed) async {
+    await repo.setGoalClosed(g.id!, closed);
+    await reload();
+  }
+
+  Future<void> deleteGoal(Goal g) async {
+    await repo.deleteGoal(g.id!);
+    await reload();
+  }
+
+  /// Los apartados fijos de una meta.
+  List<Recurring> recurringForGoal(int goalId) => [
+    for (final r in _recurring)
+      if (r.goalId == goalId) r,
+  ];
+
+  /// Un apartado fijo quincenal por capturar para la meta: lo que le falta
+  /// entre los pagos que caben desde la siguiente quincena hasta su fecha.
+  Recurring goalFixedDraft(Goal g) {
+    final start = nextQuincenaStart(today, payDayInfo.payDay);
+    final date = g.targetDate;
+    final end = date != null && date.isBefore(start) ? null : date;
+    var cents = 0;
+    if (end != null) {
+      final n = occurrencesBetween(
+        Frequency.biweekly,
+        start.day,
+        start,
+        end,
+        start,
+        end,
+      ).length;
+      final status = goalStatusOf(g);
+      final missing = status.remainingCents - status.fixedCents;
+      if (missing > 0) cents = roundUpToPeso((missing + n - 1) ~/ n);
+    }
+    return Recurring(
+      name: g.name,
+      kind: TxnKind.saving,
+      categoryId: categoriesFor(TxnKind.saving).first.id!,
+      amountCents: cents,
+      frequency: Frequency.biweekly,
+      day: start.day,
+      startDate: start,
+      endDate: end,
+      goalId: g.id,
+    );
+  }
 
   // ------------------------------------------- palomitas de quincena (§5d)
 
@@ -2042,6 +2144,7 @@ class AppState extends ChangeNotifier {
     required DateTime date,
     String? note,
     int? savingCategoryId,
+    int? goalId,
   }) async {
     final kind = transferKind(from, to);
     switch (kind) {
@@ -2068,6 +2171,7 @@ class AppState extends ChangeNotifier {
             createdAt: clock(),
             accountId: from.id,
             toAccountId: to.id,
+            goalId: goalId,
           ),
         );
     }

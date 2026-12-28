@@ -19,6 +19,7 @@ import 'screens/settings_screen.dart';
 import 'sheets/account_editor.dart';
 import 'sheets/afore_editor.dart';
 import 'sheets/debt_editor.dart';
+import 'sheets/goal_editor.dart';
 import 'sheets/payday_sheet.dart';
 import 'sheets/recurring_editor.dart';
 import 'sheets/transfer_sheet.dart';
@@ -226,6 +227,18 @@ List<Feature> featuresFor(AppState state) {
       'Cuánto llevas y el historial de apartados y retiros.',
       words: 'apartado meta',
       open: (c, _) => _push(c, const SavingsScreen()),
+    ),
+    Feature(
+      FeatureGroup.money,
+      Icons.flag_rounded,
+      'Ahorrar para algo',
+      state.openGoals.isEmpty
+          ? 'Un viaje, una moto: ponle fecha y te dice cuánto apartar.'
+          : 'Cómo van tus metas y cuánto apartar por quincena.',
+      words: 'meta objetivo viaje vacaciones enganche fondo emergencia juntar',
+      open: (c, _) => state.openGoals.isEmpty
+          ? unawaited(showGoalEditor(c))
+          : _push(c, const SavingsScreen()),
     ),
     Feature(
       FeatureGroup.money,

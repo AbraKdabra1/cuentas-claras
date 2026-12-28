@@ -149,6 +149,36 @@ void main() {
     );
   });
 
+  testWidgets('editar un abono no lo separa de su compra', (tester) async {
+    final state = await pumpApp(
+      tester,
+      seed: (s) async {
+        final store = await seedStore(s);
+        await s.addPlan(
+          Plan(
+            debtId: store,
+            name: 'Refri',
+            categoryId: categoryId(s, 'Otros'),
+            purchaseDate: d(2026, 10, 5),
+            totalCents: 120000,
+            installments: 12,
+            frequency: Frequency.weekly,
+            firstDate: d(2026, 10, 12),
+            createdAt: s.clock(),
+          ),
+        );
+      },
+    );
+    final plan = state.plans.single.id;
+    expect([for (final t in state.txns) t.planId], [plan, plan]);
+    await openTab(tester, 'Movimientos');
+    await tapAndSettle(tester, find.text('Refri (1 de 12)'));
+    await tester.enterText(find.byKey(amountField), '150');
+    await tapAndSettle(tester, inSheet('Guardar cambios'));
+    expect(state.txns.map((t) => t.amountCents), contains(15000));
+    expect([for (final t in state.txns) t.planId], [plan, plan]);
+  });
+
   testWidgets('"Entra a" en ingresos y "De" y "A" en apartados', (
     tester,
   ) async {

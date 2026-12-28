@@ -494,6 +494,45 @@ void main() {
     await repo.close();
   });
 
+  test('migrar v10 → v11: sin metas y con los apartados de siempre', () async {
+    final v10 = await openAppDatabase(
+      factory: databaseFactoryFfi,
+      path: path,
+      version: 10,
+    );
+    final cat = (await v10.query(
+      'categories',
+      where: "kind = 'saving'",
+    )).first['id'];
+    await v10.insert('txns', {
+      'date': '2026-12-15',
+      'kind': 'saving',
+      'nature': 'variable',
+      'category_id': cat,
+      'amount_cents': 200000,
+      'created_at': '2026-12-15T10:00:00.000',
+    });
+    await v10.insert('recurring', {
+      'name': 'Ahorro',
+      'kind': 'saving',
+      'category_id': cat,
+      'amount_cents': 200000,
+      'frequency': 'biweekly',
+      'day': 15,
+      'start_date': '2026-12-31',
+    });
+    final before = await totals(v10);
+    await v10.close();
+
+    final repo = await Repository.open(factory: databaseFactoryFfi, path: path);
+    expect(await repo.db.getVersion(), kDbVersion);
+    expect(await totals(repo.db), before);
+    expect(await repo.getGoals(), isEmpty);
+    expect((await repo.getAllTxns()).single.goalId, isNull);
+    expect((await repo.getRecurring()).single.goalId, isNull);
+    await repo.close();
+  });
+
   test('una BD nueva y una migrada tienen el mismo esquema', () async {
     final old = await openAppDatabase(
       factory: databaseFactoryFfi,

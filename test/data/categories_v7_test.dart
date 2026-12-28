@@ -206,7 +206,8 @@ void main() {
             ..remove('plan_id')
             ..remove('currency')
             ..remove('foreign_cents')
-            ..remove('rate_e4'),
+            ..remove('rate_e4')
+            ..remove('goal_id'),
       ];
       expect(await rows('txns'), txnsBefore);
       expect(await rows('recurring'), recurringBefore);

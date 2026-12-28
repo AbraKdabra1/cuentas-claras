@@ -165,7 +165,7 @@ class MoneyScreen extends StatelessWidget {
                       ),
                     ListTile(
                       leading: const Icon(Icons.history_rounded),
-                      title: const Text('Ver apartados y retiros'),
+                      title: const Text('Metas, apartados y retiros'),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => unawaited(
                         Navigator.of(context).push(

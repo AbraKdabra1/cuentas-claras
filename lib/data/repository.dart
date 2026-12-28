@@ -407,6 +407,7 @@ class Repository {
       'debt_id': r.debtId,
       'account_id': accounts.from,
       'to_account_id': accounts.to,
+      'goal_id': r.goalId,
     };
   }
 
@@ -880,6 +881,54 @@ class Repository {
     whereArgs: m.transferId == null ? [m.id] : [m.id, m.transferId],
   );
 
+  // ------------------------------------------------------------ metas (§5aa)
+
+  /// Las abiertas primero, por fecha (las que no tienen, al final).
+  Future<List<Goal>> getGoals() async {
+    final rows = await db.query(
+      'goals',
+      orderBy: 'closed, target_date IS NULL, target_date, id',
+    );
+    return rows.map(Goal.fromMap).toList();
+  }
+
+  Future<int> insertGoal(Goal g) => db.insert('goals', g.toMap());
+
+  Future<void> updateGoal(Goal g) =>
+      db.update('goals', g.toMap(), where: 'id = ?', whereArgs: [g.id]);
+
+  /// Termina una meta (o la reabre). Al terminarla pausa sus apartados fijos.
+  Future<void> setGoalClosed(int id, bool closed) => db.transaction((tx) async {
+    await tx.update(
+      'goals',
+      {'closed': closed ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    if (closed) {
+      await tx.update(
+        'recurring',
+        {'active': 0},
+        where: 'goal_id = ?',
+        whereArgs: [id],
+      );
+    }
+  });
+
+  /// Borra la meta. Sus apartados, retiros y fijos se conservan, solo se
+  /// desligan: el dinero sigue ahorrado.
+  Future<void> deleteGoal(int id) => db.transaction((tx) async {
+    for (final table in ['txns', 'recurring']) {
+      await tx.update(
+        table,
+        {'goal_id': null},
+        where: 'goal_id = ?',
+        whereArgs: [id],
+      );
+    }
+    await tx.delete('goals', where: 'id = ?', whereArgs: [id]);
+  });
+
   // ------------------------------------------------ palomitas de quincena (§5d)
 
   Future<List<SetAside>> getSetAsides() async {
@@ -1076,6 +1125,7 @@ class Repository {
     'accounts',
     'account_moves',
     'plans',
+    'goals',
   ];
   static const backupFormat = 'cuentas_claras_backup';
   static const backupFormatVersion = 1;
@@ -1131,6 +1181,8 @@ class Repository {
       data['account_moves']!.forEach(AccountMove.fromMap);
       // Los de antes de la v9 no traen compras a meses: quedan vacías.
       data['plans']!.forEach(Plan.fromMap);
+      // Los de antes de la v11 no traen metas: quedan vacías.
+      data['goals']!.forEach(Goal.fromMap);
     } catch (e) {
       throw BackupException('El respaldo está dañado o incompleto.');
     }

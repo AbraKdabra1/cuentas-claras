@@ -8,7 +8,7 @@ const String kDbFileName = 'cuentas_claras.db';
 
 /// Versión actual del esquema. Para cambiarlo: súbela y agrega la migración
 /// correspondiente en [_migrations]; nunca borres ni recrees tablas con datos.
-const int kDbVersion = 10;
+const int kDbVersion = 11;
 
 /// Datos de la v5 (CLAUDE.md §5f): los ingresos fijos quincenales pasan a
 /// cobro manual y, si no hay periodos, el primero empieza en el último
@@ -356,6 +356,21 @@ CREATE TABLE plans(
     'ALTER TABLE txns ADD COLUMN currency TEXT',
     'ALTER TABLE txns ADD COLUMN foreign_cents INTEGER',
     'ALTER TABLE txns ADD COLUMN rate_e4 INTEGER',
+  ],
+  // v11: metas de ahorro con nombre y fecha (fase 30, §5aa).
+  11: [
+    '''
+CREATE TABLE goals(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  target_cents INTEGER NOT NULL,
+  target_date TEXT,
+  opening_cents INTEGER NOT NULL DEFAULT 0,
+  closed INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+)''',
+    'ALTER TABLE txns ADD COLUMN goal_id INTEGER',
+    'ALTER TABLE recurring ADD COLUMN goal_id INTEGER',
   ],
 };
 
