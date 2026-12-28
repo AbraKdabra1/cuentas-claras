@@ -8,6 +8,7 @@ import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/account_widgets.dart';
+import '../widgets/category_picker.dart';
 import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
@@ -175,7 +176,12 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
             (id) => _accountId = id,
           ),
           if (to.isNotEmpty)
-            picker('A', to, _toAccountId ?? defaults.to, (id) => _toAccountId = id),
+            picker(
+              'A',
+              to,
+              _toAccountId ?? defaults.to,
+              (id) => _toAccountId = id,
+            ),
         ];
     }
   }
@@ -412,7 +418,7 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
           },
         ),
         const SectionLabel('Categoría'),
-        CategoryChips(
+        CategoryPicker(
           categories: state.categoriesFor(_kind, including: _categoryId),
           selectedId: _categoryId,
           showError: _showCategoryError,

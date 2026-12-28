@@ -5,7 +5,6 @@ import 'package:cuentas_claras/ui/screens/card_screen.dart';
 import 'package:cuentas_claras/ui/screens/debt_detail_screen.dart';
 import 'package:cuentas_claras/ui/sheets/card_cycle_sheet.dart';
 import 'package:cuentas_claras/ui/sheets/txn_editor.dart';
-import 'package:cuentas_claras/ui/widgets/form_fields.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -214,7 +213,6 @@ void main() {
       findsOneWidget,
     );
     await tester.enterText(find.byKey(amountField), '500');
-    await tapAndSettle(tester, find.widgetWithText(CategoryTile, 'Ahorro'));
     await tapAndSettle(tester, inSheet('Guardar'));
     final t = state.txns.single;
     expect(t.kind, TxnKind.saving);

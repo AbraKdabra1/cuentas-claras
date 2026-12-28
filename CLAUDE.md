@@ -138,6 +138,8 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
     contado | A meses" a la vista en todo gasto. Reglas en §5ac.
 36. **Crédito de Mercado Libre** (pedido el 28-dic-2026, fase 33): una línea de crédito para comprar
     a meses sin tarjeta, que solo cuenta si la usa. Reglas en §5ac.
+37. **Selector de categorías minimalista** (pedido el 28-dic-2026, fase 34): sin el recuadro fijo a
+    un lado. Reglas en §5ad.
 
 Las ideas que estaban "fuera de v1" (bloqueo, recordatorio diario, widget, .xlsx, PC y monedas) ya
 se hicieron en las fases 21 a 25 (§12). El 27-dic-2026 Abraham aceptó otras cinco mejoras (fases 27
@@ -829,6 +831,9 @@ v7 y "Borrar todo"; no hace nada si ya hay subcategorías):
   Movimientos, búsqueda (buscar "hogar" encuentra sus subcategorías), archivadas y el diálogo de
   pasar movimientos. En la lista de movimientos basta el nombre de la subcategoría.
 
+> **Fase 34 (§5ad):** las dos listas de rectángulos se cambiaron por una cuadrícula de íconos; en la
+> captura manda §5ad.
+
 **Captura** (`CategoryChips`, también en el editor de fijos; rediseñada el 7-dic-2026 con un dibujo
 de Abraham): a la izquierda la **lista de categorías** y, al tocar una con subcategorías, **a un
 lado la lista de sus subcategorías**. Todas son rectángulos iguales (`CategoryTile`: mismo ancho
@@ -1358,8 +1363,7 @@ agrega a `lib/ui/features.dart`.**
 
 **Captura:** Gasto / Ingreso / Ahorro **arriba y siempre a la vista** (en un movimiento nuevo
 reemplaza al título). "Más opciones" empieza por lo más usado: fecha, concepto, tipo, repetir,
-moneda y deuda; plegado resume "Hoy · Variable". El selector de categorías en dos listas (diseño de
-Abraham, §5n) no cambia.
+moneda y deuda; plegado resume "Hoy · Variable". El selector de categorías es el de §5ad.
 
 **Movimientos:** los totales del mes son los filtros: tres recuadros **Entró**, **Salió** y
 **Ahorro**; tocar uno muestra solo eso y tocarlo de nuevo quita el filtro (reemplaza Todo / Gastos /
@@ -1607,6 +1611,30 @@ tienda".
 **Arreglo:** una compra a meses de hace varios cortes se saltaba los de antes del primer ciclo
 guardado y terminaba meses después (`installmentCuts`).
 
+## 5ad. Selector de categorías en cuadrícula (fase 34; pedido el 28-dic-2026)
+
+A Abraham le parecía feo el recuadro que siempre estaba a un lado de las categorías (el lugar de las
+subcategorías, vacío hasta abrir una). Pidió algo "más estético, minimalista pero funcional".
+Reemplaza las dos listas de §5n en la captura y en el editor de fijos (`CategoryPicker`,
+`lib/ui/widgets/category_picker.dart`):
+
+- **Eligiendo:** las principales en una cuadrícula de íconos en círculo con su nombre debajo, sin
+  bordes; cuatro por renglón (tres con la letra grande), todas a la vista: nada se desplaza dentro
+  del selector.
+- **Subcategorías:** tocar una principal que las tiene llena su círculo de color y las despliega como
+  pastillas **justo debajo de su renglón**, sobre un tono suave de su color con una punta que la
+  señala. Ese panel solo existe mientras hay una abierta; tocarla otra vez lo cierra. Las que no
+  tienen subcategorías se eligen de un toque.
+- **Recientes:** arriba, en pastillas, a un toque; ya no se ocultan al abrir un grupo (nada brinca
+  bajo el dedo).
+- **Elegida:** todo se pliega en un renglón: ícono, "Consultas", "Salud" y **Cambiar**, que regresa a
+  la cuadrícula con su grupo abierto. Al editar un movimiento sale así desde el principio, igual que
+  la única categoría de ahorro.
+- Lo que se despliega se acomoda solo para que no quede debajo de Guardar o del teclado. Animaciones
+  de 220 ms (con "reducir animaciones", de golpe; `AnimatedSize` no admite duración cero).
+- No cambian las reglas de §5n: abrir otra principal deja la elección pendiente y guardar así dice
+  "Elige una subcategoría".
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18
@@ -1615,9 +1643,9 @@ Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), des
 
 **Captura (hoja inferior, desde "+ Gasto" de Inicio, el + de Movimientos y Ahorros)**
 - En gastos, debajo del monto, **De contado | A meses** (§5ac).
-- A la vista: título, monto grande con teclado numérico y foco automático, categorías como chips
-  con ícono, "Pagado con" (o "Entra a", "De" y "A"; §5p) y Guardar. Lo demás va en "Más
-  opciones" (§5f).
+- A la vista: título, monto grande con teclado numérico y foco automático, categorías en cuadrícula
+  (§5ad), "Pagado con" (o "Entra a", "De" y "A"; §5p) y Guardar. Lo demás va en "Más opciones"
+  (§5f).
 - Más opciones: Gasto / Ingreso / Ahorro (`SegmentedButton`); tipo Variable (por defecto) / Único /
   Fijo, con una línea de ayuda que cambia según el tipo; fecha (Hoy por defecto, selector en
   español); concepto opcional; deuda ligada.
@@ -1713,8 +1741,9 @@ lib/
              sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor,
                       card_cycle_sheet, account_editor, transfer_sheet, plan_sheet,
                       afore_editor, goal_editor, debt_pay_sheet
-             widgets/ glass, collapsible_section, period_switcher, category_avatar, txn_tile,
-                      charts, common, payment_source_field, goal_widgets, lock_gate
+             widgets/ glass, collapsible_section, period_switcher, category_avatar,
+                      category_picker, txn_tile, charts, common, payment_source_field,
+                      goal_widgets, lock_gate
 android/…/kotlin/…/  MainActivity.kt (canales)  LibreWidget.kt (widget)
 test/
 ```
@@ -1884,6 +1913,10 @@ varios años son pocos miles) y recarga después de cada cambio.
   otro número y monto de cada mes, compra vieja con el interruptor, tarjeta sin día de corte, editar
   un gasto, una mensualidad no se divide, el crédito en Dinero y su disponible, desde Tarjeta, letra
   grande.
+- Fase 34: selector de categorías: solo la cuadrícula sin nada abierto (sin recuadro ni listas que se
+  desplacen), subcategorías debajo de su renglón y una abierta a la vez, a la vista con el teclado
+  abierto, plegado al elegir y "Cambiar", cambio de tipo, en los fijos, letra grande y "reducir
+  animaciones".
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -1938,8 +1971,8 @@ los datos.
 las mejoras se juntan en `main` y se publica una versión solo cuando él lo pide, no después de
 cada fase o arreglo. La 1.7.0 (fases 18 a 20 y el selector de categorías) se publicó el
 7-dic-2026 y la 1.8.0 (fases 21 a 25, §12) después. La 1.9.0 (fase 26, §5w) se publicó el
-23-dic-2026, la 1.10.0 (fases 27 a 31, §13) el 27-dic-2026 y la 1.11.0 (fases 32, §5ab, y 33, §5ac)
-el 28-dic-2026.
+23-dic-2026, la 1.10.0 (fases 27 a 31, §13) el 27-dic-2026 y, el 28-dic-2026, la 1.11.0 (fases 32,
+§5ab, y 33, §5ac) y la 1.12.0 (fase 34, §5ad).
 
 ## 10. Plan por fases
 
@@ -1982,6 +2015,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 31 | Revisión final y versión 1.10.0 (fases 27 a 30) | Capturas en claro, oscuro y letra al 140 % revisadas; release 1.10.0 publicado |
 | 32 | Plan para salir de deudas y pestaña $ sin texto (§5ab): esquema v12 | Pruebas de §8 en verde; migración v11→v12 sin pérdida; va en la siguiente versión |
 | 33 | Compras a meses a la vista en la captura y crédito de Mercado Libre (§5ac): esquema v13 | Pruebas de §8 en verde; migración v12→v13 sin pérdida; va en la siguiente versión |
+| 34 | Selector de categorías en cuadrícula (§5ad) | Pruebas de §8 en verde; release 1.12.0 |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.
@@ -2063,3 +2097,17 @@ publicar al final):
 **Para después**, fuera de esta versión salvo que lo pida: un plan para liquidar deudas antes (hecho en
 la fase 32, §5ab), y los datos de AFORE de 2027 (el salario mínimo cambia el 1-ene y la UMA el 1-feb:
 actualizar los dos en febrero, §5q).
+
+## 14. Ideas propuestas el 28-dic-2026 (sin aprobar)
+
+Abraham pidió comparar la app con otras (YNAB, Wallet, Toshl, Monarch, PocketGuard, Splitwise…) y ver
+qué le falta. Se le propusieron estas; **no hacer ninguna hasta que diga cuáles**:
+
+1. Calendario de pagos con proyección: cuánto quedaría cada día hasta el siguiente cobro.
+2. "Me deben": dinero que él prestó y los abonos que recibe (hoy solo hay deudas suyas).
+3. Dividir un ticket en varias categorías.
+4. Suscripciones: cuánto suman al mes y al año, y aviso si una subió.
+5. Evolución del patrimonio (Tienes − Debes) mes por mes.
+6. Foto del ticket y fecha de garantía (hay que decidir si las fotos van en el respaldo).
+7. Leer los avisos de compra del banco en el teléfono y proponer el gasto, sin conexión bancaria.
+8. Importar el estado de cuenta (CSV o Excel) sin duplicar lo ya anotado.

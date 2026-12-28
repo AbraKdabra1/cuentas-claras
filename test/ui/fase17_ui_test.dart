@@ -2,7 +2,7 @@ import 'package:cuentas_claras/ui/screens/categories_screen.dart';
 import 'package:cuentas_claras/ui/screens/movements_screen.dart';
 import 'package:cuentas_claras/ui/sheets/category_editor.dart';
 import 'package:cuentas_claras/ui/sheets/txn_editor.dart';
-import 'package:cuentas_claras/ui/widgets/form_fields.dart';
+import 'package:cuentas_claras/ui/widgets/category_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -37,8 +37,10 @@ void main() {
     expect(inSheet('Restaurantes'), findsOneWidget);
     await tapAndSettle(tester, inSheet('Hogar'));
 
-    // Segundo toque: la subcategoría.
+    // Segundo toque: la subcategoría. Todo se pliega en un renglón (§5ad).
     await tapAndSettle(tester, inSheet('Despensa'));
+    expect(inSheet('Cambiar'), findsOneWidget);
+    expect(inSheet('Comida'), findsNothing);
     await tapAndSettle(tester, inSheet('Guardar'));
     expect(state.txns.single.categoryId, categoryId(state, 'Despensa'));
 
@@ -54,8 +56,8 @@ void main() {
     expect(inSheet('Recientes'), findsOneWidget);
     await tester.enterText(find.byKey(amountField), '80');
     await tapAndSettle(tester, inSheet('Despensa'));
-    // Elegir una reciente muestra su grupo abierto.
-    expect(inSheet('Renta'), findsOneWidget);
+    // Elegir una reciente dice de qué grupo es.
+    expect(inSheet('Hogar'), findsOneWidget);
     expect(inSheet('Recientes'), findsNothing);
     await tapAndSettle(tester, inSheet('Guardar'));
     expect(
@@ -63,14 +65,17 @@ void main() {
       hasLength(2),
     );
 
-    // Al editar, su grupo sale abierto con la subcategoría elegida.
+    // Al editar sale la elegida; "Cambiar" abre su grupo con ella marcada.
     await openTab(tester, 'Movimientos');
     await tapAndSettle(tester, textIn(MovementsScreen, r'-$80'));
+    expect(inSheet('Renta'), findsNothing);
+    await tapAndSettle(tester, inSheet('Cambiar'));
     expect(inSheet('Renta'), findsOneWidget);
-    final despensa = tester.widget<CategoryTile>(
-      find.widgetWithText(CategoryTile, 'Despensa'),
+    final despensa = tester.widgetList<CategoryPill>(
+      find.widgetWithText(CategoryPill, 'Despensa'),
     );
-    expect(despensa.selected, isTrue);
+    // En Recientes y en su grupo.
+    expect(despensa.map((p) => p.selected), [true, true]);
   });
 
   testWidgets('Movimientos filtra por principal con sus subcategorías y busca '

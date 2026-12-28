@@ -2,7 +2,7 @@ import 'package:cuentas_claras/core/recurrence.dart';
 import 'package:cuentas_claras/data/models.dart';
 import 'package:cuentas_claras/state/app_state.dart';
 import 'package:cuentas_claras/ui/screens/recurring_screen.dart';
-import 'package:cuentas_claras/ui/widgets/form_fields.dart';
+import 'package:cuentas_claras/ui/widgets/category_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

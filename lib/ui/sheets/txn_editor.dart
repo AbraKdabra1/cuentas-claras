@@ -16,6 +16,7 @@ import '../theme.dart';
 import '../../state/plans.dart';
 import '../widgets/account_widgets.dart';
 import '../widgets/category_avatar.dart';
+import '../widgets/category_picker.dart';
 import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
@@ -869,7 +870,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
               : const SizedBox(width: double.infinity),
         ),
         const SectionLabel('Categoría'),
-        CategoryChips(
+        CategoryPicker(
           categories: state.categoriesFor(_kind, including: _categoryId),
           selectedId: _categoryId,
           recentIds: state.recentSubcategoryIds(_kind),
