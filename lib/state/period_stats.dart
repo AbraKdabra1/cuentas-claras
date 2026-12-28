@@ -51,8 +51,12 @@ class PeriodSummary {
   /// Con lo que cuentas en el periodo: ingresos más lo que pasó.
   int get available => income + carry;
 
+  /// Lo que queda hoy, sin restar lo que falta por pagar (de aquí parte el
+  /// calendario, §5ae).
+  int get remaining => available - expense - netSaved;
+
   /// Libre = ingresos + lo que pasó − gastos − apartado neto − pendientes.
-  int get free => available - expense - netSaved - pendingCents;
+  int get free => remaining - pendingCents;
 
   /// Parte de lo disponible que ya se gastó; `null` si no hay nada.
   double? get spentRatio => available <= 0 ? null : expense / available;

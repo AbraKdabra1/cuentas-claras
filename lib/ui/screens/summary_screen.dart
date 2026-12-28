@@ -23,6 +23,8 @@ import '../update_actions.dart';
 import '../widgets/charts.dart';
 import '../widgets/collapsible_section.dart';
 import '../widgets/glass.dart';
+import '../widgets/payment_row.dart';
+import 'calendar_screen.dart';
 import 'card_screen.dart';
 import 'features_screen.dart';
 import 'savings_screen.dart';
@@ -651,39 +653,6 @@ class _UpcomingList extends StatelessWidget {
   final AppState state;
   final DateTime today;
 
-  Future<void> _payEarly(BuildContext context, UpcomingPayment p) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final r = p.recurring;
-    final saving = r.kind == TxnKind.saving;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          saving ? '¿Ya apartaste «${r.name}»?' : '¿Ya pagaste «${r.name}»?',
-        ),
-        content: Text(
-          'Se registra hoy por ${formatMoney(r.amountCents)} y ya no se '
-          'registrará solo el ${formatDateLong(p.date, today)}.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(saving ? 'Sí, ya lo aparté' : 'Sí, ya lo pagué'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    await state.payEarly(p);
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('Registrado: ${r.name}')));
-  }
-
   @override
   Widget build(BuildContext context) {
     final from = addDays(today, 1);
@@ -709,23 +678,38 @@ class _UpcomingList extends StatelessWidget {
       return t != 0 ? t : name(a).compareTo(name(b));
     });
     final shown = items.take(kUpcomingOnHome).toList();
-    if (shown.isEmpty) {
-      return const _Muted('Nada por pagar en los próximos 30 días.');
-    }
     // "Ya lo pagué" solo en el pago más próximo de cada fijo.
     final seen = <int>{};
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (shown.isEmpty)
+          const _Muted('Nada por pagar en los próximos 30 días.'),
         for (final item in shown)
           if (item.payment case final p?)
             _fixedRow(context, p, first: seen.add(p.recurring.id!))
           else
             _planRow(context, item.plan!),
+        const SizedBox(height: 4),
+        // Todo el mes, con lo que quedaría cada día (§5ae).
+        TextButton.icon(
+          key: const ValueKey('home-calendar'),
+          onPressed: () => unawaited(openCalendar(context)),
+          style: TextButton.styleFrom(
+            // Alineado con los pagos de arriba.
+            padding: const EdgeInsets.only(right: 12),
+          ),
+          icon: const Icon(Icons.calendar_month_rounded, size: 24),
+          label: const Padding(
+            padding: EdgeInsets.only(left: 8),
+            child: Text('Ver calendario'),
+          ),
+        ),
       ],
     );
   }
 
-  Widget _planRow(BuildContext context, Installment i) => _PaymentRow(
+  Widget _planRow(BuildContext context, Installment i) => PaymentRow(
     icon: Icons.shopping_bag_outlined,
     name: installmentLabel(i),
     when: relativeDayLabel(i.date, today),
@@ -737,75 +721,13 @@ class _UpcomingList extends StatelessWidget {
     BuildContext context,
     UpcomingPayment p, {
     required bool first,
-  }) => _PaymentRow(
+  }) => PaymentRow(
     // Un círculo por marcar, como en una lista de pendientes.
     icon: first ? Icons.radio_button_unchecked_rounded : Icons.event_outlined,
     iconLabel: first ? 'Marcar como pagado' : null,
     name: p.recurring.name,
     when: relativeDayLabel(p.date, today),
     amount: formatMoneyShort(p.recurring.amountCents),
-    onTap: first ? () => unawaited(_payEarly(context, p)) : null,
+    onTap: first ? () => unawaited(confirmPayEarly(context, p)) : null,
   );
-}
-
-/// Un pago por venir: círculo, nombre con su día abajo y monto.
-class _PaymentRow extends StatelessWidget {
-  const _PaymentRow({
-    required this.icon,
-    required this.name,
-    required this.when,
-    required this.amount,
-    this.iconLabel,
-    this.onTap,
-  });
-
-  final IconData icon;
-  final String? iconLabel;
-  final String name;
-  final String when;
-  final String amount;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          children: [
-            Icon(icon, color: muted, semanticLabel: iconLabel),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    name,
-                    style: theme.textTheme.bodyLarge,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Text(
-                    when,
-                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              amount,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontFeatures: kTabularFigures,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

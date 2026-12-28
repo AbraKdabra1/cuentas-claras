@@ -140,6 +140,14 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
     a meses sin tarjeta, que solo cuenta si la usa. Reglas en §5ac.
 37. **Selector de categorías minimalista** (pedido el 28-dic-2026, fase 34): sin el recuadro fijo a
     un lado. Reglas en §5ad.
+38. **Calendario de pagos con proyección** (pedido el 28-dic-2026, fase 35): qué se cobra cada día y
+    cuánto le quedaría hasta el siguiente cobro. Reglas en §5ae.
+39. **Me deben** (pedido el 28-dic-2026, fase 36): lo que presta, los abonos que recibe y cuánto
+    falta. Reglas en §5af.
+40. **Dividir un ticket** (pedido el 28-dic-2026, fase 37): una compra en varias categorías. Reglas en
+    §5ag.
+41. **Suscripciones** (pedido el 28-dic-2026, fase 38): cuánto suman al mes y al año, y aviso si una
+    subió. Reglas en §5ah.
 
 Las ideas que estaban "fuera de v1" (bloqueo, recordatorio diario, widget, .xlsx, PC y monedas) ya
 se hicieron en las fases 21 a 25 (§12). El 27-dic-2026 Abraham aceptó otras cinco mejoras (fases 27
@@ -1635,6 +1643,129 @@ Reemplaza las dos listas de §5n en la captura y en el editor de fijos (`Categor
 - No cambian las reglas de §5n: abrir otra principal deja la elección pendiente y guardar así dice
   "Elige una subcategoría".
 
+## 5ae. Calendario de pagos con proyección (fase 35; pedido el 28-dic-2026)
+
+Contesta: ¿qué me van a cobrar y cuánto me quedaría cada día? No guarda nada: se calcula
+(`lib/state/calendar.dart`, puro) y se ve en `CalendarScreen`, que se abre con "Ver calendario" al
+final de Próximos pagos de $ y desde "¿Qué quieres hacer?".
+
+**Qué sale en cada día** (de mañana en adelante; lo de hoy ya se registró al abrir):
+- Gastos fijos, apartados fijos, mensualidades y abonos (los mismos de Próximos pagos).
+- Ingresos fijos que se registran solos.
+- El **próximo cobro estimado** (§5f, la misma fecha que dice $) y, después, los días habituales del
+  fijo de cobro manual (no se repite uno a 5 días o menos del estimado).
+- De cada tarjeta configurada: su fecha límite (con lo pendiente o, la del ciclo abierto, lo que
+  lleva) y su corte. Son informativos: esas compras **ya se contaron** como gasto, así que no bajan la
+  proyección. Una fecha límite que ya pasó sin pagarse sale hoy.
+
+**Proyección** ("te quedarían $X"), solo de hoy al día antes del próximo cobro estimado:
+- Hoy = lo del periodo sin contar pendientes (ingresos + lo que pasó − gastos − apartado neto).
+- Cada día resta sus gastos y apartados fijos, mensualidades y abonos, y suma los ingresos fijos que
+  se registran solos. Sin ingresos por llegar, el último día es igual a **Libre** (§5f).
+- Supone que no gasta en nada más y la pantalla lo dice.
+
+**Pantalla:** arriba "Llegas a tu próximo cobro con $X" (o, en rojo, "Te faltarían $X antes de tu
+próximo cobro") y "Si no gastas en nada más · ≈ 30 oct"; si algún día antes queda en negativo, avisa
+cuál. Luego ‹ octubre 2026 › (del mes actual a 12 meses adelante), la cuadrícula (empieza en domingo,
+como el selector de fecha, y sin las semanas que ya pasaron) con lo que se paga cada día, el día de
+cobro en verde y un punto de la tarjeta; en rojo solo los días en que faltaría dinero. Tocar un día lo
+explica abajo: "Te quedarían
+$X" y su lista. El círculo de un pago es el "Ya lo pagué" de Próximos pagos (`PaymentRow`,
+`confirmPayEarly`). Sin periodos, el calendario sale igual, sin proyección.
+
+## 5af. Me deben (fase 36; pedido el 28-dic-2026)
+
+Lo contrario de una deuda con una persona. Prestar **no es un gasto** y que le paguen **no es un
+ingreso**: no cambian ingresos, gastos, % de ahorro ni Análisis. Pero el dinero sí se va y regresa, así
+que cambian lo **libre** y el saldo de la cuenta.
+
+**Esquema v14** (migración en `onUpgrade`, sin borrar nada):
+
+```sql
+CREATE TABLE lendings(                       -- quién le debe
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,                        -- "Juan", "Mi hermana"
+  opening_cents INTEGER NOT NULL DEFAULT 0,  -- lo que ya le debía al anotarlo; no mueve nada
+  opening_date TEXT NOT NULL,
+  due_date TEXT,                             -- cuándo quedó de pagar (opcional)
+  closed INTEGER NOT NULL DEFAULT 0,
+  note TEXT
+);
+CREATE TABLE lending_moves(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lending_id INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  kind TEXT NOT NULL,                        -- 'lend' (presté) | 'collect' (me pagó) | 'forgive' (ya no me lo paga)
+  amount_cents INTEGER NOT NULL,             -- con signo: prestar sube lo que debe; lo demás lo baja
+  account_id INTEGER,                        -- de cuál salió o a cuál entró
+  note TEXT,
+  created_at TEXT NOT NULL
+);
+```
+
+- **Te debe** = lo que ya debía + Σ movimientos (puro, `lib/state/lendings.dart`).
+- **Libre:** prestar lo baja y cobrar lo sube, en el periodo de su fecha (`lentOut`). No, si el dinero
+  salió o entró de una cuenta de ahorro o inversión: ese no era para gastar. Lo dado por perdido no
+  mueve nada (ya se había restado al prestarlo). Cuenta igual en lo que pasa de un periodo a otro y en
+  la proyección de §5ae.
+- **Cuenta:** prestar sale de ella y cobrar entra; viene la principal (§5o).
+- **Anotar** (`LendingEditorSheet`): "¿Quién te debe?", monto y **Se lo presto ahora | Ya me debía**. Lo
+  primero registra el préstamo (fecha y cuenta); lo segundo solo pone el saldo, sin mover lo libre ni
+  cuentas. Opcional: "¿Cuándo quedó de pagarte?" y una nota.
+- **Pantalla de cada persona** (`LendingScreen`): "Te debe $X", cuánto ha pagado y su fecha; **Me pagó**
+  (con lo que falta ya puesto; no acepta de más), **Le presté más**, su historial (tocar uno lo corrige
+  o lo borra), editar y **Ya no me va a pagar** (pone lo que falta en $0 y la cierra). Al pagar todo, se
+  cierra sola y se puede reabrir prestándole más.
+- **Dinero:** banda "Me deben" con cada quien y lo que falta ("quedó de pagar el 15 nov"; en rojo si ya
+  pasó) y "Anotar un préstamo". **No suma** a Tienes ni al neto: es dinero que aún no tiene.
+- **$:** el renglón "Te deben" en Tu dinero solo si alguien le debe.
+- **Aviso** a las 9:00 del día en que quedó de pagar ("Hoy quedó de pagarte Juan: $500"), con el mismo
+  interruptor de los pagos; tocarlo abre su pantalla. También sale en el calendario, sin sumarlo.
+- **Otros:** el respaldo JSON incluye las dos tablas; el CSV y el Excel, sus movimientos (tipo "Me
+  deben") y "Te deben" en Cuentas y deudas; la PC, el total; "Borrar un mes" borra los de ese mes y
+  "Borrar todo", todo. Borrar a una persona borra su historial (lo libre se recalcula) y lo avisa.
+
+## 5ag. Dividir un ticket (fase 37; pedido el 28-dic-2026)
+
+Una compra con cosas de varias categorías: $1,200 en el súper, $200 de medicinas y $150 de ropa.
+
+**Esquema v15:** `ALTER TABLE txns ADD COLUMN split_id INTEGER` (el id de su primera parte; NULL = no se
+dividió). Cada parte es un movimiento normal con la misma fecha, concepto, tipo y cuenta o tarjeta:
+así los totales, presupuestos, Análisis, ciclos de tarjeta, CSV y Excel salen bien sin cambiar nada.
+
+- **Captura:** en un gasto de contado, debajo de la categoría, **Dividir en varias categorías**. El monto
+  sigue siendo el total; se agregan partes (monto y categoría, `SplitPartSheet`) y la categoría
+  principal **se queda con el resto**: "Despensa: $850 (lo que queda)". Las partes deben sumar menos que
+  el total. Tocar una la cambia; la x la quita; sin partes vuelve a ser un gasto normal.
+- No se ofrece a meses, en otra moneda, en un fijo que se repite, ni en un abono a una deuda.
+- **Movimientos:** cada parte es un renglón en su categoría ("Medicinas · de un ticket de $1,200"), para
+  que los filtros y las sumas cuadren. Tocar cualquiera abre el **ticket completo**; borrar una borra
+  todo el ticket y lo dice, con "Deshacer".
+- Las partes no cuentan como gastos frecuentes (§5x). Guardar es una sola transacción
+  (`Repository.saveSplit`).
+
+## 5ah. Suscripciones (fase 38; pedido el 28-dic-2026)
+
+Siguen siendo gastos fijos (§5): se registran solas. Lo nuevo es verlas juntas y enterarse si suben.
+
+**Esquema v16:** `ALTER TABLE recurring ADD COLUMN subscription INTEGER NOT NULL DEFAULT 0`. La migración (y
+restaurar un respaldo de antes) marca los gastos fijos de la categoría Suscripciones y sus
+subcategorías. En el editor de fijos, interruptor **Es una suscripción** (solo gastos): viene encendido
+al elegir una categoría de ese grupo, hasta que se toque.
+
+- **Pantalla** (`SubscriptionsScreen`): "Pagas **$548 al mes**" y "≈ $6,576 al año"; cada una con su
+  frecuencia y próximo cobro, de la más cara a la más barata al mes ("≈ $75 al mes" si no es mensual),
+  y las pausadas aparte. "Agregar suscripción" abre el editor ya listo. Tocar una lo edita.
+- **Subió o bajó** (puro, `lib/state/subscriptions.dart`, `priceChange`): compara lo que cuesta ahora con
+  el último cobro registrado con otro monto, de los últimos 12 meses: "Subió $30 en octubre (antes
+  $219)". Arriba, si aplica: "En el último año subieron $50 al mes".
+- **Cuando sube:** al corregir el monto de un cobro ya registrado, la app pregunta "¿Netflix ahora
+  cuesta $249?" y, si sí, cambia el fijo. Al cambiar el monto en el editor, el mensaje dice cuánto es al
+  año: "Netflix subió $30: $360 más al año". El aviso de un día antes (§5e) agrega "Subió $30 desde el
+  último cobro".
+- **Entradas:** en Fijos, al final de Gastos fijos, "Suscripciones: $548 al mes" (si hay alguna), y en
+  "¿Qué quieres hacer?".
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18
@@ -1697,6 +1828,9 @@ más caro. Gráficas: barras agrupadas ingresos vs gastos por mes; barras apilad
 categoría (7 mayores + "Otras") con lista y %; línea de ahorro acumulado (hasta el mes actual si es
 el año en curso). Tabla compacta mes por mes. Tooltips táctiles con montos completos.
 
+**Calendario de pagos (desde Próximos pagos de Inicio, §5ae):** con cuánto llega al próximo cobro y qué
+se paga cada día.
+
 **¿Qué quieres hacer? (acceso Todo de Inicio, §5w):** todas las funciones con una línea que las
 explica, por grupo y con buscador; tocar una la abre.
 
@@ -1729,7 +1863,7 @@ lib/
   state/     app_state.dart  stats.dart  period_stats.dart  quincena_plan.dart  debts.dart
              card_stats.dart  reminders.dart  accounts.dart  plans.dart
              home_widget_data.dart  pc_page.dart  frequent.dart  compare.dart  goals.dart
-             payoff.dart (plan de deudas)
+             payoff.dart (plan de deudas)  calendar.dart
              (puros salvo app_state)
   ui/        home_shell.dart (PageView de 4 pestañas)  theme.dart
              features.dart (índice de funciones, §5w)
@@ -1737,13 +1871,13 @@ lib/
              screens/ summary ($), movements_hub (Movimientos | Fijos), movements, recurring,
                       money (Dinero), account, analysis + month_view, settings, debts_view
                       (banda), savings, goal, categories, debt_detail, debt_plan, card, afore,
-                      pc, features (¿Qué quieres hacer?)
+                      pc, calendar, features (¿Qué quieres hacer?)
              sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor,
                       card_cycle_sheet, account_editor, transfer_sheet, plan_sheet,
                       afore_editor, goal_editor, debt_pay_sheet
              widgets/ glass, collapsible_section, period_switcher, category_avatar,
                       category_picker, txn_tile, charts, common, payment_source_field,
-                      goal_widgets, lock_gate
+                      goal_widgets, payment_row, lock_gate
 android/…/kotlin/…/  MainActivity.kt (canales)  LibreWidget.kt (widget)
 test/
 ```
@@ -1917,6 +2051,11 @@ varios años son pocos miles) y recarga después de cada cambio.
   desplacen), subcategorías debajo de su renglón y una abierta a la vez, a la vista con el teclado
   abierto, plegado al elegir y "Cambiar", cambio de tipo, en los fijos, letra grande y "reducir
   animaciones".
+- Fase 35: calendario: cada día resta lo suyo y el último es igual a Libre, el ingreso que entra solo,
+  el primer día en que faltaría, el cobro estimado sin repetir el habitual, tarjeta informativa (límite,
+  corte, vencida sale hoy), mensualidades, sin periodos y con el cobro atrasado. Widgets: con cuánto
+  llega, tocar un día, semana en domingo, marcar un pago, otros meses, cuando no alcanza, sin cobros,
+  letra grande.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -2016,6 +2155,10 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 32 | Plan para salir de deudas y pestaña $ sin texto (§5ab): esquema v12 | Pruebas de §8 en verde; migración v11→v12 sin pérdida; va en la siguiente versión |
 | 33 | Compras a meses a la vista en la captura y crédito de Mercado Libre (§5ac): esquema v13 | Pruebas de §8 en verde; migración v12→v13 sin pérdida; va en la siguiente versión |
 | 34 | Selector de categorías en cuadrícula (§5ad) | Pruebas de §8 en verde; release 1.12.0 |
+| 35 | Calendario de pagos con proyección (§5ae) | Pruebas de §8 en verde |
+| 36 | Me deben (§5af): esquema v14 | Pruebas de §8 en verde; migración v13→v14 sin pérdida |
+| 37 | Dividir un ticket en varias categorías (§5ag): esquema v15 | Pruebas de §8 en verde; migración v14→v15 sin pérdida |
+| 38 | Suscripciones (§5ah): esquema v16 | Pruebas de §8 en verde; migración v15→v16 sin pérdida |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.
@@ -2098,15 +2241,16 @@ publicar al final):
 la fase 32, §5ab), y los datos de AFORE de 2027 (el salario mínimo cambia el 1-ene y la UMA el 1-feb:
 actualizar los dos en febrero, §5q).
 
-## 14. Ideas propuestas el 28-dic-2026 (sin aprobar)
+## 14. Ideas propuestas el 28-dic-2026
 
 Abraham pidió comparar la app con otras (YNAB, Wallet, Toshl, Monarch, PocketGuard, Splitwise…) y ver
-qué le falta. Se le propusieron estas; **no hacer ninguna hasta que diga cuáles**:
+qué le falta. El mismo día aprobó las **primeras cuatro**, todas en una sola versión grande (fases 35 a
+38, un commit por fase); las demás, **no hacerlas hasta que las pida**:
 
-1. Calendario de pagos con proyección: cuánto quedaría cada día hasta el siguiente cobro.
-2. "Me deben": dinero que él prestó y los abonos que recibe (hoy solo hay deudas suyas).
-3. Dividir un ticket en varias categorías.
-4. Suscripciones: cuánto suman al mes y al año, y aviso si una subió.
+1. Calendario de pagos con proyección: cuánto quedaría cada día hasta el siguiente cobro (§5ae).
+2. "Me deben": dinero que él prestó y los abonos que recibe (§5af).
+3. Dividir un ticket en varias categorías (§5ag).
+4. Suscripciones: cuánto suman al mes y al año, y aviso si una subió (§5ah).
 5. Evolución del patrimonio (Tienes − Debes) mes por mes.
 6. Foto del ticket y fecha de garantía (hay que decidir si las fotos van en el respaldo).
 7. Leer los avisos de compra del banco en el teléfono y proponer el gasto, sin conexión bancaria.

@@ -3,6 +3,7 @@ import 'package:cuentas_claras/data/models.dart';
 import 'package:cuentas_claras/state/app_state.dart';
 import 'package:cuentas_claras/ui/features.dart';
 import 'package:cuentas_claras/ui/screens/analysis_screen.dart';
+import 'package:cuentas_claras/ui/screens/calendar_screen.dart';
 import 'package:cuentas_claras/ui/screens/categories_screen.dart';
 import 'package:cuentas_claras/ui/screens/debt_plan_screen.dart';
 import 'package:cuentas_claras/ui/screens/features_screen.dart';
@@ -128,6 +129,7 @@ void main() {
         'Compra a meses sin intereses': find.byType(TxnEditorSheet),
         'Compra con tarjeta de crédito': find.byType(TxnEditorSheet),
         'Transferir entre cuentas': find.byType(TransferSheet),
+        'Calendario de pagos': find.byType(CalendarScreen),
         'Pagos fijos': find.byType(RecurringScreen),
         'Agregar un pago fijo': find.byType(RecurringEditorSheet),
         'Apartar para mis pagos de la quincena': find.byType(RecurringScreen),

@@ -23,6 +23,7 @@ import '../data/repository.dart';
 import '../data/update_gateway.dart';
 import '../data/xlsx_report.dart';
 import 'accounts.dart';
+import 'calendar.dart';
 import 'card_stats.dart';
 import 'debts.dart';
 import 'frequent.dart';
@@ -903,6 +904,26 @@ class AppState extends ChangeNotifier {
   Future<void> carryLeftover(Period closed) async {
     await repo.setLeftover(closed.id!, Leftover.carry);
     await reload();
+  }
+
+  /// Los pagos de cada día y lo que quedaría (§5ae), al menos hasta el fin de
+  /// `month`.
+  PaymentCalendar calendarFor(DateTime month) {
+    final summary = periodNow;
+    final end = DateTime.utc(month.year, month.month + 1, 0);
+    final to = summary == null ? end : maxDate(end, summary.nextPayday);
+    return _cached(
+      'calendar-${toYmd(to)}',
+      () => paymentCalendar(
+        today: today,
+        to: to,
+        recurring: _recurring,
+        installments: installmentsBetween(addDays(today, 1), to),
+        summary: summary,
+        cards: [for (final c in configuredCards) cardStatusOf(c)],
+        paydayCents: suggestedPaydayCents,
+      ),
+    );
   }
 
   /// "Ya lo pagué": registra hoy un pago pendiente de un fijo y lo da por

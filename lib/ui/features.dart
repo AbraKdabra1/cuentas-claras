@@ -12,6 +12,7 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import 'backup_actions.dart';
 import 'screens/afore_screen.dart';
+import 'screens/calendar_screen.dart';
 import 'screens/categories_screen.dart';
 import 'screens/debt_plan_screen.dart';
 import 'screens/pc_screen.dart';
@@ -178,6 +179,14 @@ List<Feature> featuresFor(AppState state) {
           unawaited(canTransfer ? showTransferSheet(c) : showAccountEditor(c)),
     ),
     // ------------------------------------------------------- pagos y deudas
+    Feature(
+      FeatureGroup.payments,
+      Icons.calendar_month_rounded,
+      'Calendario de pagos',
+      'Qué se cobra cada día y cuánto te quedaría hasta tu próximo cobro.',
+      words: 'proyeccion fechas mes agenda flujo futuro alcanza vencimientos',
+      open: (c, _) => unawaited(openCalendar(c)),
+    ),
     Feature(
       FeatureGroup.payments,
       Icons.event_repeat_rounded,
