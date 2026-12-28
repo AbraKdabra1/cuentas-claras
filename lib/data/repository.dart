@@ -998,17 +998,15 @@ class Repository {
 
   /// Anota a alguien que le debe. `first` es el préstamo de ahora (sin él, ya
   /// le debía: solo el saldo inicial). Devuelve su id.
-  Future<int> insertLending(Lending l, {LendingMove? first}) =>
-      db.transaction((tx) async {
-        final id = await tx.insert('lendings', l.toMap());
-        if (first != null) {
-          await tx.insert('lending_moves', {
-            ...first.toMap(),
-            'lending_id': id,
-          });
-        }
-        return id;
-      });
+  Future<int> insertLending(Lending l, {LendingMove? first}) => db.transaction((
+    tx,
+  ) async {
+    final id = await tx.insert('lendings', l.toMap());
+    if (first != null) {
+      await tx.insert('lending_moves', {...first.toMap(), 'lending_id': id});
+    }
+    return id;
+  });
 
   Future<void> updateLending(Lending l) =>
       db.update('lendings', l.toMap(), where: 'id = ?', whereArgs: [l.id]);
@@ -1338,6 +1336,8 @@ class Repository {
       if (dbVersion < 5) await applyPeriodsV5(tx, _now());
       // Uno anterior a la v7 agrupa sus categorías como en la migración.
       if (dbVersion < 7) await applyCategoryGroupsV7(tx);
+      // Uno anterior a la v16 no dice cuáles fijos son suscripciones.
+      if (dbVersion < 16) await applySubscriptionsV16(tx);
       // Lo que hay ahora es justo lo de ese respaldo: cuenta como respaldado
       // ese día (si no, el aviso de respaldo saldría en cuanto se restaura).
       final exported = DateTime.tryParse('${snap['exported_at']}');

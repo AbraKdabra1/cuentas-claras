@@ -100,9 +100,9 @@ void main() {
     );
     expect(cats.every((c) => c.budgetCents == null), isTrue);
     expect(
-      cats.where((c) => c.parentId != null).every(
-        (c) => c.kind == TxnKind.expense,
-      ),
+      cats
+          .where((c) => c.parentId != null)
+          .every((c) => c.kind == TxnKind.expense),
       isTrue,
     );
 
@@ -208,6 +208,7 @@ void main() {
             ..remove('foreign_cents')
             ..remove('rate_e4')
             ..remove('goal_id')
+            ..remove('subscription')
             ..remove('split_id'),
       ];
       expect(await rows('txns'), txnsBefore);
@@ -292,7 +293,8 @@ void main() {
     String txnLabel(int cents) => label(
       cats,
       cats.firstWhere(
-        (c) => c.id == txns.firstWhere((t) => t.amountCents == cents).categoryId,
+        (c) =>
+            c.id == txns.firstWhere((t) => t.amountCents == cents).categoryId,
       ),
     );
     expect(txnLabel(124530), 'Hogar › Despensa');

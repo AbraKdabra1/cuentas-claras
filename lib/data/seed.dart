@@ -72,6 +72,9 @@ typedef SeedGroup = ({
   List<String> replaces,
 });
 
+/// La categoría cuyos gastos fijos son suscripciones (§5ah).
+const String kSubscriptionsCategory = 'Suscripciones';
+
 /// Categorías de gastos con subcategorías (pedido el 7-dic-2026, §5n).
 /// Mascotas, Regalos, Deudas y tarjetas y Otros siguen sin subcategorías.
 const List<SeedGroup> kCategoryGroupsV7 = [

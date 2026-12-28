@@ -113,7 +113,8 @@ String _joinAll(List<String> parts) => parts.length == 1
 /// tarjetas configuradas con avisos (vacío = sin avisos de tarjeta);
 /// `dailyAt`, la hora del recordatorio diario en minutos (`null` = sin
 /// recordatorio) y `loggedToday`, si hoy ya se registró algo a mano (entonces
-/// hoy no se recuerda).
+/// hoy no se recuerda). `raises`: cuánto sube en su próximo cobro cada
+/// suscripción que subió, por id de su fijo (§5ah).
 List<Reminder> buildReminders({
   required DateTime now,
   required Iterable<Recurring> recurring,
@@ -124,6 +125,7 @@ List<Reminder> buildReminders({
   Iterable<LendingStatus> lendings = const [],
   int? dailyAt,
   bool loggedToday = false,
+  Map<int, int> raises = const {},
 }) {
   final today = dateOnly(now);
   final until = addDays(today, kReminderHorizonDays);
@@ -150,13 +152,19 @@ List<Reminder> buildReminders({
   }
 
   if (payments) {
-    final byDate = <DateTime, List<({String name, int cents})>>{};
+    final byDate = <DateTime, List<({String name, int cents, int? raise})>>{};
+    final raised = <int>{};
     for (final p in upcomingPayments(recurring, addDays(today, 1), until)) {
       final r = p.recurring;
       if (r.kind != TxnKind.expense || r.frequency == Frequency.weekly) {
         continue;
       }
-      (byDate[p.date] ??= []).add((name: r.name, cents: r.amountCents));
+      (byDate[p.date] ??= []).add((
+        name: r.name,
+        cents: r.amountCents,
+        // Solo en el primer cobro con el precio nuevo.
+        raise: raises[r.id] != null && raised.add(r.id!) ? raises[r.id] : null,
+      ));
     }
     // Abonos de tienda (§5p); las mensualidades se pagan con la tarjeta.
     for (final i in installments) {
@@ -169,6 +177,7 @@ List<Reminder> buildReminders({
             '${i.schedule.plan.isMonthly ? 'mensualidad' : 'abono'} de '
             '${i.schedule.plan.name}',
         cents: i.cents,
+        raise: null,
       ));
     }
     final dates = byDate.keys.toList()..sort();
@@ -181,14 +190,19 @@ List<Reminder> buildReminders({
       if (list.length == 1) {
         final r = list.single;
         title = 'Mañana se cobra ${r.name}: ${formatMoneyShort(r.cents)}';
-        body = 'Se registrará solo en la app.';
+        body = [
+          if (r.raise case final raise?)
+            'Subió ${formatMoneyShort(raise)} desde el último cobro.',
+          'Se registrará solo en la app.',
+        ].join(' ');
       } else {
         final total = list.fold(0, (sum, r) => sum + r.cents);
         title =
             'Mañana se cobran ${list.length} pagos: '
             '${formatMoneyShort(total)}';
         body =
-            '${_joinAll([for (final r in list) '${r.name} ${formatMoneyShort(r.cents)}'])}.';
+            '${_joinAll([for (final r in list) '${r.name} ${formatMoneyShort(r.cents)}'
+                  '${r.raise == null ? '' : ' (subió ${formatMoneyShort(r.raise!)})'}'])}.';
       }
       out.add(Reminder(id: id++, when: when, title: title, body: body));
     }

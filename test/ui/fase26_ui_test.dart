@@ -12,6 +12,7 @@ import 'package:cuentas_claras/ui/screens/movements_screen.dart';
 import 'package:cuentas_claras/ui/screens/recurring_screen.dart';
 import 'package:cuentas_claras/ui/screens/savings_screen.dart';
 import 'package:cuentas_claras/ui/screens/settings_screen.dart';
+import 'package:cuentas_claras/ui/screens/subscriptions_screen.dart';
 import 'package:cuentas_claras/ui/screens/summary_screen.dart';
 import 'package:cuentas_claras/ui/sheets/account_editor.dart';
 import 'package:cuentas_claras/ui/sheets/afore_editor.dart';
@@ -132,6 +133,7 @@ void main() {
         'Transferir entre cuentas': find.byType(TransferSheet),
         'Calendario de pagos': find.byType(CalendarScreen),
         'Dividir un ticket': find.byType(TxnEditorSheet),
+        'Suscripciones': find.byType(SubscriptionsScreen),
         'Presté dinero': find.byType(LendingEditorSheet),
         'Quién me debe': find.byType(MoneyScreen),
         'Pagos fijos': find.byType(RecurringScreen),

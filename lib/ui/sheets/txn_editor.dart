@@ -12,6 +12,7 @@ import '../../core/recurrence.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../../state/frequent.dart';
+import '../../state/subscriptions.dart';
 import '../theme.dart';
 import '../../state/plans.dart';
 import '../widgets/account_widgets.dart';
@@ -44,6 +45,7 @@ Future<void> showTxnEditor(
 }) async {
   final state = AppScope.read(context);
   final messenger = ScaffoldMessenger.of(context);
+  final nav = Navigator.of(context);
   final result = await showGlassSheet<_EditorResult>(
     context: context,
     builder: (_) => TxnEditorSheet(
@@ -60,6 +62,8 @@ Future<void> showTxnEditor(
       return;
     case _Deleted(:final txn):
       deleteTxnWithUndo(messenger, state, txn);
+    case _Saved(:final newPrice?):
+      await _askNewPrice(nav, messenger, state, newPrice);
     case _Saved(:final message, :final undo):
       messenger
         ..hideCurrentSnackBar()
@@ -76,6 +80,48 @@ Future<void> showTxnEditor(
           ),
         );
   }
+}
+
+/// Se corrigió el último cobro de una suscripción (§5ah): ¿es su precio nuevo?
+Future<void> _askNewPrice(
+  NavigatorState nav,
+  ScaffoldMessengerState messenger,
+  AppState state,
+  ({Recurring recurring, int cents}) price,
+) async {
+  final r = price.recurring;
+  final now = formatMoneyShort(price.cents);
+  final change = !nav.mounted
+      ? null
+      : await showDialog<bool>(
+          context: nav.context,
+          builder: (ctx) => AlertDialog(
+            title: Text('¿${r.name} ahora cuesta $now?'),
+            content: Text(
+              'Si cambió de precio, los próximos cobros se registran en $now '
+              'en lugar de ${formatMoneyShort(r.amountCents)}.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Solo esta vez'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Sí, cambió'),
+              ),
+            ],
+          ),
+        );
+  var message = 'Cambios guardados';
+  if (change ?? false) {
+    final updated = r.copyWith(amountCents: price.cents);
+    await state.saveRecurring(updated);
+    message = priceEditedText(r, updated);
+  }
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
 }
 
 /// Borra el movimiento (todo su ticket, si se dividió) y ofrece "Deshacer"
@@ -111,8 +157,12 @@ sealed class _EditorResult {
 }
 
 final class _Saved extends _EditorResult {
-  const _Saved(this.message, {this.undo});
+  const _Saved(this.message, {this.undo, this.newPrice});
   final String message;
+
+  /// Se corrigió el cobro de una suscripción: hay que preguntar si ese es su
+  /// precio nuevo.
+  final ({Recurring recurring, int cents})? newPrice;
 
   /// Registrado con un toque (§5x): se ofrece "Deshacer".
   final Txn? undo;
@@ -742,7 +792,15 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
                   '${formatMonthYear(_date.year, _date.month)}'
             : '${_kind.label} registrado';
       }
-      nav.pop(_Saved(message));
+      final priced = old == null || old.amountCents == pesos || !txn.isExpense
+          ? null
+          : _state.priceToConfirm(txn, pesos);
+      nav.pop(
+        _Saved(
+          message,
+          newPrice: priced == null ? null : (recurring: priced, cents: pesos),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() {

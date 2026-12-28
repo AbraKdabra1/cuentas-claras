@@ -6,6 +6,7 @@ import '../../core/money.dart';
 import '../../core/recurrence.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
+import '../../state/subscriptions.dart';
 import '../theme.dart';
 import '../widgets/account_widgets.dart';
 import '../widgets/category_picker.dart';
@@ -17,16 +18,21 @@ import '../widgets/goal_widgets.dart';
 
 /// Abre el editor de un fijo (nuevo o, con `recurring`, existente) y muestra
 /// el aviso al cerrarse. `draft` es uno nuevo con datos ya puestos (p. ej. el
-/// apartado de una meta, §5aa).
+/// apartado de una meta, §5aa); con `newSubscription`, una suscripción (§5ah).
 Future<void> showRecurringEditor(
   BuildContext context, {
   Recurring? recurring,
   Recurring? draft,
+  bool newSubscription = false,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
   final message = await showGlassSheet<String>(
     context: context,
-    builder: (_) => RecurringEditorSheet(recurring: recurring, draft: draft),
+    builder: (_) => RecurringEditorSheet(
+      recurring: recurring,
+      draft: draft,
+      newSubscription: newSubscription,
+    ),
   );
   if (message == null) return;
   messenger
@@ -37,10 +43,16 @@ Future<void> showRecurringEditor(
 /// Hoja para crear o editar un fijo: nombre, tipo, monto, categoría,
 /// frecuencia, primer pago, fecha de fin opcional, pausar y eliminar.
 class RecurringEditorSheet extends StatefulWidget {
-  const RecurringEditorSheet({super.key, this.recurring, this.draft});
+  const RecurringEditorSheet({
+    super.key,
+    this.recurring,
+    this.draft,
+    this.newSubscription = false,
+  });
 
   final Recurring? recurring;
   final Recurring? draft;
+  final bool newSubscription;
 
   @override
   State<RecurringEditorSheet> createState() => _RecurringEditorSheetState();
@@ -68,6 +80,12 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
   /// quincenal, hasta que se toque el interruptor.
   late bool _manual;
   bool _manualTouched = false;
+
+  /// Es una suscripción (§5ah): solo gastos. Se enciende sola al elegir una
+  /// categoría de Suscripciones, hasta que se toque el interruptor.
+  late bool _subscription =
+      (_old ?? widget.draft)?.subscription ?? widget.newSubscription;
+  late bool _subscriptionTouched = widget.newSubscription;
   late final TextEditingController _name;
   late final TextEditingController _amount;
 
@@ -200,6 +218,16 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
   }
 
   bool get _isManual => _kind == TxnKind.income && _manual;
+  bool get _isSubscription => _kind == TxnKind.expense && _subscription;
+
+  void _pickCategory(int? id) => setState(() {
+    _categoryId = id;
+    _showCategoryError = false;
+    if (_subscriptionTouched || id == null) return;
+    final suggested = _state.isSubscriptionCategory(id);
+    // En uno que ya existe no se apaga sola.
+    if (_isNew || suggested) _subscription = suggested;
+  });
 
   Future<void> _pickStart() async {
     final d = await pickDate(
@@ -291,6 +319,7 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
       accountId: _isCardPurchase ? null : _accountId,
       toAccountId: _kind == TxnKind.saving ? _toAccountId : null,
       goalId: _kind == TxnKind.saving ? _goalId : null,
+      subscription: _isSubscription,
     );
     final nav = Navigator.of(context);
     setState(() {
@@ -313,6 +342,10 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
         message = 'Fijo en pausa';
       } else if (!old.active && _active) {
         message = 'Fijo reactivado';
+      } else if (r.subscription &&
+          r.frequency == old.frequency &&
+          r.amountCents != old.amountCents) {
+        message = priceEditedText(old, r);
       } else {
         message = 'Cambios guardados';
       }
@@ -370,21 +403,28 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: Text(
-            _isNew ? 'Nuevo fijo' : 'Editar fijo',
+            widget.newSubscription
+                ? 'Nueva suscripción'
+                : _isNew
+                ? 'Nuevo fijo'
+                : 'Editar fijo',
             style: theme.textTheme.titleLarge,
           ),
         ),
-        SegmentedButton<TxnKind>(
-          segments: const [
-            ButtonSegment(value: TxnKind.expense, label: Text('Gasto')),
-            ButtonSegment(value: TxnKind.income, label: Text('Ingreso')),
-            ButtonSegment(value: TxnKind.saving, label: Text('Ahorro')),
-          ],
-          selected: {_kind},
-          showSelectedIcon: false,
-          onSelectionChanged: (s) => _setKind(s.first),
-        ),
-        const SizedBox(height: 16),
+        // Una suscripción siempre es un gasto.
+        if (!widget.newSubscription) ...[
+          SegmentedButton<TxnKind>(
+            segments: const [
+              ButtonSegment(value: TxnKind.expense, label: Text('Gasto')),
+              ButtonSegment(value: TxnKind.income, label: Text('Ingreso')),
+              ButtonSegment(value: TxnKind.saving, label: Text('Ahorro')),
+            ],
+            selected: {_kind},
+            showSelectedIcon: false,
+            onSelectionChanged: (s) => _setKind(s.first),
+          ),
+          const SizedBox(height: 16),
+        ],
         TextField(
           key: const ValueKey('recurring-name'),
           controller: _name,
@@ -398,6 +438,8 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
               TxnKind.income => 'Ej. Sueldo, Renta que cobro',
               TxnKind.saving ||
               TxnKind.withdrawal => 'Ej. Ahorro quincenal, Fondo de emergencia',
+              TxnKind.expense when widget.newSubscription =>
+                'Ej. Netflix, Spotify, Gimnasio',
               TxnKind.expense => 'Ej. Renta, Netflix, Teléfono',
             },
             border: const OutlineInputBorder(),
@@ -422,10 +464,10 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
           categories: state.categoriesFor(_kind, including: _categoryId),
           selectedId: _categoryId,
           showError: _showCategoryError,
-          onSelected: (id) => setState(() {
-            _categoryId = id;
-            _showCategoryError = false;
-          }),
+          initialOpenId: widget.newSubscription
+              ? state.subscriptionsCategory?.id
+              : null,
+          onSelected: _pickCategory,
         ),
         if (_kind == TxnKind.expense &&
             state.debts.any((d) => !d.closed || d.id == _debtId)) ...[
@@ -499,6 +541,20 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
               _manualTouched = true;
             }),
           ),
+        if (_kind == TxnKind.expense && !widget.newSubscription)
+          SwitchListTile(
+            key: const ValueKey('recurring-subscription'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Es una suscripción'),
+            subtitle: const Text(
+              'Se suma en Suscripciones y ahí ves si cambió de precio.',
+            ),
+            value: _subscription,
+            onChanged: (v) => setState(() {
+              _subscription = v;
+              _subscriptionTouched = true;
+            }),
+          ),
         if (!_isNew)
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -531,7 +587,13 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
         Expanded(
           child: FilledButton(
             onPressed: _saving ? null : _save,
-            child: Text(_isNew ? 'Guardar fijo' : 'Guardar cambios'),
+            child: Text(
+              widget.newSubscription
+                  ? 'Guardar'
+                  : _isNew
+                  ? 'Guardar fijo'
+                  : 'Guardar cambios',
+            ),
           ),
         ),
       ],

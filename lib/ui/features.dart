@@ -18,6 +18,7 @@ import 'screens/debt_plan_screen.dart';
 import 'screens/pc_screen.dart';
 import 'screens/savings_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/subscriptions_screen.dart';
 import 'sheets/account_editor.dart';
 import 'sheets/afore_editor.dart';
 import 'sheets/debt_editor.dart';
@@ -219,6 +220,14 @@ List<Feature> featuresFor(AppState state) {
       'Captúralo una vez con su frecuencia y olvídate.',
       words: 'nuevo recurrente suscripcion renta automatico',
       open: (c, _) => unawaited(showRecurringEditor(c)),
+    ),
+    Feature(
+      FeatureGroup.payments,
+      Icons.subscriptions_outlined,
+      'Suscripciones',
+      'Cuánto suman al mes y al año, y si alguna subió.',
+      words: 'netflix spotify streaming gimnasio membresias precio aumento',
+      open: (c, _) => unawaited(openSubscriptions(c)),
     ),
     Feature(
       FeatureGroup.payments,

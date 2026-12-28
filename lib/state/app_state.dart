@@ -20,6 +20,7 @@ import '../data/pc_server.dart' show PcFile;
 import '../data/models.dart';
 import '../data/reminder_scheduler.dart';
 import '../data/repository.dart';
+import '../data/seed.dart' show kSubscriptionsCategory;
 import '../data/update_gateway.dart';
 import '../data/xlsx_report.dart';
 import 'accounts.dart';
@@ -37,6 +38,7 @@ import 'plans.dart';
 import 'quincena_plan.dart';
 import 'reminders.dart';
 import 'stats.dart';
+import 'subscriptions.dart';
 import 'txn_filter.dart';
 
 export '../data/lock_gateway.dart' show LockResult;
@@ -593,6 +595,59 @@ class AppState extends ChangeNotifier {
     return created;
   }
 
+  // --------------------------------------------------- suscripciones (§5ah)
+
+  /// Las suscripciones y lo que suman.
+  SubscriptionSummary get subscriptions => _cached(
+    'subscriptions',
+    () => subscriptionSummary(_recurring, _txns, today),
+  );
+
+  Map<int, PriceChange?> get _priceChanges => _cached(
+    'price-changes',
+    () => {
+      for (final r in _recurring)
+        if (r.subscription) r.id!: priceChange(r, _txns, today),
+    },
+  );
+
+  /// Si cambió de precio (§5ah).
+  PriceChange? priceChangeOf(Recurring r) => _priceChanges[r.id];
+
+  /// La principal de las suscripciones, si no la ha renombrado o borrado.
+  Category? get subscriptionsCategory => _categories
+      .where(
+        (c) =>
+            c.kind == TxnKind.expense &&
+            c.parentId == null &&
+            c.name == kSubscriptionsCategory,
+      )
+      .firstOrNull;
+
+  /// Los fijos de esta categoría suelen ser suscripciones.
+  bool isSubscriptionCategory(int? id) {
+    final group = subscriptionsCategory;
+    final c = _categoryById[id];
+    return group != null &&
+        c != null &&
+        (c.id == group.id || c.parentId == group.id);
+  }
+
+  /// La suscripción de este cobro si, tras corregir su monto a `cents`, hay
+  /// que preguntar si ese es su precio nuevo: es su último cobro y el fijo
+  /// aún cuesta otra cosa.
+  Recurring? priceToConfirm(Txn charge, int cents) {
+    final r = charge.recurringId == null
+        ? null
+        : recurringById(charge.recurringId!);
+    if (r == null || !r.subscription || !r.active) return null;
+    if ((r.amountCents - cents).abs() < kPriceNoiseCents) return null;
+    final newer = _txns.any(
+      (t) => t.recurringId == r.id && t.date.isAfter(charge.date),
+    );
+    return newer ? null : r;
+  }
+
   /// Borra un fijo; sus movimientos se conservan salvo que `deleteTxns`.
   Future<void> deleteRecurring(Recurring r, {bool deleteTxns = false}) async {
     await repo.deleteRecurring(r.id!, deleteTxns: deleteTxns);
@@ -614,6 +669,7 @@ class AppState extends ChangeNotifier {
       frequency: frequency,
       day: t.date.day,
       startDate: t.date,
+      subscription: t.isExpense && isSubscriptionCategory(t.categoryId),
       debtId: t.debtId,
       accountId: t.accountId,
       toAccountId: t.toAccountId,
@@ -1101,6 +1157,13 @@ class AppState extends ChangeNotifier {
     lendings: lendingStatuses,
     dailyAt: remindDaily ? dailyReminderMinutes : null,
     loggedToday: loggedToday,
+    raises: {
+      for (final r in subscriptions.active)
+        if (priceChangeOf(r)
+            case (beforeCents: _, :final diffCents, since: null)
+            when diffCents > 0)
+          r.id!: diffCents,
+    },
   );
 
   List<Reminder>? _scheduled;

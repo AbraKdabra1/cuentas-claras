@@ -1758,12 +1758,13 @@ al elegir una categoría de ese grupo, hasta que se toque.
   frecuencia y próximo cobro, de la más cara a la más barata al mes ("≈ $75 al mes" si no es mensual),
   y las pausadas aparte. "Agregar suscripción" abre el editor ya listo. Tocar una lo edita.
 - **Subió o bajó** (puro, `lib/state/subscriptions.dart`, `priceChange`): compara lo que cuesta ahora con
-  el último cobro registrado con otro monto, de los últimos 12 meses: "Subió $30 en octubre (antes
-  $219)". Arriba, si aplica: "En el último año subieron $50 al mes".
-- **Cuando sube:** al corregir el monto de un cobro ya registrado, la app pregunta "¿Netflix ahora
-  cuesta $249?" y, si sí, cambia el fijo. Al cambiar el monto en el editor, el mensaje dice cuánto es al
-  año: "Netflix subió $30: $360 más al año". El aviso de un día antes (§5e) agrega "Subió $30 desde el
-  último cobro".
+  el último cobro registrado con otro monto, de los últimos 13 meses (para alcanzar el cobro pasado de
+  una anual): "Subió $30 en octubre (antes $219)" o, si aún no se cobra así, "Sube $30 en el próximo
+  cobro (antes $219)". Menos de $1 no cuenta. Arriba, si aplica: "En el último año subieron $50 al mes".
+- **Cuando sube:** al corregir el monto de su último cobro registrado, la app pregunta "¿Netflix ahora
+  cuesta $249?" y, si sí, cambia el fijo ("Solo esta vez" no). Al cambiar el monto en el editor, el
+  mensaje dice cuánto es al año: "Netflix subió $30: $360 más al año". El aviso de un día antes (§5e)
+  agrega "Subió $30 desde el último cobro" en el primero con el precio nuevo.
 - **Entradas:** en Fijos, al final de Gastos fijos, "Suscripciones: $548 al mes" (si hay alguna), y en
   "¿Qué quieres hacer?".
 
@@ -1783,6 +1784,7 @@ Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), des
   español); concepto opcional; deuda ligada.
 - Si elige Fijo en un movimiento nuevo: interruptor "Repetir automáticamente" (encendido) y
   frecuencia. Al guardar crea el fijo (empieza en la fecha elegida) y su primer movimiento.
+- En un gasto de contado con la categoría elegida, **Dividir en varias categorías** (§5ag).
 - Al editar: botón Eliminar. Aceptar "1234.5", "1,234.50" o "12,5" como montos válidos.
 
 **Inicio (periodo abierto):** ver §5g. Avisos de respaldo (≥15 movimientos y sin respaldo hace 30
@@ -1801,6 +1803,9 @@ pago ("Cobro manual · próximo: …" en los de cobro manual) y monto, pausados 
 totales mensuales equivalentes (ingresos fijos, gastos fijos, lo que queda para variables). Editor
 con nombre, tipo, monto, categoría, frecuencia, primer pago, fecha de fin opcional, "Cobro manual"
 (ingresos), pausar y eliminar.
+
+**Suscripciones (desde Fijos y el índice de funciones, §5ah):** cuánto suman al mes y al año, y si
+alguna subió.
 
 **Deudas (banda en Fijos, fase 3b):** arriba el total adeudado; por deuda: nombre, tipo, restante
 por cubrir, barra de avance, y según el tipo "faltan N pagos · termina en mayo 2027" o "usado 45 %
@@ -1866,6 +1871,7 @@ lib/
              card_stats.dart  reminders.dart  accounts.dart  plans.dart
              home_widget_data.dart  pc_page.dart  frequent.dart  compare.dart  goals.dart
              payoff.dart (plan de deudas)  calendar.dart  lendings.dart
+             subscriptions.dart
              (puros salvo app_state)
   ui/        home_shell.dart (PageView de 4 pestañas)  theme.dart
              features.dart (índice de funciones, §5w)
@@ -1873,7 +1879,8 @@ lib/
              screens/ summary ($), movements_hub (Movimientos | Fijos), movements, recurring,
                       money (Dinero), account, analysis + month_view, settings, debts_view
                       (banda), savings, goal, categories, debt_detail, debt_plan, card, afore,
-                      pc, calendar, lending (Me deben), features (¿Qué quieres hacer?)
+                      pc, calendar, lending (Me deben), subscriptions,
+                      features (¿Qué quieres hacer?)
              sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor,
                       card_cycle_sheet, account_editor, transfer_sheet, plan_sheet,
                       afore_editor, goal_editor, debt_pay_sheet, lending_editor,
@@ -2068,6 +2075,11 @@ varios años son pocos miles) y recarga después de cada cambio.
   agregar y quitar partes, volver a uno normal), borrar una borra todo y "Deshacer", no son frecuentes,
   con tarjeta suma al corte, respaldo y v14 sin la columna, migración v14→v15. Widgets: pide el total,
   lo que queda, partes de más, tocar cualquiera abre el ticket, cuándo no se ofrece, letra grande.
+- Fase 38: suscripciones: suma al mes y al año por frecuencia, orden, pausadas y terminadas aparte;
+  subió o bajó (en qué mes, aún sin cobrarse, una anual, centavos que no cuentan), cuánto subieron en
+  el año; aviso con lo que subió solo en su primer cobro; el fijo creado desde la captura; respaldo y
+  v15 sin la columna, migración v15→v16. Widgets: agregar, desde Fijos, el interruptor según la
+  categoría, corregir un cobro pregunta por el precio (y no en uno viejo), letra grande.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa

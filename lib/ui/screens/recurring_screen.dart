@@ -17,6 +17,7 @@ import '../widgets/charts.dart';
 import '../widgets/collapsible_section.dart';
 import '../widgets/common.dart';
 import '../widgets/form_fields.dart';
+import 'subscriptions_screen.dart';
 
 /// Fijos (CLAUDE.md §5g; dentro de Movimientos desde la fase 18, §5o):
 /// bandas plegables con la quincena y sus palomitas, los gastos, ingresos y
@@ -61,17 +62,20 @@ class RecurringScreen extends StatelessWidget {
     Widget band(
       String id,
       String title,
-      List<({Recurring r, DateTime? next})> list,
-    ) => CollapsibleSection(
+      List<({Recurring r, DateTime? next})> list, {
+      Widget? last,
+    }) => CollapsibleSection(
       id: id,
       title: title,
       padChild: false,
       child: Column(
         children: [
           for (final e in list) _RecurringTile(recurring: e.r, next: e.next),
+          ?last,
         ],
       ),
     );
+    final subs = state.subscriptions;
 
     return Column(
       children: [
@@ -85,7 +89,24 @@ class RecurringScreen extends StatelessWidget {
               if (expenses.isNotEmpty || savings.isNotEmpty)
                 const _QuincenaBand(),
               if (expenses.isNotEmpty)
-                band(Sections.fixedExpenses, 'Gastos fijos', expenses),
+                band(
+                  Sections.fixedExpenses,
+                  'Gastos fijos',
+                  expenses,
+                  // Cuánto suman y si alguna subió (§5ah).
+                  last: subs.isEmpty
+                      ? null
+                      : ListTile(
+                          key: const ValueKey('open-subscriptions'),
+                          leading: const Icon(Icons.subscriptions_outlined),
+                          title: Text(
+                            'Suscripciones: '
+                            '${formatMoneyShort(subs.monthlyCents)} al mes',
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () => unawaited(openSubscriptions(context)),
+                        ),
+                ),
               if (incomes.isNotEmpty)
                 band(Sections.fixedIncome, 'Ingresos fijos', incomes),
               if (savings.isNotEmpty)

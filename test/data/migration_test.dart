@@ -43,8 +43,10 @@ void main() {
       version: 1,
     );
     expect(await v1.getVersion(), 1);
-    final incomeCount =
-        (await v1.query('categories', where: "kind = 'income'")).length;
+    final incomeCount = (await v1.query(
+      'categories',
+      where: "kind = 'income'",
+    )).length;
     // La primera de la v1 es "Vivienda".
     final catId = (await v1.query('categories', limit: 1)).first['id'];
     await v1.insert('txns', {
@@ -400,7 +402,10 @@ void main() {
     expect(await repo.getAccounts(), isEmpty);
     expect(await repo.getAccountMoves(), isEmpty);
     final txns = await repo.getAllTxns();
-    expect(txns.every((t) => t.accountId == null && t.toAccountId == null), isTrue);
+    expect(
+      txns.every((t) => t.accountId == null && t.toAccountId == null),
+      isTrue,
+    );
     await repo.close();
   });
 
@@ -449,50 +454,52 @@ void main() {
     final card = (await repo.getDebts()).single;
     expect((card.cutDay, card.rateBp, card.catBp), (12, null, null));
     final cycle = (await repo.getCardCycles()).single;
-    expect((cycle.realCents, cycle.minCents, cycle.interestTxnId), (
-      0,
-      null,
-      null,
-    ));
+    expect(
+      (cycle.realCents, cycle.minCents, cycle.interestTxnId),
+      (0, null, null),
+    );
     expect(await repo.getPlans(), isEmpty);
     expect((await repo.getAllTxns()).single.planId, isNull);
     await repo.close();
   });
 
-  test('migrar v9 → v10: los movimientos quedan en pesos, sin moneda', () async {
-    final v9 = await openAppDatabase(
-      factory: databaseFactoryFfi,
-      path: path,
-      version: 9,
-    );
-    final cat = (await v9.query(
-      'categories',
-      where: "name = 'Despensa'",
-    )).first['id'];
-    await v9.insert('txns', {
-      'date': '2026-12-01',
-      'kind': 'expense',
-      'nature': 'variable',
-      'category_id': cat,
-      'amount_cents': 124530,
-      'created_at': '2026-12-01T10:00:00.000',
-    });
-    final before = await totals(v9);
-    await v9.close();
+  test(
+    'migrar v9 → v10: los movimientos quedan en pesos, sin moneda',
+    () async {
+      final v9 = await openAppDatabase(
+        factory: databaseFactoryFfi,
+        path: path,
+        version: 9,
+      );
+      final cat = (await v9.query(
+        'categories',
+        where: "name = 'Despensa'",
+      )).first['id'];
+      await v9.insert('txns', {
+        'date': '2026-12-01',
+        'kind': 'expense',
+        'nature': 'variable',
+        'category_id': cat,
+        'amount_cents': 124530,
+        'created_at': '2026-12-01T10:00:00.000',
+      });
+      final before = await totals(v9);
+      await v9.close();
 
-    final repo = await Repository.open(factory: databaseFactoryFfi, path: path);
-    expect(await repo.db.getVersion(), kDbVersion);
-    expect(await totals(repo.db), before);
-    final t = (await repo.getAllTxns()).single;
-    expect((t.amountCents, t.currency, t.foreignCents, t.rateE4, t.isForeign), (
-      124530,
-      null,
-      null,
-      null,
-      false,
-    ));
-    await repo.close();
-  });
+      final repo = await Repository.open(
+        factory: databaseFactoryFfi,
+        path: path,
+      );
+      expect(await repo.db.getVersion(), kDbVersion);
+      expect(await totals(repo.db), before);
+      final t = (await repo.getAllTxns()).single;
+      expect(
+        (t.amountCents, t.currency, t.foreignCents, t.rateE4, t.isForeign),
+        (124530, null, null, null, false),
+      );
+      await repo.close();
+    },
+  );
 
   test('migrar v10 → v11: sin metas y con los apartados de siempre', () async {
     final v10 = await openAppDatabase(
@@ -655,6 +662,45 @@ void main() {
     expect(await repo.db.getVersion(), kDbVersion);
     expect(await totals(repo.db), before);
     expect((await repo.getAllTxns()).single.splitId, isNull);
+    await repo.close();
+  });
+
+  test('migrar v15 → v16: marca los gastos fijos de Suscripciones', () async {
+    final v15 = await openAppDatabase(
+      factory: databaseFactoryFfi,
+      path: path,
+      version: 15,
+    );
+    Future<Object?> idOf(String name) async => (await v15.query(
+      'categories',
+      where: "name = ? AND kind = 'expense'",
+      whereArgs: [name],
+    )).first['id'];
+    for (final (name, category) in [
+      ('Netflix', 'Streaming'),
+      ('Club', 'Suscripciones'),
+      ('Renta', 'Renta'),
+    ]) {
+      await v15.insert('recurring', {
+        'name': name,
+        'kind': 'expense',
+        'category_id': await idOf(category),
+        'amount_cents': 21900,
+        'frequency': 'monthly',
+        'day': 5,
+        'start_date': '2026-12-05',
+      });
+    }
+    final before = await totals(v15);
+    await v15.close();
+
+    final repo = await Repository.open(factory: databaseFactoryFfi, path: path);
+    expect(await repo.db.getVersion(), kDbVersion);
+    expect(await totals(repo.db), before);
+    expect(
+      {for (final r in await repo.getRecurring()) r.name: r.subscription},
+      {'Netflix': true, 'Club': true, 'Renta': false},
+    );
     await repo.close();
   });
 

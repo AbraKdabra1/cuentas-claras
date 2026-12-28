@@ -162,6 +162,19 @@ int monthlyEquivalent(int amountCents, Frequency frequency) =>
       Frequency.annual => (amountCents / 12).round(),
     };
 
+/// Lo que suma en un año.
+int yearlyEquivalent(int amountCents, Frequency frequency) =>
+    amountCents *
+    switch (frequency) {
+      Frequency.weekly => 52,
+      Frequency.biweekly => 24,
+      Frequency.monthly => 12,
+      Frequency.bimonthly => 6,
+      Frequency.quarterly => 4,
+      Frequency.semiannual => 2,
+      Frequency.annual => 1,
+    };
+
 /// "días 15 y último" o "días 4 y 19": los dos días de una regla quincenal.
 String describeBiweeklyDays(int day) {
   final a = day > 15 ? day - 15 : day;

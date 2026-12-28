@@ -152,6 +152,7 @@ class Recurring {
     this.accountId,
     this.toAccountId,
     this.goalId,
+    this.subscription = false,
   });
 
   final int? id;
@@ -160,6 +161,10 @@ class Recurring {
   final int categoryId;
   final int amountCents;
   final Frequency frequency;
+
+  /// Gasto fijo que es una suscripción (§5ah): se suma con las demás y se
+  /// avisa si sube.
+  final bool subscription;
 
   /// Cuenta de sus movimientos (§5o): a dónde entra un ingreso, de dónde sale
   /// un gasto o un apartado. `null` = la principal al generarse.
@@ -218,6 +223,7 @@ class Recurring {
     int? Function()? accountId,
     int? Function()? toAccountId,
     int? Function()? goalId,
+    bool? subscription,
   }) => Recurring(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -238,6 +244,7 @@ class Recurring {
     accountId: accountId != null ? accountId() : this.accountId,
     toAccountId: toAccountId != null ? toAccountId() : this.toAccountId,
     goalId: goalId != null ? goalId() : this.goalId,
+    subscription: subscription ?? this.subscription,
   );
 
   Map<String, Object?> toMap() => {
@@ -258,6 +265,7 @@ class Recurring {
     'account_id': accountId,
     'to_account_id': toAccountId,
     'goal_id': goalId,
+    'subscription': subscription ? 1 : 0,
   };
 
   factory Recurring.fromMap(Map<String, Object?> m) => Recurring(
@@ -280,6 +288,8 @@ class Recurring {
     accountId: _intOrNull(m['account_id']),
     toAccountId: _intOrNull(m['to_account_id']),
     goalId: _intOrNull(m['goal_id']),
+    // Los de antes de la v16 no lo traen: se marcan al restaurar.
+    subscription: (_intOrNull(m['subscription']) ?? 0) != 0,
   );
 }
 

@@ -22,7 +22,11 @@ class CategoryPicker extends StatefulWidget {
     required this.onSelected,
     this.showError = false,
     this.recentIds = const [],
+    this.initialOpenId,
   });
+
+  /// Principal que sale abierta si aún no hay nada elegido.
+  final int? initialOpenId;
 
   /// Las de un tipo, principales y subcategorías mezcladas.
   final List<Category> categories;
@@ -59,7 +63,10 @@ class _CategoryPickerState extends State<CategoryPicker> {
   @override
   void initState() {
     super.initState();
-    _open = _parentOf(widget.selectedId);
+    _open = widget.selectedId == null
+        ? widget.initialOpenId
+        : _parentOf(widget.selectedId);
+    if (!_byId.containsKey(_open)) _open = null;
     _choosing = !_byId.containsKey(widget.selectedId);
   }
 

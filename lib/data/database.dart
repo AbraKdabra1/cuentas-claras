@@ -8,7 +8,7 @@ const String kDbFileName = 'cuentas_claras.db';
 
 /// Versión actual del esquema. Para cambiarlo: súbela y agrega la migración
 /// correspondiente en [_migrations]; nunca borres ni recrees tablas con datos.
-const int kDbVersion = 15;
+const int kDbVersion = 16;
 
 /// Datos de la v5 (CLAUDE.md §5f): los ingresos fijos quincenales pasan a
 /// cobro manual y, si no hay periodos, el primero empieza en el último
@@ -402,6 +402,11 @@ CREATE TABLE lending_moves(
   ],
   // v15: un ticket dividido en varias categorías (fase 37, §5ag).
   15: ['ALTER TABLE txns ADD COLUMN split_id INTEGER'],
+  // v16: qué gastos fijos son suscripciones (fase 38, §5ah). Después corre
+  // [applySubscriptionsV16].
+  16: [
+    'ALTER TABLE recurring ADD COLUMN subscription INTEGER NOT NULL DEFAULT 0',
+  ],
 };
 
 Future<void> _migrate(
@@ -416,8 +421,19 @@ Future<void> _migrate(
     }
     if (v == 5) await applyPeriodsV5(db, clock());
     if (v == 7) await applyCategoryGroupsV7(db);
+    if (v == 16) await applySubscriptionsV16(db);
   }
 }
+
+/// Marca como suscripción los gastos fijos de la categoría Suscripciones y sus
+/// subcategorías. Lo usan la migración v16 y la restauración de respaldos
+/// viejos.
+Future<void> applySubscriptionsV16(DatabaseExecutor db) => db.execute('''
+UPDATE recurring SET subscription = 1
+WHERE kind = 'expense' AND category_id IN (
+  SELECT c.id FROM categories c LEFT JOIN categories p ON p.id = c.parent_id
+  WHERE '$kSubscriptionsCategory' IN (c.name, p.name)
+)''');
 
 /// Abre (o crea) la base de datos. `factory` y `path` permiten usar
 /// `databaseFactoryFfi` + `inMemoryDatabasePath` en las pruebas; `version`
