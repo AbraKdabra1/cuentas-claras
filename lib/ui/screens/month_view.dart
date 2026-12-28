@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
+import '../../core/dates.dart';
 import '../../core/money.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
+import '../../state/compare.dart';
 import '../../state/stats.dart';
 import '../theme.dart';
 import '../widgets/category_avatar.dart';
@@ -30,9 +32,23 @@ String? projectionText(
       'el mes cerraría en ≈\u00A0${formatMoney(left, withCents: false)}.';
 }
 
+/// "Llevas $600 más que en noviembre a estas alturas." o, de un mes ya
+/// cerrado, "Gastaste $600 menos que en noviembre." (§5z).
+String comparisonText(MonthComparison c) {
+  final month = kMonthNames[c.previousMonth.month - 1];
+  final when = c.soFar ? ' a estas alturas' : '';
+  final verb = c.soFar ? 'Llevas' : 'Gastaste';
+  return switch (c.difference) {
+    0 => '$verb lo mismo que en $month$when.',
+    final d =>
+      '$verb ${formatMoneyShort(d.abs())} ${d > 0 ? 'más' : 'menos'} que en '
+          '$month$when.',
+  };
+}
+
 /// Análisis > Mes (mes seleccionado): el balance con el % de ahorro contra la
-/// meta y, en bandas plegables, en qué se fue (por categoría y por tipo)
-/// (CLAUDE.md §5w).
+/// meta y, en bandas plegables, cómo va contra el mes anterior (§5z) y en qué
+/// se fue (por categoría y por tipo) (CLAUDE.md §5w).
 class MonthView extends StatelessWidget {
   const MonthView({super.key, required this.onShowCategory});
 
@@ -45,6 +61,13 @@ class MonthView extends StatelessWidget {
     final today = state.today;
     final m = state.month;
     final summary = monthSummary(state.txns, m.year, m.month);
+    final comparison = compareMonth(
+      state.txns,
+      state.categoryById,
+      today: today,
+      year: m.year,
+      month: m.month,
+    );
     final pending = pendingFixedInMonth(
       state.recurring,
       today,
@@ -68,6 +91,17 @@ class MonthView extends StatelessWidget {
                   futureMonth: m.isAfter(today),
                 ),
               ),
+              if (comparison != null)
+                CollapsibleSection(
+                  id: Sections.monthCompare,
+                  title:
+                      'Comparado con '
+                      '${kMonthNames[comparison.previousMonth.month - 1]}',
+                  child: _ComparisonBand(
+                    comparison: comparison,
+                    onShow: onShowCategory,
+                  ),
+                ),
               CollapsibleSection(
                 id: Sections.monthByCategory,
                 title: 'Por categoría',
@@ -236,6 +270,109 @@ class _MainCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Cuánto más o menos que el mes anterior y las categorías donde más cambió.
+/// Gastar más no es un error: sin rojo (§5w), solo una flecha.
+class _ComparisonBand extends StatelessWidget {
+  const _ComparisonBand({required this.comparison, required this.onShow});
+
+  final MonthComparison comparison;
+  final ValueChanged<int> onShow;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final c = comparison;
+    final small = theme.textTheme.bodySmall?.copyWith(color: muted);
+
+    Widget row(CategoryChange x) {
+      final diff = x.current - x.previous;
+      return InkWell(
+        onTap: () => onShow(x.category.id!),
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: [
+              CategoryAvatar(category: x.category, size: 32),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      x.category.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyLarge,
+                    ),
+                    Text(
+                      '${formatMoneyShort(x.current)}, antes '
+                      '${formatMoneyShort(x.previous)}',
+                      style: small,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                flex: 2,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        diff > 0
+                            ? Icons.arrow_upward_rounded
+                            : Icons.arrow_downward_rounded,
+                        size: 16,
+                        color: muted,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${formatMoneyShort(diff.abs())} '
+                        '${diff > 0 ? 'más' : 'menos'}',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontFeatures: kTabularFigures,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(comparisonText(c), style: theme.textTheme.bodyLarge),
+        if (c.average case final average?)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              'Tu promedio de $kAverageMonths meses'
+              '${c.soFar ? ' a estas alturas' : ''}: '
+              '${formatMoneyShort((average / 100).round() * 100)}',
+              style: small,
+            ),
+          ),
+        if (c.changes.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text('Donde más cambió', style: theme.textTheme.labelLarge),
+          for (final x in c.changes) row(x),
+        ],
+      ],
     );
   }
 }

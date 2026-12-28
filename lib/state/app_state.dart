@@ -2143,6 +2143,7 @@ abstract final class Sections {
   static const aforeMonthly = 'afore_mes';
   static const aforeWhatIf = 'afore_mas';
   static const aforeData = 'afore_datos';
+  static const monthCompare = 'mes_comparado';
   static const monthByNature = 'mes_tipo';
   static const monthByCategory = 'mes_categorias';
   static const cardPurchases = 'tarjeta_compras';

@@ -126,6 +126,8 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
     §5x.
 30. **Respaldo fuera del teléfono** (pedido el 27-dic-2026, fase 28): mandarlo a Huawei Drive, al
     correo o a donde sea con la hoja "Compartir". Reglas en §5y.
+31. **Comparar con meses anteriores** (pedido el 27-dic-2026, fase 29): "Llevas $600 más que en
+    noviembre a estas alturas" y en qué categorías. Reglas en §5z.
 
 Las ideas que estaban "fuera de v1" (bloqueo, recordatorio diario, widget, .xlsx, PC y monedas) ya
 se hicieron en las fases 21 a 25 (§12). El 27-dic-2026 Abraham aceptó otras cinco mejoras (fases 27
@@ -1422,6 +1424,23 @@ nube pediría cuenta y contraseña dentro de la app o servicios de Google: no se
   `cacheDir/share` (borra los de días anteriores) y lo presta con el `FileProvider` de las
   actualizaciones (`ACTION_SEND` con permiso de lectura). Sin permisos ni paquetes nuevos.
 
+## 5z. Comparar con meses anteriores (fase 29; pedido el 27-dic-2026)
+
+Banda **"Comparado con noviembre"** en Análisis > Mes, entre el balance y "Por categoría". Puro en
+`lib/state/compare.dart` (`compareMonth`):
+
+- **Mes en curso:** cuenta los gastos de los dos meses **hasta el día de hoy** ("Llevas $600 más que
+  en noviembre a estas alturas."). El último día del mes, y en los meses cerrados, los dos completos
+  ("Gastaste $4,190 menos que en noviembre."). Si el anterior es más corto, va completo.
+- **Donde más cambió:** hasta 3 categorías principales (con lo de sus subcategorías) que cambiaron $50
+  o más, de mayor a menor: "Comida · $1,900, antes $1,300 · $600 más" con una flecha. Sin rojo: gastar
+  más que antes no es por sí mismo un error (§5w). Tocar una abre sus movimientos.
+- **Tu promedio de 3 meses** (hasta el mismo día), si hay tres completos.
+- **Cuándo no sale:** en meses futuros, sin gastos en ninguno de los dos, o si el mes anterior no se
+  anotó completo: el primer movimiento anotado a mano (los que registran solos los fijos con fechas
+  pasadas no cuentan) debe ser del día 5 o antes. Así el mes en que empezó a usar la app no parece
+  barato.
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18
@@ -1469,6 +1488,7 @@ archivadas; pantalla de cada cuenta con su historial, Transferir y Actualizar sa
 
 **Análisis > Mes (mes seleccionado, ‹ octubre 2026 ›, tocar el mes abre un selector de mes/año;
 lo que antes estaba en Inicio):**
+- "Comparado con …": cuánto más o menos que el mes anterior y en qué (§5z).
 - Tarjeta del mes: Disponible (ingresos − gastos), ingresos, gastos, barra de "has gastado el X %
   de lo que entró", % de ahorro contra la meta (20 % por defecto, editable).
 - En el mes actual: "Faltan fijos por $X; al cerrar el mes quedarían $Y".
@@ -1512,7 +1532,8 @@ lib/
              update_gateway.dart  lock_gateway.dart  home_widget_gateway.dart
   state/     app_state.dart  stats.dart  period_stats.dart  quincena_plan.dart  debts.dart
              card_stats.dart  reminders.dart  accounts.dart  plans.dart
-             home_widget_data.dart  pc_page.dart  frequent.dart  (puros salvo app_state)
+             home_widget_data.dart  pc_page.dart  frequent.dart  compare.dart  (puros salvo
+             app_state)
   ui/        home_shell.dart (PageView de 4 pestañas)  theme.dart
              features.dart (índice de funciones, §5w)
              backup_actions.dart  update_actions.dart  reset_actions.dart
@@ -1670,6 +1691,8 @@ varios años son pocos miles) y recarga después de cada cambio.
   gastos.
 - Fase 28: enviar el respaldo (archivo completo que se puede restaurar, se anota solo si dice que
   quedó, si falla lo dice); el aviso de Inicio; descargarlo desde la PC cuenta.
+- Fase 29: comparación hasta el mismo día, último día y meses cerrados completos, enero contra
+  diciembre, febrero corto, sin mes anterior completo, promedio de 3 meses, las 3 categorías.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -1762,6 +1785,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 26 | Interfaz más sencilla (§5w): accesos en $, índice de funciones, filtros con los totales, Dinero en renglones, Análisis plegado, Ajustes en páginas, color solo para avisar | Pruebas de §8 en verde; ninguna función menos; va en la 1.9.0 |
 | 27 | Buscar en todo el historial y gastos frecuentes (§5x) | Pruebas de §8 en verde |
 | 28 | Respaldo fuera del teléfono con "Compartir" (§5y) | Pruebas de §8 en verde; APK compilado; Abraham lo prueba en su Huawei |
+| 29 | Comparar con meses anteriores en Análisis (§5z) | Pruebas de §8 en verde |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.
@@ -1836,7 +1860,7 @@ publicar al final):
 |---|---|
 | 27 | Buscar en todo el historial y gastos frecuentes en un toque (§5x) |
 | 28 | Respaldo fuera del teléfono (§5y) |
-| 29 | Comparar con meses anteriores ("Llevas $600 más en Comida que el mes pasado a estas alturas") |
+| 29 | Comparar con meses anteriores (§5z) |
 | 30 | Metas de ahorro con nombre y fecha ("Viaje: llevas $8,000 de $20,000; aparta $1,500 por quincena") |
 | 31 | Revisión final (claro, oscuro, letra grande, migración, compilar) y publicación |
 

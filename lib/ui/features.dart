@@ -247,6 +247,14 @@ List<Feature> featuresFor(AppState state) {
     ),
     Feature(
       FeatureGroup.insight,
+      Icons.compare_arrows_rounded,
+      'Comparar con el mes pasado',
+      'En qué gastas más o menos que antes a estas alturas. Está en Análisis.',
+      words: 'comparacion anterior diferencia promedio',
+      open: (_, goTo) => goTo(HomePlace.analysis),
+    ),
+    Feature(
+      FeatureGroup.insight,
       Icons.search_rounded,
       'Buscar un movimiento',
       'En todo tu historial: concepto, categoría, cuenta o monto.',

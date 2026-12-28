@@ -135,6 +135,7 @@ void main() {
         'Mis ahorros': find.byType(SavingsScreen),
         'Mi AFORE': find.byType(AforeEditorSheet),
         'Análisis del mes y del año': find.byType(AnalysisScreen),
+        'Comparar con el mes pasado': find.byType(AnalysisScreen),
         'Buscar un movimiento': find.byKey(const ValueKey('movements-search')),
         'Categorías y presupuestos': find.byType(CategoriesScreen),
         'Meta de ahorro': find.byType(Slider),
