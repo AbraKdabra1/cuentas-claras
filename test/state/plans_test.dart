@@ -86,6 +86,23 @@ void main() {
         ),
         [d(2026, 11, 12), d(2026, 12, 12), d(2027, 1, 12)],
       );
+      // Una compra vieja no se salta los cortes de antes del primer ciclo
+      // guardado.
+      expect(
+        installmentCuts(
+          purchase: d(2026, 8, 1),
+          cutDay: 12,
+          cuts: [d(2026, 10, 12), d(2026, 11, 12)],
+          n: 5,
+        ),
+        [
+          d(2026, 8, 12),
+          d(2026, 9, 12),
+          d(2026, 10, 12),
+          d(2026, 11, 12),
+          d(2026, 12, 12),
+        ],
+      );
       // Día 31: topado al último día del mes.
       expect(
         installmentCuts(purchase: d(2027, 1, 31), cutDay: 31, cuts: [], n: 3),
@@ -297,7 +314,7 @@ void main() {
         ),
       );
       final store = s.debtById(storeId)!;
-      expect(debtProgressText(s.statusOf(store)), 'Sin abonos pendientes');
+      expect(debtProgressText(s.statusOf(store)), 'No debes nada');
       // Compra de antes del saldo inicial: cuenta igual (§5p).
       final created = await s.addPlan(
         Plan(

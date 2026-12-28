@@ -1706,8 +1706,8 @@ class AppState extends ChangeNotifier {
 
   /// Registra una compra a meses o a abonos y, si ya vencieron, sus
   /// primeras mensualidades. Devuelve cuántas registró de una vez.
-  Future<int> addPlan(Plan p) async {
-    await repo.insertPlan(p);
+  Future<int> addPlan(Plan p, {Txn? replacing}) async {
+    await repo.insertPlan(p, replacingTxn: replacing?.id);
     final created = await repo.generateDue(today);
     await reload();
     return created;
@@ -1737,6 +1737,33 @@ class AppState extends ChangeNotifier {
           (!d.closed || d.id == including))
         d,
   ];
+
+  /// Las fechas que tendría una compra que aún no se guarda (§5ac).
+  PlanSchedule previewPlan(Plan p) =>
+      planSchedules(plans: [p], debts: _debts, cycles: _cardCycles).single;
+
+  /// Con qué se suele comprar a meses (§5ac): lo de la última compra o, si no
+  /// hay, la primera tarjeta o crédito; `null` si no hay ninguno.
+  Debt? get usualCredit {
+    final credits = creditDebts();
+    Plan? last;
+    for (final p in _plans) {
+      if (!credits.any((d) => d.id == p.debtId)) continue;
+      if (last == null || p.createdAt.isAfter(last.createdAt)) last = p;
+    }
+    return last == null ? credits.firstOrNull : debtById(last.debtId);
+  }
+
+  /// Cada cuándo se paga lo que se compra con un crédito: como la última vez;
+  /// si no se ha usado, cada mes.
+  Frequency storeFrequencyOf(int debtId) {
+    Plan? last;
+    for (final p in _plans) {
+      if (p.debtId != debtId || p.frequency == null) continue;
+      if (last == null || p.createdAt.isAfter(last.createdAt)) last = p;
+    }
+    return last?.frequency ?? Frequency.monthly;
+  }
 
   // ------------------------------------------------ tarjeta de crédito (§5h)
 

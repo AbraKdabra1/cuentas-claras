@@ -125,13 +125,15 @@ void main() {
         'Registrar otro ingreso': find.byType(TxnEditorSheet),
         'Apartar para mi ahorro': find.byType(TxnEditorSheet),
         'Retirar de mi ahorro': find.byType(TxnEditorSheet),
-        'Compra con tarjeta o a meses': find.byType(TxnEditorSheet),
+        'Compra a meses sin intereses': find.byType(TxnEditorSheet),
+        'Compra con tarjeta de crédito': find.byType(TxnEditorSheet),
         'Transferir entre cuentas': find.byType(TransferSheet),
         'Pagos fijos': find.byType(RecurringScreen),
         'Agregar un pago fijo': find.byType(RecurringEditorSheet),
         'Apartar para mis pagos de la quincena': find.byType(RecurringScreen),
         'Mis tarjetas y deudas': find.byType(MoneyScreen),
         'Plan para salir de deudas': find.byType(DebtPlanScreen),
+        'Crédito de Mercado Libre o de tienda': find.byType(DebtEditorSheet),
         'Agregar una tarjeta o deuda': find.byType(DebtEditorSheet),
         'Mis cuentas': find.byType(MoneyScreen),
         'Agregar una cuenta': find.byType(AccountEditorSheet),
@@ -172,9 +174,17 @@ void main() {
             expect(captureKind(tester), TxnKind.saving);
           case 'Retirar de mi ahorro':
             expect(captureKind(tester), TxnKind.withdrawal);
-          case 'Compra con tarjeta o a meses':
+          case 'Compra a meses sin intereses':
             expect(textIn(TxnEditorSheet, 'BBVA Azul'), findsOneWidget);
-            expect(textIn(TxnEditorSheet, 'A meses'), findsOneWidget);
+            expect(textIn(TxnEditorSheet, '¿A cuántos meses?'), findsOneWidget);
+          case 'Compra con tarjeta de crédito':
+            expect(textIn(TxnEditorSheet, 'BBVA Azul'), findsOneWidget);
+            expect(textIn(TxnEditorSheet, '¿A cuántos meses?'), findsNothing);
+          case 'Crédito de Mercado Libre o de tienda':
+            expect(
+              textIn(DebtEditorSheet, 'Tu línea de crédito (opcional)'),
+              findsOneWidget,
+            );
         }
       }
       expect(share.sent, hasLength(1));
@@ -194,8 +204,8 @@ void main() {
       expect(find.byType(AccountEditorSheet), findsOneWidget);
 
       await openFeatures(tester);
-      await searchFeature(tester, 'a meses');
-      await tapAndSettle(tester, inFeatures('Compra con tarjeta o a meses'));
+      await searchFeature(tester, 'compra con tarjeta');
+      await tapAndSettle(tester, inFeatures('Compra con tarjeta de crédito'));
       expect(find.byType(DebtEditorSheet), findsOneWidget);
     });
   });

@@ -17,33 +17,48 @@ import '../widgets/form_fields.dart';
 import '../widgets/glass.dart';
 import 'card_cycle_sheet.dart' show readAmountOrZero;
 
+typedef _DebtResult = ({String message, bool deleted, int? id});
+
 /// Abre el editor de una deuda (nueva o existente). Devuelve `true` si se
 /// eliminó, para que quien la abrió (el detalle) se cierre.
-Future<bool> showDebtEditor(BuildContext context, {Debt? debt}) async {
+Future<bool> showDebtEditor(BuildContext context, {Debt? debt}) async =>
+    (await _openEditor(context, DebtEditorSheet(debt: debt)))?.deleted ?? false;
+
+/// Agrega una tarjeta o un crédito sin salir de lo que se hacía (§5ac) y
+/// devuelve su id, o `null` si se canceló.
+Future<int?> showNewDebt(BuildContext context, DebtType type) async =>
+    (await _openEditor(context, DebtEditorSheet(initialType: type)))?.id;
+
+Future<_DebtResult?> _openEditor(
+  BuildContext context,
+  DebtEditorSheet sheet,
+) async {
   final messenger = ScaffoldMessenger.of(context);
-  final result = await showGlassSheet<({String message, bool deleted})>(
+  final result = await showGlassSheet<_DebtResult>(
     context: context,
-    builder: (_) => DebtEditorSheet(debt: debt),
+    builder: (_) => sheet,
   );
-  if (result == null) return false;
+  if (result == null) return null;
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(result.message)));
-  return result.deleted;
+  return result;
 }
 
 String _typeHelp(DebtType t) => switch (t) {
   DebtType.loan =>
     'Moto, auto, préstamo personal o de nómina: un total que baja con cada '
         'pago.',
-  DebtType.msi => 'Una compra a meses: refrigerador, celular, pantalla…',
+  DebtType.msi =>
+    'Una compra a meses que pagas aparte. Si fue con tu tarjeta o con un '
+        'crédito, mejor regístrala con "+ Gasto" y "A meses".',
   DebtType.card =>
     'Bancarias y departamentales con corte y fecha límite (Liverpool, '
         'Palacio): el saldo sube con tus compras y baja con tus pagos.',
   DebtType.person => 'Lo que le debes a alguien, sin intereses ni plazos.',
   DebtType.store =>
-    'Coppel y parecidas: cada compra se paga en abonos fijos. Agrega las '
-        'compras desde su pantalla o al registrar un gasto.',
+    'Mercado Libre, Coppel y parecidas. No debes nada hasta que lo uses: '
+        'cada compra se paga a meses o en abonos.',
 };
 
 String _amountLabel(DebtType t, {required bool isNew}) {
@@ -60,18 +75,29 @@ String _amountLabel(DebtType t, {required bool isNew}) {
   };
 }
 
+/// Cómo se llama lo que se agrega: una tarjeta o un crédito sin usar no son
+/// una deuda.
+String _noun(DebtType t) => switch (t) {
+  DebtType.card => 'tarjeta',
+  DebtType.store => 'crédito',
+  _ => 'deuda',
+};
+
 String _nameHint(DebtType t) => switch (t) {
   DebtType.loan => 'Ej. Moto, Préstamo de nómina',
   DebtType.msi => 'Ej. Refrigerador',
   DebtType.card => 'Ej. BBVA Azul, Liverpool',
   DebtType.person => 'Ej. Tío Juan',
-  DebtType.store => 'Ej. Coppel',
+  DebtType.store => 'Ej. Mercado Libre, Coppel',
 };
 
 class DebtEditorSheet extends StatefulWidget {
-  const DebtEditorSheet({super.key, this.debt});
+  const DebtEditorSheet({super.key, this.debt, this.initialType});
 
   final Debt? debt;
+
+  /// Tipo con el que empieza una nueva.
+  final DebtType? initialType;
 
   @override
   State<DebtEditorSheet> createState() => _DebtEditorSheetState();
@@ -126,7 +152,7 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
     super.initState();
     final d = _old;
     final today = _state.today;
-    _type = d?.type ?? DebtType.loan;
+    _type = d?.type ?? widget.initialType ?? DebtType.loan;
     _openingDate = d?.openingDate ?? today;
     _name = TextEditingController(text: d?.name ?? '');
     _amount = TextEditingController(
@@ -169,6 +195,9 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
   }
 
   bool get _isCard => _type == DebtType.card;
+
+  /// Tarjeta o línea de crédito: tiene límite.
+  bool get _hasLimit => _type.isCredit;
   bool get _hasRate => _isCard || _type == DebtType.loan;
 
   /// Sin saldo inicial vale $0: tarjeta (compras sin registrar) y tienda.
@@ -268,8 +297,7 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
     final lastReal = readAmountOrZero(_lastReal.text);
     final limitText = _limit.text.trim();
     final limit = limitText.isEmpty ? null : parseMoney(limitText);
-    final limitError =
-        _type == DebtType.card && limitText.isNotEmpty && limit == null
+    final limitError = _hasLimit && limitText.isNotEmpty && limit == null
         ? 'Límite no válido'
         : null;
     final plan = _showPlan && _withPlan ? _planPreview : null;
@@ -308,7 +336,7 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
       // Al configurar la tarjeta, sus compras sin registrar son de este ciclo.
       openingDate: lastCut != null ? _state.today : _openingDate,
       installments: old?.installments ?? plan?.count,
-      limitCents: _isCard ? limit : null,
+      limitCents: _hasLimit ? limit : null,
       closed: old?.closed ?? false,
       note: old?.note,
       cutDay: cutDay,
@@ -329,7 +357,7 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
       _saveError = null;
     });
     try {
-      await _state.saveDebt(
+      final id = await _state.saveDebt(
         debt,
         plan: plan == null
             ? null
@@ -346,8 +374,13 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
             ? 'Cambios guardados'
             : plan != null
             ? 'Deuda registrada con su pago fijo'
+            : _type == DebtType.card
+            ? 'Tarjeta agregada'
+            : _type == DebtType.store
+            ? 'Crédito agregado'
             : 'Deuda registrada',
         deleted: false,
+        id: id,
       ));
     } catch (e) {
       if (!mounted) return;
@@ -392,7 +425,7 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
     setState(() => _saving = true);
     try {
       await _state.deleteDebt(d);
-      nav.pop((message: 'Deuda eliminada', deleted: true));
+      nav.pop((message: 'Deuda eliminada', deleted: true, id: null));
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -418,7 +451,11 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: Text(
-            _isNew ? 'Nueva deuda' : 'Editar deuda',
+            !_isNew
+                ? 'Editar ${_noun(_type)}'
+                : _type == DebtType.store
+                ? 'Nuevo crédito'
+                : 'Nueva ${_noun(_type)}',
             style: theme.textTheme.titleLarge,
           ),
         ),
@@ -442,7 +479,9 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
             children: [
               DebtAvatar(type: _type, size: 32),
               const SizedBox(width: 8),
-              Text(_type.label, style: theme.textTheme.titleSmall),
+              Flexible(
+                child: Text(_type.label, style: theme.textTheme.titleSmall),
+              ),
             ],
           ),
         Padding(
@@ -465,6 +504,19 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
           ),
           onChanged: (_) => setState(() => _nameError = null),
         ),
+        // Lo primero de una línea de crédito es de cuánto es (§5ac).
+        if (_type == DebtType.store) ...[
+          const SizedBox(height: 16),
+          _limitField('Tu línea de crédito (opcional)'),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Cuánto te presta como máximo: así ves cuánto te queda '
+              'disponible.',
+              style: muted,
+            ),
+          ),
+        ],
         SectionLabel(_amountLabel(_type, isNew: _isNew)),
         AmountField(
           key: const ValueKey('debt-amount'),
@@ -479,6 +531,17 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
             child: Text(
               'No es el saldo de tu estado de cuenta: solo lo que compraste en '
               'este ciclo y no registraste en la app. No cuenta como gasto.',
+              style: muted,
+            ),
+          )
+        else if (_type == DebtType.store &&
+            _isNew &&
+            _amount.text.trim().isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Si ya traes compras a meses, mejor déjalo vacío y agrégalas '
+              'una por una con su fecha: la app sabe cuántas faltan.',
               style: muted,
             ),
           )
@@ -606,12 +669,26 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
         Expanded(
           child: FilledButton(
             onPressed: _saving ? null : _save,
-            child: Text(_isNew ? 'Guardar deuda' : 'Guardar cambios'),
+            child: Text(_isNew ? 'Guardar ${_noun(_type)}' : 'Guardar cambios'),
           ),
         ),
       ],
     );
   }
+
+  Widget _limitField(String label) => TextField(
+    key: const ValueKey('debt-limit'),
+    controller: _limit,
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))],
+    decoration: InputDecoration(
+      labelText: label,
+      prefixText: r'$ ',
+      border: const OutlineInputBorder(),
+      errorText: _limitError,
+    ),
+    onChanged: (_) => setState(() => _limitError = null),
+  );
 
   /// Límite, día de corte, días para pagar y, si se configura por primera
   /// vez, el último estado de cuenta (§5h).
@@ -628,19 +705,7 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
     });
     return [
       const SizedBox(height: 16),
-      TextField(
-        key: const ValueKey('debt-limit'),
-        controller: _limit,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))],
-        decoration: InputDecoration(
-          labelText: 'Límite de crédito (opcional)',
-          prefixText: r'$ ',
-          border: const OutlineInputBorder(),
-          errorText: _limitError,
-        ),
-        onChanged: (_) => setState(() => _limitError = null),
-      ),
+      _limitField('Límite de crédito (opcional)'),
       const SizedBox(height: 12),
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,

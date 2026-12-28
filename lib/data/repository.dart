@@ -529,7 +529,15 @@ class Repository {
     return rows.map(Plan.fromMap).toList();
   }
 
-  Future<int> insertPlan(Plan p) => db.insert('plans', p.toMap());
+  /// Guarda una compra a meses o a abonos. Con `replacingTxn`, quita el gasto
+  /// de contado que se cambió a meses (§5ac).
+  Future<int> insertPlan(Plan p, {int? replacingTxn}) =>
+      db.transaction((tx) async {
+        if (replacingTxn != null) {
+          await tx.delete('txns', where: 'id = ?', whereArgs: [replacingTxn]);
+        }
+        return tx.insert('plans', p.toMap());
+      });
 
   Future<void> updatePlan(Plan p) =>
       db.update('plans', p.toMap(), where: 'id = ?', whereArgs: [p.id]);

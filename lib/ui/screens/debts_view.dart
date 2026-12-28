@@ -153,9 +153,11 @@ class DebtTile extends StatelessWidget {
     final todo = d.isConfiguredCard && !d.closed
         ? cardTodoText(state.cardStatusOf(d), state.today)
         : (text: debtProgressText(status), late: false);
-    // Sin límite no hay barra en una tarjeta.
+    // Sin límite no hay barra en una tarjeta, ni en un crédito sin usar.
     final hasBar =
-        !d.closed && (d.type != DebtType.card || status.limitUsage != null);
+        !d.closed &&
+        (d.type != DebtType.card || status.limitUsage != null) &&
+        (d.type != DebtType.store || !status.isPaidOff);
     final tile = InkWell(
       onTap: () => openDebtDetail(context, d),
       child: Padding(

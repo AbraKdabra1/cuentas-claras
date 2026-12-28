@@ -505,8 +505,9 @@ enum DebtType {
   card('card', 'Tarjeta de crédito'),
   person('person', 'Deuda con persona'),
 
-  /// Coppel y parecidas: cada compra se paga en abonos fijos (§5p).
-  store('store', 'Crédito de tienda');
+  /// Línea de crédito de Mercado Libre, Coppel y parecidas: cada compra se
+  /// paga a meses o en abonos, y sin compras no se debe nada (§5p, §5ac).
+  store('store', 'Crédito de tienda o app');
 
   const DebtType(this.code, this.label);
   final String code;
@@ -751,6 +752,7 @@ class Plan {
     this.firstDate,
     this.accountId,
     this.generated = 0,
+    this.prior = 0,
     this.note,
     required this.createdAt,
   });
@@ -782,11 +784,27 @@ class Plan {
 
   /// Cuántas mensualidades o abonos ya se registraron.
   final int generated;
+
+  /// De esas, cuántas ya se habían pagado antes de anotar la compra: no
+  /// tienen gasto (§5ac).
+  final int prior;
   final String? note;
   final DateTime createdAt;
 
-  /// Es a abonos en una tienda (tiene frecuencia propia).
+  /// Es de un crédito de tienda o app (tiene fechas propias, no cortes).
   bool get isStore => frequency != null;
+
+  /// Se paga cada mes: sus pagos se llaman mensualidades, no abonos.
+  bool get isMonthly => frequency == null || frequency == Frequency.monthly;
+
+  /// Lo que ya se había pagado antes de anotarla.
+  int get priorCents {
+    var sum = 0;
+    for (var k = 0; k < prior && k < installments; k++) {
+      sum += installmentCents(k);
+    }
+    return sum;
+  }
 
   /// Monto de la mensualidad o abono `index` (desde 0): total ÷ número,
   /// redondeado hacia arriba al centavo; el último es lo que falta.
@@ -806,6 +824,25 @@ class Plan {
     return sum;
   }
 
+  /// La misma compra con sus primeros `count` pagos ya hechos: no se anotan
+  /// como gasto (§5ac).
+  Plan withPrior(int count) => Plan(
+    id: id,
+    debtId: debtId,
+    name: name,
+    categoryId: categoryId,
+    purchaseDate: purchaseDate,
+    totalCents: totalCents,
+    installments: installments,
+    frequency: frequency,
+    firstDate: firstDate,
+    accountId: accountId,
+    generated: count,
+    prior: count,
+    note: note,
+    createdAt: createdAt,
+  );
+
   Plan copyWith({
     String? name,
     int? generated,
@@ -823,6 +860,7 @@ class Plan {
     firstDate: firstDate,
     accountId: accountId != null ? accountId() : this.accountId,
     generated: generated ?? this.generated,
+    prior: prior,
     note: note != null ? note() : this.note,
     createdAt: createdAt,
   );
@@ -839,6 +877,7 @@ class Plan {
     'first_date': firstDate == null ? null : toYmd(firstDate!),
     'account_id': accountId,
     'generated': generated,
+    'prior': prior,
     'note': note,
     'created_at': createdAt.toIso8601String(),
   };
@@ -863,6 +902,8 @@ class Plan {
       firstDate: first == null ? null : parseYmd(first),
       accountId: _intOrNull(m['account_id']),
       generated: _intOrNull(m['generated']) ?? 0,
+      // Los respaldos de antes de la v13 no lo traen.
+      prior: _intOrNull(m['prior']) ?? 0,
       note: m['note'] as String?,
       createdAt: DateTime.parse(m['created_at'] as String),
     );

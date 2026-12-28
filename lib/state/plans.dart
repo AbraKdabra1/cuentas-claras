@@ -5,6 +5,7 @@ library;
 
 import '../core/dates.dart';
 import '../core/money.dart';
+import '../core/periods.dart';
 import '../core/recurrence.dart';
 import '../data/models.dart';
 
@@ -117,16 +118,15 @@ String planSummaryText({
 }) {
   final each = (totalCents + installments - 1) ~/ installments;
   final amount = formatMoneyShort(each);
-  if (frequency == null) {
+  if (frequency == null || frequency == Frequency.monthly) {
     return installments == 1
         ? '1 mensualidad de $amount'
         : '$installments mensualidades de $amount';
   }
-  final how = switch (frequency) {
-    Frequency.weekly => installments == 1 ? 'semanal' : 'semanales',
-    Frequency.biweekly => installments == 1 ? 'quincenal' : 'quincenales',
-    _ => installments == 1 ? 'mensual' : 'mensuales',
-  };
+  final weekly = frequency == Frequency.weekly;
+  final how = installments == 1
+      ? (weekly ? 'semanal' : 'quincenal')
+      : (weekly ? 'semanales' : 'quincenales');
   return installments == 1
       ? '1 abono $how de $amount'
       : '$installments abonos $how de $amount';
@@ -149,11 +149,44 @@ DateTime suggestedFirstInstallment(DateTime purchase, Frequency frequency) =>
       _ => clampedDate(purchase.year, purchase.month + 1, purchase.day),
     };
 
-/// Frecuencias de los abonos de una tienda.
+/// Cuántos pagos de una compra ya pasaron (antes de hoy).
+int elapsedInstallments(PlanSchedule s, DateTime today) =>
+    s.dates.where((d) => d.isBefore(today)).length;
+
+/// Una compra más vieja que esto se anota sin sus pagos pasados, salvo que se
+/// pida (§5ac): una reciente apenas se está registrando.
+const int kRecentPurchaseDays = 31;
+
+/// Lo que se va a guardar de una compra nueva (§5ac): "12 mensualidades de
+/// $500 · la primera en el corte del 12 nov" o, si solo cuentan las que
+/// faltan, "Faltan 9 de 12 mensualidades de $500 · la siguiente el 15 ene".
+String newPlanText(PlanSchedule s, DateTime today) {
+  final p = s.plan;
+  final all = planSummaryText(
+    totalCents: p.totalCents,
+    installments: p.installments,
+    frequency: p.frequency,
+  );
+  final next = s.nextDate;
+  if (next == null) return all;
+  final monthly = p.isMonthly;
+  final which = p.prior > 0
+      ? (monthly ? 'la siguiente' : 'el siguiente')
+      : (monthly ? 'la primera' : 'el primero');
+  final when = p.isStore
+      ? 'el ${formatDayMonthShort(next, today)}'
+      : 'en el corte del ${formatDayMonthShort(next, today)}';
+  final what = p.prior > 0
+      ? '${s.left == 1 ? 'Falta' : 'Faltan'} ${s.left} de $all'
+      : all;
+  return '$what · $which $when';
+}
+
+/// Cada cuándo se paga una compra con un crédito de tienda o app.
 const List<Frequency> kStoreFrequencies = [
-  Frequency.weekly,
-  Frequency.biweekly,
   Frequency.monthly,
+  Frequency.biweekly,
+  Frequency.weekly,
 ];
 
 /// Meses que se ofrecen para una compra a meses.

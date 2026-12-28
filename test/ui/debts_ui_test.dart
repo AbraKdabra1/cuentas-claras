@@ -42,7 +42,7 @@ void main() {
     for (final t in DebtType.values) {
       await tapAndSettle(tester, find.text(t.label));
     }
-    expect(find.text('Guardar deuda'), findsOneWidget);
+    expect(find.text('Guardar crédito'), findsOneWidget);
   });
 
   testWidgets('crear un MSI con su pago fijo y verlo en la lista', (

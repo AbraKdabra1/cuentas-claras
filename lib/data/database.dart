@@ -8,7 +8,7 @@ const String kDbFileName = 'cuentas_claras.db';
 
 /// Versión actual del esquema. Para cambiarlo: súbela y agrega la migración
 /// correspondiente en [_migrations]; nunca borres ni recrees tablas con datos.
-const int kDbVersion = 12;
+const int kDbVersion = 13;
 
 /// Datos de la v5 (CLAUDE.md §5f): los ingresos fijos quincenales pasan a
 /// cobro manual y, si no hay periodos, el primero empieza en el último
@@ -374,6 +374,9 @@ CREATE TABLE goals(
   ],
   // v12: lo que se le paga al mes a una deuda, para el plan (fase 32, §5ab).
   12: ['ALTER TABLE debts ADD COLUMN pay_cents INTEGER'],
+  // v13: mensualidades que ya se habían pagado al registrar la compra (fase
+  // 33, §5ac).
+  13: ['ALTER TABLE plans ADD COLUMN prior INTEGER NOT NULL DEFAULT 0'],
 };
 
 Future<void> _migrate(

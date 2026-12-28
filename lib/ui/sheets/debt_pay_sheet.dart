@@ -119,7 +119,7 @@ class _DebtPaySheetState extends State<DebtPaySheet> {
         ] else
           Text(
             _debt.type == DebtType.store
-                ? 'Lo que das aparte de los abonos de tus compras.'
+                ? 'Lo que das aparte de los pagos de tus compras.'
                 : 'Lo que le das normalmente, sin contar lo que des de más.',
             style: muted,
           ),

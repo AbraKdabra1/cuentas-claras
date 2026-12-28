@@ -198,7 +198,9 @@ class _Header extends StatelessWidget {
             children: [
               DebtAvatar(type: d.type, size: 32),
               const SizedBox(width: 8),
-              Text(d.type.label, style: theme.textTheme.titleSmall),
+              Flexible(
+                child: Text(d.type.label, style: theme.textTheme.titleSmall),
+              ),
             ],
           ),
           const SizedBox(height: 16),
@@ -225,20 +227,25 @@ class _Header extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          DebtProgressBar(status: s),
-          const SizedBox(height: 8),
+          // Un crédito sin usar no tiene avance que mostrar (§5ac).
+          if (d.type != DebtType.store || !s.isPaidOff) ...[
+            DebtProgressBar(status: s),
+            const SizedBox(height: 8),
+          ],
           Text(debtProgressText(s), style: theme.textTheme.bodyLarge),
           const SizedBox(height: 4),
-          if (!isCard)
+          if (!isCard && d.openingCents + s.chargedCents > 0)
             Text(
               'Pagado ${formatMoneyShort(s.paidCents)} de '
               '${formatMoneyShort(d.openingCents + s.chargedCents)}',
               style: muted,
-            )
-          else if (limit != null)
+            ),
+          // Sin usar, lo disponible ya se dice arriba.
+          if (limit != null && (isCard || !s.isPaidOff))
             Text(
-              'Límite ${formatMoneyShort(limit)} · disponible '
-              '${formatMoneyShort(limit - balance)}',
+              '${isCard ? 'Límite' : 'Línea de crédito'} '
+              '${formatMoneyShort(limit)} · disponible '
+              '${formatMoneyShort(isCard ? limit - balance : s.availableCents!)}',
               style: muted,
             ),
           if (plan != null && next != null)
@@ -378,7 +385,7 @@ class _PlanTile extends StatelessWidget {
   }
 }
 
-/// Tienda (§5p): sus compras a abonos, las que faltan primero.
+/// Crédito de tienda o app (§5p): sus compras, las que faltan primero.
 class _StorePlans extends StatelessWidget {
   const _StorePlans({required this.debt});
 
@@ -394,14 +401,14 @@ class _StorePlans extends StatelessWidget {
       children: [
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 16),
-          child: SectionLabel('Compras a abonos'),
+          child: SectionLabel('Tus compras'),
         ),
         if (list.isEmpty)
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Text(
-              'Sin compras. Agrega una con "Agregar compra" o al registrar un '
-              'gasto con esta tienda en "Pagado con".',
+              'Ninguna por ahora. Cuando lo uses, toca "Agregar compra" o '
+              'regístrala con "+ Gasto" y "A meses".',
             ),
           ),
         for (final ps in list)
@@ -473,7 +480,10 @@ class _EntryTile extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        subtitle: Text('$day · compra a abonos, no es gasto'),
+        subtitle: Text(
+          '$day · compra ${schedule.plan.isMonthly ? 'a meses' : 'a abonos'}, '
+          'cuentan sus pagos',
+        ),
         trailing: trailing,
         onTap: () => showPlanSheet(context, planId: schedule.plan.id!),
       ),

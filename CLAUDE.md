@@ -134,6 +134,10 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
     primero y cuánto se ahorra si da un poco más cada quincena. Reglas en §5ab.
 34. **La pestaña de Inicio solo muestra el símbolo $** (pedido el 28-dic-2026, fase 32), en lugar
     de la casa y sin texto. Reglas en §5ab.
+35. **Registrar bien una compra a meses sin intereses** (pedido el 28-dic-2026, fase 33): "De
+    contado | A meses" a la vista en todo gasto. Reglas en §5ac.
+36. **Crédito de Mercado Libre** (pedido el 28-dic-2026, fase 33): una línea de crédito para comprar
+    a meses sin tarjeta, que solo cuenta si la usa. Reglas en §5ac.
 
 Las ideas que estaban "fuera de v1" (bloqueo, recordatorio diario, widget, .xlsx, PC y monedas) ya
 se hicieron en las fases 21 a 25 (§12). El 27-dic-2026 Abraham aceptó otras cinco mejoras (fases 27
@@ -1033,6 +1037,8 @@ registrado no lo vuelve a crear; "Borrar un mes" no cambia `generated` (como en 
   pagos** de $ ("Celular · 3 de 12"), sin "Ya lo pagué". El aviso "Un día antes de cada pago"
   incluye los abonos de tienda (las mensualidades se pagan con la tarjeta).
 
+> **Fase 33 (§5ac):** cambió cómo se captura una compra a meses o a abonos; en eso manda §5ac.
+
 **Captura: "Pagado con"** (`PaymentSourceField`, lista desplegable a la vista, debajo de las
 categorías; reemplaza el interruptor "Pagado con tarjeta" y los chips de cuenta de "Más opciones"):
 - **Gasto:** "Pagado con" lista las cuentas activas (para gastar primero), las tarjetas abiertas y,
@@ -1552,6 +1558,55 @@ algo que adelantar; en uso dice "Terminas en …") y en "¿Qué quieres hacer?".
 **Al liquidar** una deuda con el plan en uso y otras por pagar, la app ofrece sumar lo que le pagaba
 (la mitad de lo de un mes, en pesos cerrados) a lo que da de más cada quincena.
 
+## 5ac. Compras a meses en la captura y crédito de Mercado Libre (fase 33; pedido el 28-dic-2026)
+
+Abraham dijo que no había forma adecuada de registrar un gasto a meses sin intereses. Sí existía
+(§5p), pero escondida: solo salía al elegir en "Pagado con" una tarjeta que ya tuviera día de corte.
+También tiene un crédito de Mercado Libre que solo cuenta si lo usa, y lo usaría **para comprar a
+meses** (no para recibir dinero en efectivo).
+
+**Captura:** debajo del monto, en todo gasto, **De contado | A meses** (`txn-msi`). A meses:
+- **Pagado con** lista solo tarjetas y créditos; viene el de la última compra a meses (`usualCredit`).
+  Sin ninguno: botones "Mi tarjeta de crédito" y "Crédito de Mercado Libre o tienda", que lo agregan
+  sin salir de la captura (`showNewDebt`); con alguno, "Agregar otra tarjeta o crédito". A una
+  tarjeta sin día de corte se le pide ahí mismo ("Poner día de corte").
+- Con un crédito: **¿Cada cuándo se paga?** Mensual (por defecto), Quincenal o Semanal; viene como en
+  su última compra (`storeFrequencyOf`), y la fecha del primer pago se puede cambiar.
+- **¿A cuántos meses?** 3, 6, 9, 12, 18, 24 u **Otro**; si no es mensual, número de abonos.
+- **El monto es** Toda la compra | Lo de cada mes (total = monto × número).
+- **¿Qué compraste?** y **¿Cuándo la compraste?** a la vista; no hay "Más opciones".
+- Abajo, lo que se va a guardar (`newPlanText`): "12 mensualidades de $500 · la primera en el corte
+  del 12 nov". Si pasa de lo disponible lo avisa, sin impedir guardar.
+- Volver a "De contado" regresa a la cuenta o tarjeta de antes. Elegir un crédito de tienda o app en
+  "Pagado con" de contado pasa solo a "A meses".
+- **Cambiar un gasto ya registrado:** al editar uno suelto de contado también sale el selector; al
+  guardar, la compra lo reemplaza (`insertPlan(replacingTxn:)`, en una transacción). No sale en
+  pagos, mensualidades, los de un fijo, los de otra moneda ni los intereses de un corte.
+
+**Compra que ya se venía pagando:** si hay pagos con fecha antes de hoy, el interruptor "Ya pasaron 3:
+anotarlas como gasto". Apagado (así viene si la compra es de hace más de 31 días) se dan por pagadas:
+sin gasto ni efecto en periodos pasados, y solo cuenta lo que falta. Encendido (así viene en una
+reciente) se registran con su fecha. Esquema **v13** (migración en `onUpgrade`, sin borrar nada):
+
+```sql
+ALTER TABLE plans ADD COLUMN prior INTEGER NOT NULL DEFAULT 0;  -- pagos ya hechos al anotarla, sin gasto
+```
+
+`generated` empieza en `prior`; el saldo de un crédito resta lo ya pagado (`priorCents`).
+
+**Crédito de Mercado Libre:** es el tipo `'store'` de §5p, que ahora se llama **"Crédito de tienda o
+app"** y acepta un **límite** opcional ("Tu línea de crédito"). Sin compras dice "No debes nada ·
+disponible $10,000": no suma a Debes, no entra al plan de deudas y no da avisos. Cada compra ocupa la
+línea y cada pago la libera. Con pagos mensuales se dice "mensualidad" y "Faltan 6 pagos"; quincenal o
+semanal, "abono".
+
+**Otras entradas:** "Agregar compra a meses" en la pantalla Tarjeta (banda A meses, siempre a la
+vista) y, en "¿Qué quieres hacer?", "Compra a meses sin intereses" y "Crédito de Mercado Libre o de
+tienda".
+
+**Arreglo:** una compra a meses de hace varios cortes se saltaba los de antes del primer ciclo
+guardado y terminaba meses después (`installmentCuts`).
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18
@@ -1559,6 +1614,7 @@ Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), des
 §5ab); Ajustes con el engrane de $; Fijos dentro de Movimientos (selector Movimientos | Fijos).
 
 **Captura (hoja inferior, desde "+ Gasto" de Inicio, el + de Movimientos y Ahorros)**
+- En gastos, debajo del monto, **De contado | A meses** (§5ac).
 - A la vista: título, monto grande con teclado numérico y foco automático, categorías como chips
   con ícono, "Pagado con" (o "Entra a", "De" y "A"; §5p) y Guardar. Lo demás va en "Más
   opciones" (§5f).
@@ -1820,6 +1876,14 @@ varios años son pocos miles) y recarga después de cada cambio.
   Widgets: la pestaña $ sin texto ni casa y centrada, del dato que falta al plan, el orden, registrar
   el pago, otro monto, tarjeta en parte, sin deudas, la tasa de un préstamo, sumar lo que se libera,
   letra grande.
+- Fase 33: crédito sin usar (no es deuda ni entra al plan), compra que ocupa la línea y pagos que la
+  liberan, compra que ya se venía pagando (con crédito y con tarjeta: solo lo que falta, sigue en la
+  que toca), la de hoy no cuenta como pasada, cortes de antes del primer ciclo, cambiar a meses un
+  gasto de contado, crédito y frecuencia sugeridos, aviso "mensualidad", respaldo y v12 sin la
+  columna, migración v12→v13. Widgets: sin tarjetas agrega el crédito y compra, volver a "De contado",
+  otro número y monto de cada mes, compra vieja con el interruptor, tarjeta sin día de corte, editar
+  un gasto, una mensualidad no se divide, el crédito en Dinero y su disponible, desde Tarjeta, letra
+  grande.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -1874,7 +1938,8 @@ los datos.
 las mejoras se juntan en `main` y se publica una versión solo cuando él lo pide, no después de
 cada fase o arreglo. La 1.7.0 (fases 18 a 20 y el selector de categorías) se publicó el
 7-dic-2026 y la 1.8.0 (fases 21 a 25, §12) después. La 1.9.0 (fase 26, §5w) se publicó el
-23-dic-2026 y la 1.10.0 (fases 27 a 31, §13) el 27-dic-2026. Sin publicar: la fase 32 (§5ab).
+23-dic-2026 y la 1.10.0 (fases 27 a 31, §13) el 27-dic-2026. Sin publicar: las fases 32 (§5ab) y 33
+(§5ac), que van en la 1.11.0.
 
 ## 10. Plan por fases
 
@@ -1916,6 +1981,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 30 | Metas de ahorro con nombre y fecha (§5aa): esquema v11 | Pruebas de §8 en verde; migración v10→v11 sin pérdida |
 | 31 | Revisión final y versión 1.10.0 (fases 27 a 30) | Capturas en claro, oscuro y letra al 140 % revisadas; release 1.10.0 publicado |
 | 32 | Plan para salir de deudas y pestaña $ sin texto (§5ab): esquema v12 | Pruebas de §8 en verde; migración v11→v12 sin pérdida; va en la siguiente versión |
+| 33 | Compras a meses a la vista en la captura y crédito de Mercado Libre (§5ac): esquema v13 | Pruebas de §8 en verde; migración v12→v13 sin pérdida; va en la siguiente versión |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.

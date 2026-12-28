@@ -22,12 +22,14 @@ import '../widgets/form_fields.dart';
 import '../widgets/glass.dart';
 import '../widgets/goal_widgets.dart';
 import '../widgets/payment_source_field.dart';
+import 'debt_editor.dart';
 
 /// Abre la hoja de captura: movimiento nuevo (gasto, salvo otro
 /// `initialKind`) o, con `txn`, edición. `initialDebtId` liga el gasto nuevo
 /// a una deuda (p. ej. "Registrar compra" desde una tarjeta); `initialGoalId`,
-/// el apartado o retiro a una meta, e `initialCents` sugiere el monto. Al
-/// cerrarse muestra el aviso que corresponda (con "Deshacer" si se borró).
+/// el apartado o retiro a una meta, `initialCents` sugiere el monto e
+/// `installments` la abre en "A meses" (§5ac). Al cerrarse muestra el aviso
+/// que corresponda (con "Deshacer" si se borró).
 Future<void> showTxnEditor(
   BuildContext context, {
   Txn? txn,
@@ -35,6 +37,7 @@ Future<void> showTxnEditor(
   int? initialDebtId,
   int? initialGoalId,
   int? initialCents,
+  bool installments = false,
 }) async {
   final state = AppScope.read(context);
   final messenger = ScaffoldMessenger.of(context);
@@ -46,6 +49,7 @@ Future<void> showTxnEditor(
       initialDebtId: initialDebtId,
       initialGoalId: initialGoalId,
       initialCents: initialCents,
+      installments: installments,
     ),
   );
   switch (result) {
@@ -218,9 +222,9 @@ class _FrequentRow extends StatelessWidget {
 const String kPesosOption = 'MXN';
 
 /// Hoja inferior para registrar o editar un movimiento (CLAUDE.md §5f y
-/// §5w): a la vista Gasto | Ingreso | Ahorro, monto, categoría, con qué se
-/// pagó y Guardar; fecha, concepto, tipo y lo demás van en "Más opciones",
-/// plegado salvo al editar.
+/// §5w): a la vista Gasto | Ingreso | Ahorro, monto, De contado | A meses
+/// (§5ac), categoría, con qué se pagó y Guardar; fecha, concepto, tipo y lo
+/// demás van en "Más opciones", plegado salvo al editar.
 class TxnEditorSheet extends StatefulWidget {
   const TxnEditorSheet({
     super.key,
@@ -229,6 +233,7 @@ class TxnEditorSheet extends StatefulWidget {
     this.initialDebtId,
     this.initialGoalId,
     this.initialCents,
+    this.installments = false,
   });
 
   final Txn? txn;
@@ -236,6 +241,7 @@ class TxnEditorSheet extends StatefulWidget {
   final int? initialDebtId;
   final int? initialGoalId;
   final int? initialCents;
+  final bool installments;
 
   @override
   State<TxnEditorSheet> createState() => _TxnEditorSheetState();
@@ -265,16 +271,31 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   bool _repeat = true;
   Frequency _frequency = Frequency.monthly;
 
-  /// Compra a meses con tarjeta (§5p): solo en gastos nuevos.
+  /// Compra a meses (§5p y §5ac): se guarda como compra y sus mensualidades
+  /// se anotan solas. Cuántas (`null` = "Otro", lo escrito en `_count`).
   bool _msi = false;
-  int _months = 6;
 
-  /// Compra a abonos en tienda (§5p): número, frecuencia y primer abono
+  /// La deuda elegida antes de pasar a "A meses": se recupera al volver a
+  /// "De contado".
+  int? _cashDebtId;
+  int? _months = 6;
+  final _count = TextEditingController();
+  String? _countError;
+
+  /// El monto es el de cada mes y no el de toda la compra.
+  bool _each = false;
+
+  /// Con un crédito de tienda o app: cada cuándo se paga y el primer pago
   /// (`null` = el sugerido).
-  final _abonos = TextEditingController();
-  Frequency _storeFrequency = Frequency.weekly;
-  DateTime? _firstAbono;
-  String? _abonosError;
+  Frequency _storeFrequency = Frequency.monthly;
+  DateTime? _firstPay;
+
+  /// Anotar como gasto las que ya pasaron (`null` = según qué tan reciente
+  /// es la compra).
+  bool? _recordPast;
+
+  /// Falta con qué se compró, o el día de corte de la tarjeta.
+  String? _creditError;
 
   /// Otra moneda (§5t): su código (`null` = pesos) y el tipo de cambio.
   String? _currency;
@@ -311,6 +332,14 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     _nature = t?.nature ?? Nature.variable;
     _categoryId = t?.categoryId;
     _debtId = t?.debtId ?? widget.initialDebtId;
+    if (_isNew) {
+      final credit = _state.debtById(_debtId ?? -1);
+      if (widget.installments || credit?.type == DebtType.store) {
+        _msi = true;
+        _cashDebtId = credit?.type == DebtType.card ? _debtId : null;
+        _pickCredit(credit ?? _state.usualCredit);
+      }
+    }
     if (t != null) {
       _accountId = t.accountId;
       _toAccountId = t.toAccountId;
@@ -345,7 +374,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   void dispose() {
     _amount.dispose();
     _note.dispose();
-    _abonos.dispose();
+    _count.dispose();
     _rate.dispose();
     super.dispose();
   }
@@ -404,14 +433,14 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     _toAccountId = d.to;
   }
 
-  /// La tarjeta o tienda de "Pagado con" (§5p), o `null` si se pagó con una
-  /// cuenta. Al editar solo cuentan las tarjetas: un gasto ligado a una
-  /// tienda ya registrado es un abono.
+  /// La tarjeta o el crédito de "Pagado con" (§5p), o `null` si se pagó con
+  /// una cuenta. Un crédito de tienda o app solo sirve para comprar a meses:
+  /// un gasto ya registrado con él es un pago.
   Debt? get _credit {
     if (_kind != TxnKind.expense) return null;
     final d = _state.debtById(_debtId ?? -1);
     if (d == null) return null;
-    return d.type == DebtType.card || (_isNew && d.type == DebtType.store)
+    return d.type == DebtType.card || (_isPlan && d.type == DebtType.store)
         ? d
         : null;
   }
@@ -419,15 +448,98 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   /// Compra a crédito: no sale de ninguna cuenta.
   bool get _isCardPurchase => _credit != null;
 
-  /// Se guarda como compra a meses o a abonos, no como gasto.
-  bool get _isPlan {
-    final c = _credit;
-    if (c == null || !_isNew) return false;
-    return c.type == DebtType.store || (_msi && c.isConfiguredCard);
+  /// Se guarda como compra a meses, no como gasto.
+  bool get _isPlan => _msi && _kind == TxnKind.expense;
+
+  /// Puede ser a meses: un gasto nuevo, o uno suelto que se anotó de contado
+  /// y se quiere cambiar (no un pago, un fijo ni los intereses de un corte).
+  bool get _canSplit {
+    if (_kind != TxnKind.expense) return false;
+    final t = widget.txn;
+    if (t == null) return true;
+    if (!t.isExpense || t.isForeign) return false;
+    if (t.planId != null || t.recurringId != null) return false;
+    final debt = t.debtId == null ? null : _state.debtById(t.debtId!);
+    if (debt != null && debt.type != DebtType.card) return false;
+    return !_state.cardCycles.any((c) => c.interestTxnId == t.id);
   }
 
-  DateTime get _firstAbonoDate =>
-      _firstAbono ?? suggestedFirstInstallment(_date, _storeFrequency);
+  /// De contado | A meses. A meses se compra con una tarjeta o un crédito:
+  /// viene elegido el de siempre.
+  void _setMsi(bool value) => setState(() {
+    if (value == _msi) return;
+    _msi = value;
+    _creditError = null;
+    _dateError = null;
+    if (value) {
+      _cashDebtId = _debtId;
+      if (_credit == null) _pickCredit(_state.usualCredit);
+    } else {
+      _debtId = _cashDebtId;
+    }
+  });
+
+  void _pickCredit(Debt? credit) {
+    _debtId = credit?.id;
+    _creditError = null;
+    _firstPay = null;
+    if (credit?.type == DebtType.store) {
+      _storeFrequency = _state.storeFrequencyOf(credit!.id!);
+    }
+  }
+
+  bool get _isStore => _credit?.type == DebtType.store;
+
+  /// Se paga cada mes (siempre con tarjeta): mensualidades; si no, abonos.
+  bool get _monthly => !_isStore || _storeFrequency == Frequency.monthly;
+
+  /// Cuántas mensualidades o abonos, o `null` si no se ha dicho.
+  int? get _countValue {
+    if (_monthly && _months != null) return _months;
+    final n = int.tryParse(_count.text.trim());
+    return n == null || n < 1 ? null : n;
+  }
+
+  DateTime get _firstPayDate =>
+      _firstPay ?? suggestedFirstInstallment(_date, _storeFrequency);
+
+  /// La compra con lo escrito, sin quitar las que ya pasaron; `null` si falta
+  /// algo.
+  Plan? get _draft {
+    final credit = _credit;
+    final count = _countValue;
+    final cents = readAmount(_amount.text).cents;
+    if (credit == null || count == null || cents == null) return null;
+    if (!_isStore && !credit.isConfiguredCard) return null;
+    final note = _note.text.trim();
+    return Plan(
+      debtId: credit.id!,
+      name: note.isNotEmpty
+          ? note
+          : _state.categoryById(_categoryId ?? -1)?.name ?? 'Compra',
+      categoryId: _categoryId ?? 0,
+      purchaseDate: _date,
+      totalCents: _each ? cents * count : cents,
+      installments: count,
+      frequency: _isStore ? _storeFrequency : null,
+      firstDate: _isStore ? _firstPayDate : null,
+      createdAt: _state.clock(),
+    );
+  }
+
+  /// Cuántas ya pasaron.
+  int _pastOf(Plan draft) =>
+      elapsedInstallments(_state.previewPlan(draft), _state.today);
+
+  bool get _recordsPast =>
+      _recordPast ?? daysBetween(_date, _state.today) <= kRecentPurchaseDays;
+
+  /// La compra como se va a guardar: las que ya pasaron se anotan como gasto
+  /// o se dan por pagadas.
+  Plan _planToSave(Plan draft) {
+    final past = _pastOf(draft);
+    return past == 0 || _recordsPast ? draft : draft.withPrior(past);
+  }
 
   /// Los retiros de ahorro no tienen naturaleza ni se repiten.
   bool get _isWithdrawal => _kind == TxnKind.withdrawal;
@@ -471,14 +583,10 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
 
   Future<void> _save() async {
     if (_saving) return;
+    if (_isPlan) return _savePlan();
     final amount = readAmount(_amount.text);
     final missingCategory = _categoryId == null;
     final dateError = _checkPaydayDate();
-    final store = _isPlan && _credit!.type == DebtType.store;
-    final abonos = int.tryParse(_abonos.text.trim());
-    final abonosError = store && (abonos == null || abonos < 1)
-        ? 'Escribe cuántos abonos'
-        : null;
     final foreign = _foreign;
     final rate = foreign == null ? null : parseFxRate(_rate.text);
     final rateError = foreign != null && rate == null
@@ -487,19 +595,16 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     if (amount.error != null ||
         missingCategory ||
         dateError != null ||
-        abonosError != null ||
         rateError != null) {
       setState(() {
         _amountError = amount.error;
         _showCategoryError = missingCategory;
         _dateError = dateError;
-        _abonosError = abonosError;
         _rateError = rateError;
         if (dateError != null || rateError != null) _more = true;
       });
       return;
     }
-    if (_isPlan) return _savePlan(amount.cents!, store ? abonos! : _months);
 
     final note = _note.text.trim();
     final old = widget.txn;
@@ -587,6 +692,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   bool get _showFrequent =>
       _isNew &&
       _kind == TxnKind.expense &&
+      !_msi &&
       widget.initialDebtId == null &&
       _amount.text.isEmpty;
 
@@ -634,40 +740,51 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     });
   }
 
-  /// Compra a meses (tarjeta) o a abonos (tienda): crea la compra y sus
-  /// mensualidades se registran solas (§5p).
-  Future<void> _savePlan(int total, int count) async {
-    final credit = _credit!;
-    final store = credit.type == DebtType.store;
-    final note = _note.text.trim();
-    final plan = Plan(
-      debtId: credit.id!,
-      name: note.isEmpty ? _state.categoryById(_categoryId!)!.name : note,
-      categoryId: _categoryId!,
-      purchaseDate: _date,
-      totalCents: total,
-      installments: count,
-      frequency: store ? _storeFrequency : null,
-      firstDate: store ? _firstAbonoDate : null,
-      createdAt: _state.clock(),
-    );
+  /// Compra a meses o a abonos: crea la compra y sus pagos se registran solos
+  /// (§5p). Al editar, reemplaza el gasto de contado (§5ac).
+  Future<void> _savePlan() async {
+    final credit = _credit;
+    final draft = _draft;
+    final plan = draft == null ? null : _planToSave(draft);
+    setState(() {
+      _amountError = readAmount(_amount.text).error;
+      _showCategoryError = _categoryId == null;
+      _creditError = credit == null
+          ? 'Elige con qué la compraste'
+          : !_isStore && !credit.isConfiguredCard
+          ? 'Falta el día de corte de ${credit.name}'
+          : null;
+      _countError = _countValue != null
+          ? null
+          : _monthly
+          ? 'Escribe cuántos meses'
+          : 'Escribe cuántos abonos';
+      _dateError = plan != null && plan.prior >= plan.installments
+          ? 'Con esa fecha ya pasaron todos los pagos'
+          : null;
+    });
+    if (plan == null || _categoryId == null || _dateError != null) return;
     final nav = Navigator.of(context);
+    final old = widget.txn;
     setState(() {
       _saving = true;
       _saveError = null;
     });
     try {
-      final created = await _state.addPlan(plan);
-      final summary = planSummaryText(
-        totalCents: total,
-        installments: count,
-        frequency: plan.frequency,
-      );
+      final summary = newPlanText(_state.previewPlan(plan), _state.today);
+      final created = await _state.addPlan(plan, replacing: old);
       nav.pop(
         _Saved(
-          '${store ? 'Compra a abonos' : 'Compra a meses'} registrada: '
-          '$summary'
-          '${created == 0 ? '' : ' (${created == 1 ? 'ya se registró 1' : 'ya se registraron $created'})'}',
+          '${old != null
+              ? 'El gasto se cambió a meses'
+              : plan.isMonthly
+              ? 'Compra a meses registrada'
+              : 'Compra a abonos registrada'}: $summary'
+          '${created == 0
+              ? ''
+              : created == 1
+              ? ' (ya se registró 1)'
+              : ' (ya se registraron $created)'}',
         ),
       );
     } catch (e) {
@@ -720,11 +837,25 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           autofocus: _isNew,
           errorText: _amountError,
           prefix: _foreign ?? r'$',
-          // Con tarjeta o tienda, el resumen de mensualidades usa el monto; en
-          // otra moneda, la línea de cuánto es en pesos; y los frecuentes se
-          // quitan al escribir.
+          // A meses, el resumen usa el monto; en otra moneda, la línea de
+          // cuánto es en pesos; y los frecuentes se quitan al escribir.
           onChanged: (_) => setState(() => _amountError = null),
         ),
+        // A la vista en todo gasto (§5ac): antes solo salía al elegir una
+        // tarjeta ya configurada.
+        if (_canSplit) ...[
+          const SizedBox(height: 12),
+          SegmentedButton<bool>(
+            key: const ValueKey('txn-msi'),
+            segments: const [
+              ButtonSegment(value: false, label: Text('De contado')),
+              ButtonSegment(value: true, label: Text('A meses')),
+            ],
+            selected: {_msi},
+            showSelectedIcon: false,
+            onSelectionChanged: (v) => _setMsi(v.first),
+          ),
+        ],
         // Se pliega al escribir un monto, sin brincos.
         AnimatedSize(
           duration: const Duration(milliseconds: 200),
@@ -748,7 +879,10 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
             _showCategoryError = false;
           }),
         ),
-        ..._paymentFields(state, mutedSmall),
+        if (_isPlan)
+          ..._planFields(state, mutedSmall)
+        else
+          ..._paymentFields(state, mutedSmall),
         ..._goalField(state),
         if (opened != null)
           Padding(
@@ -769,36 +903,41 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
               ],
             ),
           ),
-        const SizedBox(height: 8),
-        InkWell(
-          key: const ValueKey('txn-more'),
-          onTap: () => setState(() => _more = !_more),
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            child: Row(
-              children: [
-                Icon(
-                  _more ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-                ),
-                const SizedBox(width: 8),
-                Text('Más opciones', style: theme.textTheme.labelLarge),
-                if (!_more) ...[
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _moreSummary(state.today),
-                      style: mutedSmall,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+        // A meses, todo lo que hace falta ya está a la vista.
+        if (!_isPlan) ...[
+          const SizedBox(height: 8),
+          InkWell(
+            key: const ValueKey('txn-more'),
+            onTap: () => setState(() => _more = !_more),
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                children: [
+                  Icon(
+                    _more
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
                   ),
+                  const SizedBox(width: 8),
+                  Text('Más opciones', style: theme.textTheme.labelLarge),
+                  if (!_more) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _moreSummary(state.today),
+                        style: mutedSmall,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
-        ),
-        if (_more) ..._moreFields(state, colors, mutedSmall),
+          if (_more) ..._moreFields(state, colors, mutedSmall),
+        ],
         if (_saveError != null) ErrorText(_saveError!),
       ],
       actions: [
@@ -1120,22 +1259,22 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
             (v) {
               final picked = parsePaymentOption(v);
               if (picked.debt != null) {
-                _debtId = picked.debt;
+                final debt = state.debtById(picked.debt!);
+                // Con un crédito de tienda o app siempre es a meses.
+                if (debt?.type == DebtType.store) {
+                  _msi = true;
+                  _cashDebtId = null;
+                }
+                _pickCredit(debt);
               } else {
-                // Una cuenta (o ninguna) desliga la tarjeta o tienda.
+                // Una cuenta (o ninguna) desliga la tarjeta.
                 if (_credit != null) _debtId = null;
                 _accountId = picked.account;
               }
             },
           ),
         );
-        if (credit != null) {
-          out.addAll(
-            credit.type == DebtType.store
-                ? _storeFields(state, muted)
-                : _cardFields(state, credit, muted),
-          );
-        }
+        if (credit != null) out.addAll(_cardFields(state, credit, muted));
       case TxnKind.income:
         final accounts = _accountsWhere(state, (_) => true);
         if (accounts.isEmpty) return const [];
@@ -1207,8 +1346,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     ];
   }
 
-  /// Con tarjeta configurada: a qué corte entra y, en gastos nuevos, "De
-  /// contado | A meses" (§5p).
+  /// Con tarjeta configurada: a qué corte entra y cuándo se paga (§5p).
   List<Widget> _cardFields(AppState state, Debt card, TextStyle? muted) {
     if (!card.isConfiguredCard) {
       return [
@@ -1221,7 +1359,6 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     final today = state.today;
     final cut = state.cardCutOn(card, _date);
     final due = state.cardDueOn(card, cut);
-    final amount = readAmount(_amount.text).cents;
     return [
       Padding(
         padding: const EdgeInsets.only(top: 6),
@@ -1231,118 +1368,315 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           style: muted,
         ),
       ),
-      if (_isNew) ...[
-        const SizedBox(height: 8),
-        SegmentedButton<bool>(
-          key: const ValueKey('txn-msi'),
-          segments: const [
-            ButtonSegment(value: false, label: Text('De contado')),
-            ButtonSegment(value: true, label: Text('A meses')),
-          ],
-          selected: {_msi},
-          showSelectedIcon: false,
-          onSelectionChanged: (v) => setState(() => _msi = v.first),
-        ),
-        if (_msi) ...[
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final n in kMsiMonths)
-                ChoiceChip(
-                  key: ValueKey('txn-months-$n'),
-                  label: Text('$n'),
-                  selected: _months == n,
-                  showCheckmark: false,
-                  onSelected: (_) => setState(() => _months = n),
-                ),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              amount == null
-                  ? 'Meses sin intereses: cada mensualidad cuenta como gasto '
-                        'en su corte.'
-                  : '${planSummaryText(totalCents: amount, installments: _months)}'
-                        ' · la primera en el corte del '
-                        '${formatDayMonthShort(cut, today)}',
-              style: muted,
-            ),
-          ),
-        ],
-      ],
     ];
   }
 
-  /// Con crédito de tienda: número de abonos, frecuencia y primer abono
-  /// (§5p).
-  List<Widget> _storeFields(AppState state, TextStyle? muted) {
-    final today = state.today;
-    final amount = readAmount(_amount.text).cents;
-    final n = int.tryParse(_abonos.text.trim());
-    final first = _firstAbonoDate;
-    return [
-      Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Text(
-          'El monto es lo que pagarás en total en abonos.',
+  /// Agrega una tarjeta o un crédito sin salir de la captura y lo deja
+  /// elegido.
+  Future<void> _addCredit(DebtType type) async {
+    final id = await showNewDebt(context, type);
+    if (id == null || !mounted) return;
+    setState(() => _pickCredit(_state.debtById(id)));
+  }
+
+  /// Lo que hace falta para una compra a meses (§5ac): con qué, cuántas, si
+  /// el monto es el total o el de cada mes, qué fue y cuándo; y lo que se va
+  /// a guardar.
+  List<Widget> _planFields(AppState state, TextStyle? muted) {
+    final credits = state.creditDebts(including: _debtId);
+    final credit = _credit;
+    final errorCredit = _creditError;
+    if (credits.isEmpty) {
+      return [
+        const SectionLabel('¿Con qué la compraste?'),
+        Text(
+          'Agrégalo una sola vez y queda para tus siguientes compras.',
           style: muted,
         ),
-      ),
-      const SizedBox(height: 12),
-      TextField(
-        key: const ValueKey('txn-abonos'),
-        controller: _abonos,
-        keyboardType: TextInputType.number,
-        inputFormatters: [
-          FilteringTextInputFormatter.digitsOnly,
-          LengthLimitingTextInputFormatter(3),
-        ],
-        decoration: InputDecoration(
-          labelText: 'Número de abonos',
-          border: const OutlineInputBorder(),
-          isDense: true,
-          errorText: _abonosError,
+        const SizedBox(height: 8),
+        FilledButton.tonalIcon(
+          onPressed: () => _addCredit(DebtType.card),
+          icon: Icon(debtIcon(DebtType.card)),
+          label: const Text('Mi tarjeta de crédito'),
         ),
-        onChanged: (_) => setState(() => _abonosError = null),
+        FilledButton.tonalIcon(
+          onPressed: () => _addCredit(DebtType.store),
+          icon: Icon(debtIcon(DebtType.store)),
+          label: const Text('Crédito de Mercado Libre o tienda'),
+        ),
+        if (errorCredit != null) ErrorText(errorCredit),
+      ];
+    }
+    final needsCut = credit != null && !_isStore && !credit.isConfiguredCard;
+    final free = credit == null ? null : state.statusOf(credit).availableCents;
+    return [
+      const SizedBox(height: 16),
+      if (credit == null)
+        const SectionLabel('¿Con qué la compraste?')
+      else
+        PaymentSourceField(
+          key: const ValueKey('txn-pay-Pagado con'),
+          label: 'Pagado con',
+          options: [
+            for (final d in credits)
+              (value: debtOption(d.id!), label: d.name, icon: debtIcon(d.type)),
+          ],
+          value: debtOption(credit.id!),
+          onChanged: (v) => setState(
+            () => _pickCredit(state.debtById(parsePaymentOption(v).debt!)),
+          ),
+        ),
+      if (errorCredit != null) ErrorText(errorCredit),
+      if (free != null && _isStore)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'Te quedan ${formatMoneyShort(free)} disponibles',
+            style: muted,
+          ),
+        ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: () => _addCredit(DebtType.store),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Agregar otra tarjeta o crédito'),
+        ),
       ),
-      const SizedBox(height: 8),
+      if (needsCut) ...[
+        Text(
+          'Con el día de corte de ${credit.name} la app sabe en qué estado de '
+          'cuenta cae cada mensualidad.',
+          style: muted,
+        ),
+        const SizedBox(height: 8),
+        FilledButton.tonal(
+          onPressed: () async {
+            await showDebtEditor(context, debt: credit);
+            if (mounted) setState(() => _creditError = null);
+          },
+          child: const Text('Poner día de corte'),
+        ),
+      ],
+      ..._countFields(muted),
+      SectionLabel(
+        _isStore ? 'El monto es (con intereses, si tiene)' : 'El monto es',
+      ),
       Wrap(
         spacing: 8,
         runSpacing: 8,
         children: [
-          for (final f in kStoreFrequencies)
+          for (final each in const [false, true])
             ChoiceChip(
-              key: ValueKey('txn-store-${f.code}'),
-              label: Text(f.label),
-              selected: _storeFrequency == f,
+              key: ValueKey('txn-each-$each'),
+              label: Text(
+                !each
+                    ? 'Toda la compra'
+                    : _monthly
+                    ? 'Lo de cada mes'
+                    : 'Lo de cada abono',
+              ),
+              selected: _each == each,
               showCheckmark: false,
-              onSelected: (_) => setState(() => _storeFrequency = f),
+              onSelected: (_) => setState(() => _each = each),
             ),
         ],
       ),
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: const Icon(Icons.event_repeat_rounded),
-        title: const Text('Primer abono'),
-        subtitle: Text(formatDateLong(first, today)),
-        onTap: () async {
-          final d = await pickDate(
-            context,
-            initial: first,
-            today: today,
-            helpText: 'Primer abono',
-          );
-          if (d != null && mounted) setState(() => _firstAbono = d);
-        },
+      const SizedBox(height: 16),
+      TextField(
+        key: const ValueKey('txn-note'),
+        controller: _note,
+        textCapitalization: TextCapitalization.sentences,
+        textInputAction: TextInputAction.done,
+        maxLength: 60,
+        decoration: const InputDecoration(
+          labelText: '¿Qué compraste? (opcional)',
+          hintText: 'Ej. Celular',
+          border: OutlineInputBorder(),
+          counterText: '',
+        ),
       ),
-      if (amount != null && n != null && n > 0)
-        Text(
-          '${planSummaryText(totalCents: amount, installments: n, frequency: _storeFrequency)}'
-          ' · el primero ${relativeDayLabel(first, today).toLowerCase()}',
-          style: muted,
+      const SectionLabel('¿Cuándo la compraste?'),
+      DateChips(
+        value: _date,
+        today: state.today,
+        helpText: 'Fecha de la compra',
+        onChanged: (d) => setState(() {
+          _date = d;
+          _dateError = null;
+          _firstPay = null;
+          _recordPast = null;
+        }),
+      ),
+      if (_dateError != null) ErrorText(_dateError!),
+      if (_isStore) _firstPayTile(state.today),
+      ..._planSummary(state, muted, free),
+    ];
+  }
+
+  /// Cuántas mensualidades (3, 6, 12… u otro número) o, si no es cada mes,
+  /// cuántos abonos.
+  List<Widget> _countFields(TextStyle? muted) {
+    final typed = !_monthly || _months == null;
+    return [
+      if (_isStore) ...[
+        const SectionLabel('¿Cada cuándo se paga?'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final f in kStoreFrequencies)
+              ChoiceChip(
+                key: ValueKey('txn-store-${f.code}'),
+                label: Text(f.label),
+                selected: _storeFrequency == f,
+                showCheckmark: false,
+                onSelected: (_) => setState(() {
+                  _storeFrequency = f;
+                  _countError = null;
+                }),
+              ),
+          ],
+        ),
+      ],
+      SectionLabel(_monthly ? '¿A cuántos meses?' : '¿En cuántos abonos?'),
+      if (_monthly)
+        // Sin el margen de toque de cada una, las siete caben en un renglón.
+        Wrap(
+          spacing: 6,
+          runSpacing: 10,
+          children: [
+            for (final n in [...kMsiMonths, null])
+              ChoiceChip(
+                key: ValueKey('txn-months-${n ?? 'other'}'),
+                label: Text(n == null ? 'Otro' : '$n'),
+                selected: _months == n,
+                showCheckmark: false,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 5,
+                  vertical: 11,
+                ),
+                onSelected: (_) => setState(() {
+                  _months = n;
+                  _countError = null;
+                }),
+              ),
+          ],
+        ),
+      if (typed) ...[
+        if (_monthly) const SizedBox(height: 12),
+        TextField(
+          key: const ValueKey('txn-count'),
+          controller: _count,
+          keyboardType: TextInputType.number,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(3),
+          ],
+          decoration: InputDecoration(
+            labelText: _monthly ? 'Número de meses' : 'Número de abonos',
+            border: const OutlineInputBorder(),
+            isDense: true,
+            errorText: _countError,
+          ),
+          onChanged: (_) => setState(() => _countError = null),
+        ),
+      ],
+    ];
+  }
+
+  /// Con un crédito de tienda o app: cuándo es el primer pago.
+  Widget _firstPayTile(DateTime today) {
+    final title = _monthly ? 'Primera mensualidad' : 'Primer abono';
+    final first = _firstPayDate;
+    return ListTile(
+      key: const ValueKey('txn-first-pay'),
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.event_repeat_rounded),
+      title: Text(title),
+      subtitle: Text(formatDateLong(first, today)),
+      trailing: const Text('Cambiar'),
+      onTap: () async {
+        final d = await pickDate(
+          context,
+          initial: first,
+          today: today,
+          helpText: title,
+        );
+        if (d != null && mounted) setState(() => _firstPay = d);
+      },
+    );
+  }
+
+  /// Las que ya pasaron, si la compra es vieja, y lo que se va a guardar.
+  List<Widget> _planSummary(AppState state, TextStyle? muted, int? free) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final draft = _draft;
+    final past = draft == null ? 0 : _pastOf(draft);
+    final plan = draft == null ? null : _planToSave(draft);
+    final one = _monthly ? 'mensualidad' : 'abono';
+    final total = plan?.totalCents;
+    return [
+      if (past > 0)
+        SwitchListTile(
+          key: const ValueKey('txn-past'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(
+            past == 1
+                ? 'Ya pasó 1 $one: anotarl${_monthly ? 'a' : 'o'} como gasto'
+                : 'Ya pasaron $past: anotarl${_monthly ? 'as' : 'os'} como '
+                      'gasto',
+          ),
+          subtitle: Text(
+            _recordsPast
+                ? 'Se registran con la fecha en que tocaban.'
+                : 'Se dan por pagad${_monthly ? 'as' : 'os'}: solo cuenta lo '
+                      'que falta.',
+          ),
+          value: _recordsPast,
+          onChanged: (v) => setState(() {
+            _recordPast = v;
+            _dateError = null;
+          }),
+        ),
+      const SizedBox(height: 12),
+      Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: scheme.primary.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (plan != null) ...[
+              Text(
+                newPlanText(state.previewPlan(plan), state.today),
+                style: theme.textTheme.titleSmall,
+              ),
+              if (_each) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'En total pagas ${formatMoneyShort(total!)}',
+                  style: muted,
+                ),
+              ],
+              const SizedBox(height: 4),
+            ],
+            Text(
+              'Cada $one se anota sol${_monthly ? 'a' : 'o'} como gasto cuando '
+              'toca; la compra completa no se cuenta de golpe.'
+              '${_isNew ? '' : ' Reemplaza al gasto que ya tenías.'}',
+              style: muted,
+            ),
+          ],
+        ),
+      ),
+      if (free != null && plan != null && plan.remainingCents > free)
+        ErrorText(
+          'Es más de lo que te queda disponible (${formatMoneyShort(free)})',
         ),
     ];
   }

@@ -117,17 +117,11 @@ void main() {
     await tester.enterText(find.byKey(amountField), '520');
     await tapAndSettle(tester, inSheet('Mascotas'));
     await pickPayment(tester, 'Pagado con', 'Coppel');
-    expect(
-      inSheet('El monto es lo que pagarás en total en abonos.'),
-      findsOneWidget,
-    );
-    await tester.enterText(find.byKey(const ValueKey('txn-abonos')), '4');
+    await tapAndSettle(tester, find.byKey(const ValueKey('txn-store-weekly')));
+    await tester.enterText(find.byKey(const ValueKey('txn-count')), '4');
     await tester.pumpAndSettle();
     expect(
-      find.descendant(
-        of: find.byType(TxnEditorSheet),
-        matching: find.textContaining(r'4 abonos semanales de $130'),
-      ),
+      inSheet(r'4 abonos semanales de $130 · el primero el 26 oct'),
       findsOneWidget,
     );
     await tapAndSettle(tester, inSheet('Guardar'));
@@ -139,7 +133,7 @@ void main() {
     expect(state.statusOf(state.debtById(storeId)!).balanceCents, 52000);
 
     await openDebt(tester, 'Coppel');
-    expect(inDetail('Compras a abonos'), findsOneWidget);
+    expect(inDetail('Tus compras'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byType(DebtDetailScreen),
@@ -282,15 +276,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('card-rate')), '52');
     await tester.enterText(find.byKey(const ValueKey('card-cat')), '74.5');
-    await tapAndSettle(tester, find.text('Guardar deuda'));
+    await tapAndSettle(tester, find.text('Guardar tarjeta'));
     final card = state.debts.single;
     expect((card.rateBp, card.catBp, card.cutDay), (5200, 7450, 20));
 
     await tapAndSettle(tester, find.text('Agregar tarjeta o deuda'));
-    await tapAndSettle(tester, find.text('Crédito de tienda'));
+    await tapAndSettle(tester, find.text('Crédito de tienda o app'));
     expect(find.text('Lo que ya debías (opcional)'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('debt-name')), 'Coppel');
-    await tapAndSettle(tester, find.text('Guardar deuda'));
+    await tapAndSettle(tester, find.text('Guardar crédito'));
     final store = state.debts.firstWhere((x) => x.name == 'Coppel');
     expect((store.type, store.openingCents), (DebtType.store, 0));
   });

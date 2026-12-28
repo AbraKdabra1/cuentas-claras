@@ -48,14 +48,15 @@ final class DebtTxnEntry extends DebtEntry {
   DateTime get createdAt => txn.createdAt;
 }
 
-/// Compra a abonos en una tienda (§5p): sube el saldo por su total. No es
-/// gasto (lo son sus abonos).
+/// Compra a meses o a abonos con un crédito (§5p): sube el saldo por su
+/// total, menos lo que ya se había pagado al anotarla (§5ac). No es gasto (lo
+/// son sus pagos).
 final class DebtPlanEntry extends DebtEntry {
   const DebtPlanEntry(this.schedule);
 
   final PlanSchedule schedule;
   @override
-  int get effectCents => schedule.plan.totalCents;
+  int get effectCents => schedule.plan.totalCents - schedule.plan.priorCents;
   @override
   DateTime get date => schedule.plan.purchaseDate;
   @override
@@ -146,6 +147,14 @@ class DebtStatus {
     final total = debt.openingCents + chargedCents;
     if (total <= 0) return 1;
     return (paidCents / total).clamp(0.0, 1.0);
+  }
+
+  /// Lo que queda del límite de la tarjeta o de la línea de crédito, o `null`
+  /// si no se capturó.
+  int? get availableCents {
+    final limit = debt.limitCents;
+    if (limit == null) return null;
+    return balanceCents <= 0 ? limit : limit - balanceCents;
   }
 
   /// Tarjeta: parte usada del límite (puede pasar de 1), o `null` sin límite.
@@ -285,8 +294,13 @@ int totalOwed(Iterable<DebtStatus> statuses) => statuses
 String debtProgressText(DebtStatus s) {
   final d = s.debt;
   if (d.closed) return 'Liquidada';
-  // Una tienda se sigue usando: sin saldo solo no tiene abonos pendientes.
-  if (d.type == DebtType.store && s.isPaidOff) return 'Sin abonos pendientes';
+  // Un crédito de tienda o app se sigue usando: solo cuenta si se usa.
+  if (d.type == DebtType.store && s.isPaidOff) {
+    final free = s.availableCents;
+    return free == null
+        ? 'No debes nada'
+        : 'No debes nada · disponible ${formatMoneyShort(free)}';
+  }
   if (s.isPaidOff) return '¡Ya la cubriste! Puedes marcarla como liquidada';
   switch (d.type) {
     case DebtType.card:
@@ -297,7 +311,9 @@ String debtProgressText(DebtStatus s) {
     case DebtType.loan || DebtType.msi || DebtType.person || DebtType.store:
       final left = s.paymentsLeft;
       final end = s.estimatedEnd;
-      final store = d.type == DebtType.store;
+      final store =
+          d.type == DebtType.store &&
+          s.plans.any((ps) => !ps.finished && !ps.plan.isMonthly);
       if (left != null && left > 0) {
         final pagos = store
             ? (left == 1 ? 'Falta 1 abono' : 'Faltan $left abonos')

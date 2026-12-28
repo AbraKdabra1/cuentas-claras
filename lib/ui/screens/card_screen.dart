@@ -117,8 +117,7 @@ class CardScreen extends StatelessWidget {
                   ),
                 const SizedBox(height: 8),
                 _PurchasesSection(card: card, status: s),
-                if (state.schedulesOf(card.id!).isNotEmpty)
-                  _PlansSection(card: card),
+                _PlansSection(card: card),
                 if (card.rateBp != null || card.catBp != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -590,6 +589,21 @@ class _PlansSection extends StatelessWidget {
                 ),
               ),
             ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => showTxnEditor(
+                  context,
+                  initialDebtId: card.id,
+                  installments: true,
+                ),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Agregar compra a meses'),
+              ),
+            ),
+          ),
         ],
       ),
     );

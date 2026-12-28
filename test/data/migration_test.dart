@@ -559,6 +559,46 @@ void main() {
     await repo.close();
   });
 
+  test('migrar v12 → v13: las compras a meses siguen igual', () async {
+    final v12 = await openAppDatabase(
+      factory: databaseFactoryFfi,
+      path: path,
+      version: 12,
+    );
+    final cat = (await v12.query(
+      'categories',
+      where: "kind = 'expense'",
+    )).first['id'];
+    final debt = await v12.insert('debts', {
+      'name': 'Coppel',
+      'type': 'store',
+      'opening_cents': 0,
+      'opening_date': '2026-10-01',
+    });
+    await v12.insert('plans', {
+      'debt_id': debt,
+      'name': 'Refri',
+      'category_id': cat,
+      'purchase_date': '2026-10-05',
+      'total_cents': 1200000,
+      'installments': 12,
+      'frequency': 'monthly',
+      'first_date': '2026-11-05',
+      'generated': 2,
+      'created_at': '2026-10-05T10:00:00.000',
+    });
+    final before = await totals(v12);
+    await v12.close();
+
+    final repo = await Repository.open(factory: databaseFactoryFfi, path: path);
+    expect(await repo.db.getVersion(), kDbVersion);
+    expect(await totals(repo.db), before);
+    final refri = (await repo.getPlans()).single;
+    expect((refri.generated, refri.prior), (2, 0));
+    expect(refri.remainingCents, 1000000);
+    await repo.close();
+  });
+
   test('una BD nueva y una migrada tienen el mismo esquema', () async {
     final old = await openAppDatabase(
       factory: databaseFactoryFfi,

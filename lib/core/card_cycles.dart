@@ -86,7 +86,14 @@ List<DateTime> installmentCuts({
   final out = [c];
   while (out.length < n) {
     final stored = cuts.where((x) => x.isAfter(c)).firstOrNull;
-    c = stored ?? nextCut(c, cutDay);
+    final next = nextCut(c, cutDay);
+    // Antes del primer ciclo guardado también hubo cortes: una compra vieja
+    // no se los salta.
+    final before =
+        stored != null &&
+        stored == cuts.first &&
+        !next.isAfter(previousCut(stored, cutDay));
+    c = stored == null || before ? next : stored;
     out.add(c);
   }
   return out;

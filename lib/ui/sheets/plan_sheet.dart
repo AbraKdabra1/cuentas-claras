@@ -103,7 +103,7 @@ class _PlanSheetState extends State<PlanSheet> {
       builder: (_) => _DeletePlanDialog(
         name: plan.name,
         txnCount: count,
-        store: plan.isStore,
+        abonos: !plan.isMonthly,
       ),
     );
     if (deleteTxns == null || !mounted) return;
@@ -146,7 +146,7 @@ class _PlanSheetState extends State<PlanSheet> {
     return SheetBody(
       fields: [
         Text(
-          p.isStore ? 'Compra a abonos' : 'Compra a meses',
+          p.isMonthly ? 'Compra a meses' : 'Compra a abonos',
           style: theme.textTheme.titleLarge,
         ),
         const SizedBox(height: 4),
@@ -161,9 +161,18 @@ class _PlanSheetState extends State<PlanSheet> {
         RoundedProgress(value: s.progress, color: colors.income),
         const SizedBox(height: 8),
         Text(planRemainingText(s), style: muted),
+        if (p.prior > 0)
+          Text(
+            p.prior == 1
+                ? 'La primera ya había pasado al anotarla: no está en tus '
+                      'gastos.'
+                : 'Las primeras ${p.prior} ya habían pasado al anotarla: no '
+                      'están en tus gastos.',
+            style: muted,
+          ),
         if (next != null)
           Text(
-            '${p.isStore ? 'Siguiente abono' : 'Siguiente mensualidad'}: '
+            '${p.isMonthly ? 'Siguiente mensualidad' : 'Siguiente abono'}: '
             '${relativeDayLabel(next, today).toLowerCase()} · '
             '${formatMoneyShort(s.nextCents!)}',
             style: muted,
@@ -207,12 +216,14 @@ class _DeletePlanDialog extends StatefulWidget {
   const _DeletePlanDialog({
     required this.name,
     required this.txnCount,
-    required this.store,
+    required this.abonos,
   });
 
   final String name;
   final int txnCount;
-  final bool store;
+
+  /// Sus pagos se llaman abonos y no mensualidades.
+  final bool abonos;
 
   @override
   State<_DeletePlanDialog> createState() => _DeletePlanDialogState();
@@ -226,7 +237,7 @@ class _DeletePlanDialogState extends State<_DeletePlanDialog> {
     final theme = Theme.of(context);
     final nav = Navigator.of(context);
     final n = widget.txnCount;
-    final what = widget.store
+    final what = widget.abonos
         ? (n == 1 ? 'su abono registrado' : 'sus $n abonos registrados')
         : (n == 1
               ? 'su mensualidad registrada'
@@ -238,7 +249,7 @@ class _DeletePlanDialogState extends State<_DeletePlanDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            widget.store
+            widget.abonos
                 ? 'Ya no se registrarán más abonos.'
                 : 'Ya no se registrarán más mensualidades.',
           ),

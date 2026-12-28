@@ -155,7 +155,9 @@ List<Reminder> buildReminders({
         continue;
       }
       (byDate[i.date] ??= []).add((
-        name: 'abono de ${i.schedule.plan.name}',
+        name:
+            '${i.schedule.plan.isMonthly ? 'mensualidad' : 'abono'} de '
+            '${i.schedule.plan.name}',
         cents: i.cents,
       ));
     }

@@ -56,7 +56,7 @@ void main() {
     // Sugiere el lunes 2 (el 1 nov es domingo).
     expect(find.text('2 de noviembre'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('card-last-real')), '0');
-    await tapAndSettle(tester, find.text('Guardar deuda'));
+    await tapAndSettle(tester, find.text('Guardar tarjeta'));
 
     final card = state.debts.single;
     expect((card.cutDay, card.dueDays, card.openingCents), (12, 20, 0));

@@ -25,6 +25,7 @@ import 'sheets/payday_sheet.dart';
 import 'sheets/recurring_editor.dart';
 import 'sheets/transfer_sheet.dart';
 import 'sheets/txn_editor.dart';
+import 'widgets/debt_widgets.dart';
 
 /// Lugares de la barra de abajo a los que lleva una función.
 enum HomePlace { home, movements, search, fixed, money, analysis }
@@ -81,6 +82,10 @@ void _push(BuildContext context, Widget screen) => unawaited(
 List<Feature> featuresFor(AppState state) {
   final canTransfer = state.activeAccounts.length >= 2;
   final card = state.configuredCards.firstOrNull;
+  final store = state
+      .creditDebts()
+      .where((d) => d.type == DebtType.store)
+      .firstOrNull;
   void settings(BuildContext c, SettingsPage page) =>
       unawaited(openSettings(c, page: page));
 
@@ -140,15 +145,24 @@ List<Feature> featuresFor(AppState state) {
     ),
     Feature(
       FeatureGroup.register,
+      Icons.shopping_bag_rounded,
+      'Compra a meses sin intereses',
+      'Con tu tarjeta o con un crédito como Mercado Libre: cada mensualidad '
+          'se anota sola.',
+      words: 'msi mensualidades plazos abonos coppel mercado credito tdc',
+      open: (c, _) => unawaited(showTxnEditor(c, installments: true)),
+    ),
+    Feature(
+      FeatureGroup.register,
       Icons.credit_card_rounded,
-      'Compra con tarjeta o a meses',
+      'Compra con tarjeta de crédito',
       card == null
           ? 'Primero agrega tu tarjeta de crédito.'
-          : 'De contado o a meses sin intereses, con su corte y fecha límite.',
-      words: 'tdc credito msi mensualidades',
+          : 'Te dice a qué corte entra y cuándo se paga.',
+      words: 'tdc contado',
       open: (c, _) => unawaited(
         card == null
-            ? showDebtEditor(c)
+            ? showNewDebt(c, DebtType.card)
             : showTxnEditor(c, initialDebtId: card.id),
       ),
     ),
@@ -203,6 +217,18 @@ List<Feature> featuresFor(AppState state) {
       'Cuál pagar primero, cuándo terminas y cuánto te ahorras si das más.',
       words: 'liquidar adelantar bola de nieve avalancha intereses acabar',
       open: (c, _) => unawaited(openDebtPlan(c)),
+    ),
+    Feature(
+      FeatureGroup.payments,
+      Icons.storefront_rounded,
+      'Crédito de Mercado Libre o de tienda',
+      store == null
+          ? 'Agrégalo una vez: no debes nada hasta que compres con él.'
+          : 'Tus compras con ${store.name} y lo que te falta pagar.',
+      words: 'mercado credito linea meses sin tarjeta coppel elektra abonos',
+      open: (c, _) => store == null
+          ? unawaited(showNewDebt(c, DebtType.store))
+          : openDebtDetail(c, store),
     ),
     Feature(
       FeatureGroup.payments,
