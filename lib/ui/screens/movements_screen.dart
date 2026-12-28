@@ -21,8 +21,8 @@ import '../widgets/txn_tile.dart';
 
 /// Movimientos del mes seleccionado, agrupados por día. Los totales de arriba
 /// (Entró, Salió, Ahorro) también filtran (§5w); además hay filtro por
-/// categoría y búsqueda sin acentos. Tocar edita; mantener presionado borra
-/// (con "Deshacer").
+/// categoría y una búsqueda sin acentos en todo el historial, no solo en el
+/// mes (§5x). Tocar edita; mantener presionado borra (con "Deshacer").
 class MovementsScreen extends StatefulWidget {
   const MovementsScreen({super.key, this.title, this.searchTick = 0});
 
@@ -89,21 +89,20 @@ class _MovementsScreenState extends State<MovementsScreen> {
     final state = AppScope.of(context);
     final filter = state.filter;
     final month = state.month;
-    final monthTxns = txnsInMonth(state.txns, month.year, month.month).toList();
     final terms = searchTerms(_search.text);
+    // Al buscar algo se busca en todo el historial (§5x).
+    final everywhere = terms.isNotEmpty;
+    final source = everywhere
+        ? state.txns
+        : txnsInMonth(state.txns, month.year, month.month).toList();
+    final texts = everywhere ? state.searchTexts : const <int, String>{};
     // Los totales no dependen del tipo elegido: son los botones para
     // cambiarlo.
     final anyKind = filter.withKind(null);
     final found = [
-      for (final t in monthTxns)
+      for (final t in source)
         if (anyKind.matches(t) &&
-            matchesSearch(
-              t,
-              terms,
-              // "Hogar › Despensa": buscar "hogar" encuentra sus
-              // subcategorías.
-              categoryName: state.categoryLabel(t.categoryId),
-            ))
+            (!everywhere || matchesSearch(t, terms, text: texts[t.id] ?? '')))
           t,
     ];
     final visible = [
@@ -124,7 +123,7 @@ class _MovementsScreenState extends State<MovementsScreen> {
                   autofocus: true,
                   textInputAction: TextInputAction.search,
                   decoration: const InputDecoration(
-                    hintText: 'Buscar concepto, categoría o monto',
+                    hintText: 'Buscar en todo tu historial',
                     border: InputBorder.none,
                   ),
                   onChanged: (_) => setState(() {}),
@@ -153,8 +152,11 @@ class _MovementsScreenState extends State<MovementsScreen> {
             ),
           ],
         ),
-        const PeriodSwitcher(),
-        if (monthTxns.isNotEmpty)
+        if (everywhere)
+          _SearchSummary(count: visible.length)
+        else
+          const PeriodSwitcher(),
+        if (everywhere ? found.isNotEmpty : source.isNotEmpty)
           _KindTotals(
             totals: sumByKind(found),
             netSaved: netSaved(found),
@@ -185,7 +187,7 @@ class _MovementsScreenState extends State<MovementsScreen> {
           ),
         Expanded(
           child: visible.isEmpty
-              ? _emptyState(state, monthTxns.isEmpty)
+              ? _emptyState(state, !everywhere && source.isEmpty)
               : _TxnList(txns: visible),
         ),
       ],
@@ -204,13 +206,38 @@ class _MovementsScreenState extends State<MovementsScreen> {
     return EmptyState(
       icon: Icons.search_off_rounded,
       title: 'Nada coincide',
-      message: 'Prueba con otra búsqueda o quita los filtros.',
+      message: state.filter.isEmpty
+          ? 'Busqué en todo tu historial por concepto, categoría, cuenta, '
+                'monto, mes y año.'
+          : 'Prueba con otra búsqueda o quita los filtros.',
       action: TextButton(
         onPressed: () {
           state.setFilter(const TxnFilter());
           _closeSearch();
         },
         child: const Text('Quitar filtros'),
+      ),
+    );
+  }
+}
+
+/// Al buscar, en lugar del mes: cuántos hay y dónde se buscó (§5x).
+class _SearchSummary extends StatelessWidget {
+  const _SearchSummary({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(switch (count) {
+          0 => 'En todo tu historial',
+          1 => '1 movimiento en todo tu historial',
+          _ => '$count movimientos en todo tu historial',
+        }, style: Theme.of(context).textTheme.titleSmall),
       ),
     );
   }
@@ -232,6 +259,8 @@ class _TxnList extends StatelessWidget {
     return ListView.builder(
       // Espacio para que el botón + no tape el último movimiento.
       padding: const EdgeInsets.only(bottom: 96),
+      // Al buscar, desplazar los resultados guarda el teclado.
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       itemCount: rows.length,
       itemBuilder: (context, i) => switch (rows[i]) {
         final DayGroup g => _DayHeader(group: g, today: state.today),

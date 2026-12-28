@@ -122,9 +122,12 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
 28. **Interfaz más sencilla** (pedido el 22-dic-2026, fase 26): menos ruido visual y funciones más
     fáciles de encontrar y de entender, sin quitar ninguna. Reglas en §5w.
 
+29. **Buscar en todo el historial y gastos frecuentes** (pedido el 27-dic-2026, fase 27). Reglas en
+    §5x.
+
 Las ideas que estaban "fuera de v1" (bloqueo, recordatorio diario, widget, .xlsx, PC y monedas) ya
-se hicieron en las fases 21 a 25 (§12). No hay más pendientes acordados: lo nuevo, solo si
-Abraham lo pide.
+se hicieron en las fases 21 a 25 (§12). El 27-dic-2026 Abraham aceptó otras cinco mejoras (fases 27
+a 31, §13). Lo nuevo, solo si Abraham lo pide.
 
 ## 3. Decisiones tomadas
 
@@ -1372,6 +1375,30 @@ página (`SettingsScreen(page: …)`).
   subcategorías que tienen presupuesto** (`CategoryGroupSpend.budgetedSpent`); antes la renta, sin
   presupuesto, la pintaba de rojo. También en el panel de la PC.
 
+## 5x. Buscar en todo el historial y gastos frecuentes (fase 27; pedido el 27-dic-2026)
+
+**Búsqueda.** Antes solo buscaba en el mes a la vista ("llantas" de octubre no salía en diciembre).
+- En Movimientos, al escribir algo en Buscar se busca en **todos** los movimientos, sin importar el
+  mes. Sin escribir nada sigue el mes. Mientras se busca, en lugar de ‹ mes › dice "12 movimientos en
+  todo tu historial"; Entró, Salió y Ahorro suman lo encontrado ("¿cuánto llevo en llantas?") y
+  siguen filtrando, igual que la categoría. Los días de otro año dicen el año. Cerrar la búsqueda
+  regresa al mes.
+- Se busca en el concepto, la categoría completa ("Vehículo › Seguro"), el monto y con qué se pagó
+  (cuentas y tarjeta) (`searchText`); además, un mes o un año **completos** limitan por fecha
+  ("gasolina octubre", "llantas 2025"). Todas las palabras deben coincidir. El texto de cada
+  movimiento se arma una vez por cambio de datos (`AppState.searchTexts`), no en cada letra.
+
+**Gastos frecuentes** (puro, `lib/state/frequent.dart`):
+- Frecuente = un gasto anotado a mano al menos **2 veces en los últimos 60 días** con la misma
+  categoría, el mismo concepto (sin acentos ni mayúsculas) y el mismo monto. No cuentan fijos,
+  mensualidades o abonos, otra moneda, abonos a deudas ni categorías archivadas. Hasta 6: primero los
+  más repetidos. No hay lista que mantener: lo que se deja de comprar se va solo.
+- En la captura de un gasto nuevo, debajo del monto: "Frecuentes: un toque los registra" con un botón
+  por cada uno ("Café $45"). **Un toque** lo registra con la fecha elegida (hoy), la misma
+  categoría, concepto, tipo y cuenta o tarjeta que la última vez (si esa cuenta ya no está, la
+  principal) y cierra la hoja con "Café: $45 registrado" y **Deshacer**. **Mantener presionado** llena
+  la hoja para cambiar algo antes de guardar. Al escribir un monto se pliegan.
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18
@@ -1393,8 +1420,9 @@ dentro de Movimientos (selector Movimientos | Fijos).
 días o nunca) y "¿Ya te pagaron?", barra general de lo que te queda, barra de ahorro, próximos pagos
 en pequeño; todo de cristal. Botón flotante "+ Gasto".
 
-**Movimientos:** mes seleccionado, filtro Todo/Gastos/Ingresos, filtro por categoría y búsqueda
-(sin distinguir acentos). Lista agrupada por día con total del día ("Hoy", "Ayer", "Sáb 17 oct").
+**Movimientos:** mes seleccionado, Entró / Salió / Ahorro como filtros (§5w), filtro por categoría y
+búsqueda en todo el historial (sin distinguir acentos, §5x). Lista agrupada por día con total del
+día ("Hoy", "Ayer", "Sáb 17 oct").
 Tocar edita; mantener presionado borra con "Deshacer" (quita el elemento de la lista en memoria
 *antes* de borrar en BD).
 
@@ -1461,7 +1489,7 @@ lib/
              update_gateway.dart  lock_gateway.dart  home_widget_gateway.dart
   state/     app_state.dart  stats.dart  period_stats.dart  quincena_plan.dart  debts.dart
              card_stats.dart  reminders.dart  accounts.dart  plans.dart
-             home_widget_data.dart  pc_page.dart  (puros salvo app_state)
+             home_widget_data.dart  pc_page.dart  frequent.dart  (puros salvo app_state)
   ui/        home_shell.dart (PageView de 4 pestañas)  theme.dart
              features.dart (índice de funciones, §5w)
              backup_actions.dart  update_actions.dart  reset_actions.dart
@@ -1612,6 +1640,11 @@ varios años son pocos miles) y recarga después de cada cambio.
   **cada función abre lo suyo**, lo que le falta a una lo dice); accesos de $ y Tu dinero; el círculo
   de un próximo pago; el botón flotante por pestaña; Entró, Salió y Ahorro como filtros; el menú de
   Ajustes con sus estados y páginas; letra al 140 % en 360 dp sin desbordes.
+- Fase 27: búsqueda por cuenta, mes y año completos; frecuentes (mismo concepto sin acentos,
+  categoría y monto; orden; lo que no cuenta; 60 días; máximo 6; registrar uno con la cuenta de la
+  última vez, la principal si ya no está, o la tarjeta). Widgets: buscar en todo el historial con su
+  total y volver al mes; un toque con "Deshacer", mantener presionado, plegarse al escribir, solo en
+  gastos.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -1665,8 +1698,8 @@ los datos.
 **Cada cuándo se publica (decidido el 7-dic-2026):** Abraham prefiere **actualizaciones grandes**:
 las mejoras se juntan en `main` y se publica una versión solo cuando él lo pide, no después de
 cada fase o arreglo. La 1.7.0 (fases 18 a 20 y el selector de categorías) se publicó el
-7-dic-2026 y la 1.8.0 (fases 21 a 25, §12) después. La 1.9.0 (fase 26, §5w) está en `main`, sin
-publicar hasta que Abraham lo pida.
+7-dic-2026 y la 1.8.0 (fases 21 a 25, §12) después. La 1.9.0 (fase 26, §5w) se publicó el
+23-dic-2026.
 
 ## 10. Plan por fases
 
@@ -1702,6 +1735,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 24 | Widget de la pantalla de inicio (§5u) | Pruebas de §8 en verde; APK compilado en GitHub |
 | 25 | Ver y descargar desde la PC por Wi-Fi (§5v) | Pruebas de §8 en verde; va en la 1.8.0 |
 | 26 | Interfaz más sencilla (§5w): accesos en $, índice de funciones, filtros con los totales, Dinero en renglones, Análisis plegado, Ajustes en páginas, color solo para avisar | Pruebas de §8 en verde; ninguna función menos; va en la 1.9.0 |
+| 27 | Buscar en todo el historial y gastos frecuentes (§5x) | Pruebas de §8 en verde |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.
@@ -1765,3 +1799,21 @@ Todo va en la 1.8.0. Lo de Android (huella, widget, servidor en el teléfono) so
 compilando en GitHub: hay que revisarlo en el Pura 70 antes de darlo por bueno (que la huella
 aparezca y deje entrar, que el widget se pueda agregar y "+ Gasto" abra la captura, y que la PC
 abra la dirección en la misma red).
+
+## 13. Plan acordado el 27-dic-2026 (fases 27 a 31)
+
+Abraham preguntó qué más se podía mejorar y aceptó estas cinco, todas en **una sola versión grande**,
+que se publica solo cuando estén completas (un commit por fase; autorizó hacer los commits y
+publicar al final):
+
+| Fase | Qué |
+|---|---|
+| 27 | Buscar en todo el historial y gastos frecuentes en un toque (§5x) |
+| 28 | Respaldo fuera del teléfono (primero, ver qué funciona bien en su Huawei) |
+| 29 | Comparar con meses anteriores ("Llevas $600 más en Comida que el mes pasado a estas alturas") |
+| 30 | Metas de ahorro con nombre y fecha ("Viaje: llevas $8,000 de $20,000; aparta $1,500 por quincena") |
+| 31 | Revisión final (claro, oscuro, letra grande, migración, compilar) y publicación |
+
+**Para después**, fuera de esta versión salvo que lo pida: un plan para liquidar deudas antes, y los
+datos de AFORE de 2027 (el salario mínimo cambia el 1-ene y la UMA el 1-feb: actualizar los dos en
+febrero, §5q).

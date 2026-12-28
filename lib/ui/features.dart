@@ -94,6 +94,17 @@ List<Feature> featuresFor(AppState state) {
     ),
     Feature(
       FeatureGroup.register,
+      Icons.bolt_rounded,
+      'Gastos frecuentes',
+      state.frequent.isEmpty
+          ? 'Lo que anotes dos veces igual saldrá aquí como un botón.'
+          : 'Un toque registra el de siempre; mantenlo presionado para '
+                'cambiarlo antes.',
+      words: 'rapido repetir cafe favoritos atajo',
+      open: (c, _) => unawaited(showTxnEditor(c)),
+    ),
+    Feature(
+      FeatureGroup.register,
       Icons.payments_rounded,
       'Me pagaron',
       'Tu sueldo: cierra la quincena anterior y empieza una nueva.',
@@ -238,8 +249,8 @@ List<Feature> featuresFor(AppState state) {
       FeatureGroup.insight,
       Icons.search_rounded,
       'Buscar un movimiento',
-      'Por concepto, categoría o monto.',
-      words: 'encontrar editar borrar historial lista',
+      'En todo tu historial: concepto, categoría, cuenta o monto.',
+      words: 'encontrar editar borrar lista año mes',
       open: (_, goTo) => goTo(HomePlace.search),
     ),
     Feature(

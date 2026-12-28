@@ -118,6 +118,7 @@ void main() {
       final state = await pumpApp(tester, seed: seedAll);
       final opens = <String, Finder>{
         'Registrar un gasto': find.byType(TxnEditorSheet),
+        'Gastos frecuentes': find.byType(TxnEditorSheet),
         'Me pagaron': find.byType(PaydaySheet),
         'Registrar otro ingreso': find.byType(TxnEditorSheet),
         'Apartar para mi ahorro': find.byType(TxnEditorSheet),

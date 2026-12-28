@@ -1,6 +1,7 @@
 /// Filtros, búsqueda y agrupación de la pantalla Movimientos. Funciones puras.
 library;
 
+import '../core/dates.dart';
 import '../core/money.dart';
 import '../core/text.dart';
 import '../data/models.dart';
@@ -46,20 +47,29 @@ class TxnFilter {
 Iterable<Txn> txnsInMonth(Iterable<Txn> txns, int year, int month) =>
     txns.where((t) => t.date.year == year && t.date.month == month);
 
-/// `true` si todas las palabras de `terms` (ver [searchTerms]) aparecen en el
-/// concepto, la categoría o el monto, sin distinguir mayúsculas ni acentos.
-bool matchesSearch(Txn t, List<String> terms, {String categoryName = ''}) {
-  if (terms.isEmpty) return true;
-  final haystack = foldForSearch(
-    [
-      t.note ?? '',
-      categoryName,
-      formatMoney(t.amountCents),
-      formatMoneyInput(t.amountCents),
-    ].join(' '),
-  );
-  return terms.every(haystack.contains);
-}
+/// Dónde se busca un movimiento (§5x): concepto, categoría, monto y con qué
+/// se pagó, sin mayúsculas ni acentos.
+String searchText(Txn t, {String categoryName = '', String paidWith = ''}) =>
+    foldForSearch(
+      [
+        t.note ?? '',
+        categoryName,
+        formatMoney(t.amountCents),
+        formatMoneyInput(t.amountCents),
+        paidWith,
+      ].join(' '),
+    );
+
+/// `true` si todas las palabras de `terms` (ver [searchTerms]) aparecen en
+/// `text` (ver [searchText]) o son su mes o su año completos: "gasolina
+/// octubre", "llantas 2025".
+bool matchesSearch(Txn t, List<String> terms, {required String text}) =>
+    terms.every(
+      (w) =>
+          text.contains(w) ||
+          w == kMonthNames[t.date.month - 1] ||
+          w == '${t.date.year}',
+    );
 
 /// Movimientos de un mismo día.
 class DayGroup {

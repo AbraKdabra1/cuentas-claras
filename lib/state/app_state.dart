@@ -25,6 +25,7 @@ import '../data/xlsx_report.dart';
 import 'accounts.dart';
 import 'card_stats.dart';
 import 'debts.dart';
+import 'frequent.dart';
 import 'home_widget_data.dart';
 import 'pc_page.dart';
 import 'period_stats.dart';
@@ -196,6 +197,75 @@ class AppState extends ChangeNotifier {
         ? const {}
         : {for (final c in subcategoriesOf(id, withArchived: true)) c.id!},
   );
+
+  // ----------------------------------------- búsqueda y frecuentes (§5x)
+
+  /// El texto donde se busca cada movimiento (por id): "Hogar › Despensa"
+  /// deja encontrar "hogar", y con la cuenta o la tarjeta, "bbva".
+  Map<int, String> get searchTexts => _cached('searchTexts', () {
+    final labels = <int, String>{};
+    final accounts = {for (final a in _accounts) a.id: a.name};
+    final debts = {for (final d in _debts) d.id: d.name};
+    return {
+      for (final t in _txns)
+        t.id!: searchText(
+          t,
+          categoryName: labels[t.categoryId] ??= categoryLabel(t.categoryId),
+          paidWith: [
+            ?accounts[t.accountId],
+            ?accounts[t.toAccountId],
+            ?debts[t.debtId],
+          ].join(' '),
+        ),
+    };
+  });
+
+  /// Los gastos que se repiten, para registrarlos con un toque.
+  List<FrequentExpense> get frequent => _cached(
+    'frequent',
+    () => frequentExpenses(
+      _txns,
+      today,
+      usable: (t) {
+        final c = _categoryById[t.categoryId];
+        if (c == null || c.archived || hasSubcategories(c.id!)) return false;
+        // Pagado con tarjeta, sí; el abono de una deuda, no.
+        final d = t.debtId == null ? null : debtById(t.debtId!);
+        return t.debtId == null ||
+            (d != null && d.type == DebtType.card && !d.closed);
+      },
+    ),
+  );
+
+  /// Con qué se paga un frecuente: lo mismo que la última vez o, si esa
+  /// cuenta ya no está, la principal.
+  int? frequentAccount(FrequentExpense f) {
+    if (f.last.debtId != null) return null;
+    final id = f.last.accountId;
+    return activeAccounts.any((a) => a.id == id)
+        ? id
+        : defaultAccountsFor(TxnKind.expense).from;
+  }
+
+  /// Registra un frecuente con la fecha `date` y lo devuelve (para
+  /// "Deshacer").
+  Future<Txn> registerFrequent(FrequentExpense f, DateTime date) async {
+    final last = f.last;
+    final t = Txn(
+      date: date,
+      kind: TxnKind.expense,
+      nature: last.nature,
+      categoryId: last.categoryId,
+      amountCents: last.amountCents,
+      note: last.note,
+      createdAt: clock(),
+      debtId: last.debtId,
+      accountId: frequentAccount(f),
+    );
+    final id = await repo.insertTxn(t);
+    await reload();
+    return t.copyWith(id: () => id);
+  }
 
   /// Pasa los movimientos y fijos de una categoría a otra.
   Future<int> moveCategoryUsage(int fromId, int toId) async {

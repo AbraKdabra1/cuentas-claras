@@ -11,9 +11,11 @@ import '../../core/periods.dart';
 import '../../core/recurrence.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
+import '../../state/frequent.dart';
 import '../theme.dart';
 import '../../state/plans.dart';
 import '../widgets/account_widgets.dart';
+import '../widgets/category_avatar.dart';
 import '../widgets/common.dart';
 import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
@@ -45,10 +47,21 @@ Future<void> showTxnEditor(
       return;
     case _Deleted(:final txn):
       deleteTxnWithUndo(messenger, state, txn);
-    case _Saved(:final message):
+    case _Saved(:final message, :final undo):
       messenger
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(message)));
+        ..showSnackBar(
+          SnackBar(
+            content: Text(message),
+            persist: false,
+            action: undo == null
+                ? null
+                : SnackBarAction(
+                    label: 'Deshacer',
+                    onPressed: () => unawaited(state.deleteTxn(undo)),
+                  ),
+          ),
+        );
   }
 }
 
@@ -79,13 +92,120 @@ sealed class _EditorResult {
 }
 
 final class _Saved extends _EditorResult {
-  const _Saved(this.message);
+  const _Saved(this.message, {this.undo});
   final String message;
+
+  /// Registrado con un toque (§5x): se ofrece "Deshacer".
+  final Txn? undo;
 }
 
 final class _Deleted extends _EditorResult {
   const _Deleted(this.txn);
   final Txn txn;
+}
+
+/// "Café", o su categoría si no tiene concepto.
+String frequentName(AppState state, FrequentExpense f) {
+  final note = f.last.note?.trim() ?? '';
+  return note.isNotEmpty
+      ? note
+      : state.categoryById(f.last.categoryId)?.name ?? 'Gasto';
+}
+
+/// Los gastos que se repiten (§5x): un toque registra uno; mantenerlo
+/// presionado llena la hoja con sus datos.
+class _FrequentRow extends StatelessWidget {
+  const _FrequentRow({
+    required this.items,
+    required this.onTap,
+    required this.onLongPress,
+  });
+
+  final List<FrequentExpense> items;
+  final ValueChanged<FrequentExpense> onTap;
+  final ValueChanged<FrequentExpense> onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    Widget chip(FrequentExpense f) {
+      final category = state.categoryById(f.last.categoryId)!;
+      return Material(
+        key: ValueKey('frequent-${f.last.id}'),
+        color: scheme.primary.withValues(alpha: 0.10),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: scheme.primary.withValues(alpha: 0.35)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => onTap(f),
+          onLongPress: () => onLongPress(f),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  categoryIcon(category.icon),
+                  size: 20,
+                  color: categoryColor(context, category),
+                ),
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 160),
+                  child: Text(
+                    frequentName(state, f),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  formatMoneyShort(f.last.amountCents),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: kTabularFigures,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Frecuentes: un toque los registra',
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 6),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final (i, f) in items.indexed) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  chip(f),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Valor de "Pesos mexicanos" en la lista de monedas.
@@ -423,6 +543,58 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
     }
   }
 
+  /// Se ofrecen al anotar un gasto suelto, mientras no se escribe un monto
+  /// (§5x).
+  bool get _showFrequent =>
+      _isNew &&
+      _kind == TxnKind.expense &&
+      widget.initialDebtId == null &&
+      _amount.text.isEmpty;
+
+  /// Un toque: lo registra tal cual con la fecha elegida (hoy).
+  Future<void> _saveFrequent(FrequentExpense f) async {
+    if (_saving) return;
+    final nav = Navigator.of(context);
+    setState(() {
+      _saving = true;
+      _saveError = null;
+    });
+    try {
+      final saved = await _state.registerFrequent(f, _date);
+      final when = _date == _state.today
+          ? ''
+          : ' (${relativeDayLabel(_date, _state.today)})';
+      nav.pop(
+        _Saved(
+          '${frequentName(_state, f)}: '
+          '${formatMoneyShort(saved.amountCents)} registrado$when',
+          undo: saved,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _saveError = 'No se pudo guardar. Intenta de nuevo. ($e)';
+      });
+    }
+  }
+
+  /// Mantener presionado: llena la hoja para cambiar algo antes de guardar.
+  void _fillFrequent(FrequentExpense f) {
+    unawaited(HapticFeedback.mediumImpact());
+    setState(() {
+      _amount.text = formatMoneyInput(f.last.amountCents);
+      _amountError = null;
+      _categoryId = f.last.categoryId;
+      _showCategoryError = false;
+      _note.text = f.last.note ?? '';
+      _nature = f.last.nature;
+      _debtId = f.last.debtId;
+      _accountId = _state.frequentAccount(f);
+    });
+  }
+
   /// Compra a meses (tarjeta) o a abonos (tienda): crea la compra y sus
   /// mensualidades se registran solas (§5p).
   Future<void> _savePlan(int total, int count) async {
@@ -509,13 +681,22 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           autofocus: _isNew,
           errorText: _amountError,
           prefix: _foreign ?? r'$',
-          onChanged: (_) {
-            // Con tarjeta o tienda, el resumen de mensualidades usa el monto;
-            // en otra moneda, la línea de cuánto es en pesos.
-            if (_amountError != null || _credit != null || _foreign != null) {
-              setState(() => _amountError = null);
-            }
-          },
+          // Con tarjeta o tienda, el resumen de mensualidades usa el monto; en
+          // otra moneda, la línea de cuánto es en pesos; y los frecuentes se
+          // quitan al escribir.
+          onChanged: (_) => setState(() => _amountError = null),
+        ),
+        // Se pliega al escribir un monto, sin brincos.
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          alignment: Alignment.topCenter,
+          child: _showFrequent && state.frequent.isNotEmpty
+              ? _FrequentRow(
+                  items: state.frequent,
+                  onTap: _saveFrequent,
+                  onLongPress: _fillFrequent,
+                )
+              : const SizedBox(width: double.infinity),
         ),
         const SectionLabel('Categoría'),
         CategoryChips(

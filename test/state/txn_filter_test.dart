@@ -64,8 +64,11 @@ void main() {
   });
 
   group('matchesSearch', () {
-    bool m(Txn x, String q, [String cat = '']) =>
-        matchesSearch(x, searchTerms(q), categoryName: cat);
+    bool m(Txn x, String q, [String cat = '']) => matchesSearch(
+      x,
+      searchTerms(q),
+      text: searchText(x, categoryName: cat),
+    );
 
     test('sin distinguir acentos ni mayúsculas', () {
       expect(m(txns[0], 'cafe'), isTrue);
@@ -79,6 +82,19 @@ void main() {
       expect(m(txns[1], '20,000'), isTrue);
       expect(m(txns[1], '20000'), isTrue);
       expect(m(txns[4], '150.50'), isTrue);
+    });
+
+    test('con qué se pagó, y el mes y el año completos (§5x)', () {
+      final bbva = searchText(txns[2], paidWith: 'BBVA débito');
+      bool q(String words) =>
+          matchesSearch(txns[2], searchTerms(words), text: bbva);
+      expect(q('bbva'), isTrue);
+      expect(q('gasolina octubre'), isTrue);
+      expect(q('gasolina 2026'), isTrue);
+      expect(q('gasolina septiembre'), isFalse);
+      expect(q('gasolina 2025'), isFalse);
+      // A medias no es un mes: "mar" busca "mariscos", no todo marzo.
+      expect(q('oct'), isFalse);
     });
 
     test('todas las palabras deben aparecer', () {
