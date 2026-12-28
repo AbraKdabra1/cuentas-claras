@@ -1802,7 +1802,7 @@ los datos.
 las mejoras se juntan en `main` y se publica una versión solo cuando él lo pide, no después de
 cada fase o arreglo. La 1.7.0 (fases 18 a 20 y el selector de categorías) se publicó el
 7-dic-2026 y la 1.8.0 (fases 21 a 25, §12) después. La 1.9.0 (fase 26, §5w) se publicó el
-23-dic-2026.
+23-dic-2026 y la 1.10.0 (fases 27 a 31, §13) el 27-dic-2026.
 
 ## 10. Plan por fases
 
@@ -1842,6 +1842,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 28 | Respaldo fuera del teléfono con "Compartir" (§5y) | Pruebas de §8 en verde; APK compilado; Abraham lo prueba en su Huawei |
 | 29 | Comparar con meses anteriores en Análisis (§5z) | Pruebas de §8 en verde |
 | 30 | Metas de ahorro con nombre y fecha (§5aa): esquema v11 | Pruebas de §8 en verde; migración v10→v11 sin pérdida |
+| 31 | Revisión final y versión 1.10.0 (fases 27 a 30) | Capturas en claro, oscuro y letra al 140 % revisadas; release 1.10.0 publicado |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.
