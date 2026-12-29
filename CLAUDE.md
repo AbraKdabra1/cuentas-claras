@@ -151,6 +151,8 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
 42. **Separar el dinero** (pedido el 29-dic-2026, fase 39): marcar de dónde sale cada pago y ver
     cuánto dejar en la cuenta donde le pagan, cuánto pasar a otra y cuánto en efectivo. Reglas en
     §5ai.
+43. **Fecha y concepto a la vista en la captura** (pedido el 29-dic-2026, fase 40): en una cinta de
+    opciones debajo de "Pagado con", sin entrar a "Más opciones". Reglas en §5aj.
 
 Las ideas que estaban "fuera de v1" (bloqueo, recordatorio diario, widget, .xlsx, PC y monedas) ya
 se hicieron en las fases 21 a 25 (§12). El 27-dic-2026 Abraham aceptó otras cinco mejoras (fases 27
@@ -1373,8 +1375,8 @@ y entiende sinónimos ("tdc", "excel", "msi"). Tocar una la abre. **Regla: toda 
 agrega a `lib/ui/features.dart`.**
 
 **Captura:** Gasto / Ingreso / Ahorro **arriba y siempre a la vista** (en un movimiento nuevo
-reemplaza al título). "Más opciones" empieza por lo más usado: fecha, concepto, tipo, repetir,
-moneda y deuda; plegado resume "Hoy · Variable". El selector de categorías es el de §5ad.
+reemplaza al título). La fecha y el concepto van en una cinta a la vista (§5aj); "Más opciones" tiene
+tipo, repetir, moneda y deuda. El selector de categorías es el de §5ad.
 
 **Movimientos:** los totales del mes son los filtros: tres recuadros **Entró**, **Salió** y
 **Ahorro**; tocar uno muestra solo eso y tocarlo de nuevo quita el filtro (reemplaza Todo / Gastos /
@@ -1827,6 +1829,24 @@ quieres hacer?". En Fijos, cada pago que no sale de donde le pagan dice de dónd
 principal los fijos, abonos y tarjetas que la usaban. Borrar una compra o una deuda borra sus palomitas;
 "Borrar todo" también. El respaldo JSON las incluye (uno de antes de la v17 se restaura igual).
 
+## 5aj. Fecha y concepto a la vista en la captura (fase 40; pedido el 29-dic-2026)
+
+La fecha y el concepto estaban escondidos en "Más opciones". Abraham los quiere a la vista, como una
+cinta debajo de "Pagado con" y sin perder lo minimalista. Cambia lo que §5f, §5w y §6 dicen de "Más
+opciones".
+
+- **La cinta** (`_dateAndNote`, en gastos, ingresos y ahorro): **Hoy · Ayer · Otra fecha · Concepto**, en
+  un renglón de 360 dp (con letra grande, dos). "Otra fecha" abre el calendario y, elegida, dice cuál
+  ("5 oct"). **Concepto** al tocarlo se vuelve el campo para escribirlo, debajo de la cinta; si ya tiene
+  texto (al editar o desde un frecuente) sale abierto.
+- **A meses:** la misma cinta debajo de "Pagado con", con "¿Cuándo la compraste?" y el campo "¿Qué
+  compraste?" siempre abierto, porque le da nombre a la compra.
+- **Más opciones** queda para el tipo, repetir, la moneda y la deuda ("Variable" plegado). No sale si no
+  hay nada que elegir (un retiro de ahorro).
+- **Pastilla común** (`OptionPill`): sin borde, blanca translúcida; elegida, con el tono suave de los
+  demás selectores. La usan las categorías, las fechas de todas las hojas (`DateChips`) y las opciones de
+  una compra a meses.
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18
@@ -1835,12 +1855,11 @@ Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), des
 
 **Captura (hoja inferior, desde "+ Gasto" de Inicio, el + de Movimientos y Ahorros)**
 - En gastos, debajo del monto, **De contado | A meses** (§5ac).
-- A la vista: título, monto grande con teclado numérico y foco automático, categorías en cuadrícula
-  (§5ad), "Pagado con" (o "Entra a", "De" y "A"; §5p) y Guardar. Lo demás va en "Más opciones"
-  (§5f).
-- Más opciones: Gasto / Ingreso / Ahorro (`SegmentedButton`); tipo Variable (por defecto) / Único /
-  Fijo, con una línea de ayuda que cambia según el tipo; fecha (Hoy por defecto, selector en
-  español); concepto opcional; deuda ligada.
+- A la vista: Gasto / Ingreso / Ahorro (`SegmentedButton`), monto grande con teclado numérico y foco
+  automático, categorías en cuadrícula (§5ad), "Pagado con" (o "Entra a", "De" y "A"; §5p), la cinta
+  con la fecha (Hoy por defecto, selector en español) y el concepto opcional (§5aj) y Guardar.
+- Más opciones: tipo Variable (por defecto) / Único / Fijo, con una línea de ayuda que cambia según
+  el tipo; moneda; deuda ligada.
 - Si elige Fijo en un movimiento nuevo: interruptor "Repetir automáticamente" (encendido) y
   frecuencia. Al guardar crea el fijo (empieza en la fecha elegida) y su primer movimiento.
 - En un gasto de contado con la categoría elegida, **Dividir en varias categorías** (§5ag).
@@ -1950,7 +1969,8 @@ lib/
                       split_part_sheet
              widgets/ glass, collapsible_section, period_switcher, category_avatar,
                       category_picker, txn_tile, charts, common, payment_source_field,
-                      goal_widgets, payment_row, set_aside_tile, lock_gate
+                      goal_widgets, payment_row, set_aside_tile, option_pill,
+                      lock_gate
 android/…/kotlin/…/  MainActivity.kt (canales)  LibreWidget.kt (widget)
 test/
 ```
@@ -2150,6 +2170,9 @@ varios años son pocos miles) y recarga después de cada cambio.
   préstamo; la quincena que toca al cobrar antes; respaldo y v16 sin las palomitas; borrar; migración
   v16→v17. Widgets: desde Fijos, "Ya lo retiré" con Transferir (y cerrarla sin guardar), marcar todo de
   una vez, el editor, al cobrar, sin cuentas, letra grande.
+- Fase 40: la cinta debajo de "Pagado con" y antes de "Más opciones"; ayer y con concepto sin abrirlas
+  (el campo queda listo para escribir y "Listo" guarda); otra fecha dice cuál; en ingresos, ahorro y a
+  meses; al editar; letra grande con el teclado abierto.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -2254,6 +2277,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 37 | Dividir un ticket en varias categorías (§5ag): esquema v15 | Pruebas de §8 en verde; migración v14→v15 sin pérdida |
 | 38 | Suscripciones (§5ah): esquema v16 | Pruebas de §8 en verde; migración v15→v16 sin pérdida |
 | 39 | Separar el dinero por cuenta y efectivo (§5ai): esquema v17 | Pruebas de §8 en verde; migración v16→v17 sin pérdida |
+| 40 | Fecha y concepto a la vista en la captura (§5aj) | Pruebas de §8 en verde |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.

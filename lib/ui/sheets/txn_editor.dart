@@ -23,6 +23,7 @@ import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
 import '../widgets/glass.dart';
 import '../widgets/goal_widgets.dart';
+import '../widgets/option_pill.dart';
 import '../widgets/payment_source_field.dart';
 import 'debt_editor.dart';
 import 'split_part_sheet.dart';
@@ -282,8 +283,8 @@ const String kPesosOption = 'MXN';
 
 /// Hoja inferior para registrar o editar un movimiento (CLAUDE.md §5f y
 /// §5w): a la vista Gasto | Ingreso | Ahorro, monto, De contado | A meses
-/// (§5ac), categoría, con qué se pagó y Guardar; fecha, concepto, tipo y lo
-/// demás van en "Más opciones", plegado salvo al editar.
+/// (§5ac), categoría, con qué se pagó, fecha y concepto (§5aj) y Guardar; el
+/// tipo y lo demás van en "Más opciones", plegado salvo al editar.
 class TxnEditorSheet extends StatefulWidget {
   const TxnEditorSheet({
     super.key,
@@ -314,6 +315,10 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   late DateTime _date;
   late final TextEditingController _amount;
   late final TextEditingController _note;
+  final _noteFocus = FocusNode();
+
+  /// El campo del concepto, abierto: lo tocó o ya tiene texto (§5aj).
+  bool _noteOpen = false;
 
   /// Deuda ligada (solo gastos): abono o compra con tarjeta.
   int? _debtId;
@@ -444,6 +449,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   void dispose() {
     _amount.dispose();
     _note.dispose();
+    _noteFocus.dispose();
     _count.dispose();
     _rate.dispose();
     super.dispose();
@@ -689,7 +695,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
         _showCategoryError = missingCategory;
         _dateError = dateError;
         _rateError = rateError;
-        if (dateError != null || rateError != null) _more = true;
+        if (rateError != null) _more = true;
       });
       return;
     }
@@ -858,6 +864,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       _categoryId = f.last.categoryId;
       _showCategoryError = false;
       _note.text = f.last.note ?? '';
+      _noteOpen = false;
       _nature = f.last.nature;
       _debtId = f.last.debtId;
       _accountId = _state.frequentAccount(f);
@@ -927,13 +934,10 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       ? 'Editar ticket'
       : 'Editar movimiento';
 
-  /// Lo que hay en "Más opciones" mientras está plegado: "Hoy · Variable".
-  /// Gasto o ingreso y la cuenta ya están a la vista (§5p y §5w).
-  String _moreSummary(DateTime today) => [
-    relativeDayLabel(_date, today),
-    if (!_isWithdrawal) _nature.label,
-    ?_foreign,
-  ].join(' · ');
+  /// Lo que hay en "Más opciones" mientras está plegado: "Variable". Lo demás
+  /// ya está a la vista.
+  String get _moreSummary =>
+      [if (!_isWithdrawal) _nature.label, ?_foreign].join(' · ');
 
   @override
   Widget build(BuildContext context) {
@@ -944,6 +948,10 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       color: theme.colorScheme.onSurfaceVariant,
     );
     final opened = _openedPeriod;
+    // A meses, todo lo que hace falta ya está a la vista.
+    final more = _isPlan
+        ? const <Widget>[]
+        : _moreFields(state, colors, mutedSmall);
 
     return SheetBody(
       fields: [
@@ -1016,6 +1024,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
         else
           ..._paymentFields(state, mutedSmall),
         ..._goalField(state),
+        if (!_isPlan) ...[const SizedBox(height: 14), ..._dateAndNote(state)],
         if (opened != null)
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -1035,8 +1044,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
               ],
             ),
           ),
-        // A meses, todo lo que hace falta ya está a la vista.
-        if (!_isPlan) ...[
+        if (more.isNotEmpty) ...[
           const SizedBox(height: 8),
           InkWell(
             key: const ValueKey('txn-more'),
@@ -1057,7 +1065,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        _moreSummary(state.today),
+                        _moreSummary,
                         style: mutedSmall,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -1068,7 +1076,7 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
               ),
             ),
           ),
-          if (_more) ..._moreFields(state, colors, mutedSmall),
+          if (_more) ...more,
         ],
         if (_saveError != null) ErrorText(_saveError!),
       ],
@@ -1296,8 +1304,67 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       ),
   ];
 
-  /// De lo más usado a lo menos (§5w): fecha, concepto, tipo (y repetir),
-  /// moneda y deuda.
+  /// Cuándo fue y qué fue, debajo de "Pagado con" (§5aj): una cinta con Hoy,
+  /// Ayer, Otra fecha y Concepto, que al tocarlo se vuelve el campo para
+  /// escribirlo. A meses el campo siempre está: le da nombre a la compra.
+  List<Widget> _dateAndNote(AppState state) {
+    // Con texto nunca se esconde (lo pudo escribir en "A meses"); si lo borra,
+    // el campo sigue ahí.
+    if (_note.text.isNotEmpty) _noteOpen = true;
+    return [
+      DateChips(
+        value: _date,
+        today: state.today,
+        helpText: _isPlan ? 'Fecha de la compra' : 'Fecha del movimiento',
+        onChanged: (d) => setState(() {
+          _date = d;
+          _dateError = null;
+          if (_isPlan) {
+            _firstPay = null;
+            _recordPast = null;
+          }
+        }),
+        trailing: [
+          if (!_isPlan && !_noteOpen)
+            OptionPill(
+              key: const ValueKey('txn-note-open'),
+              icon: Icons.edit_outlined,
+              label: 'Concepto',
+              onTap: () => setState(() {
+                _noteOpen = true;
+                _noteFocus.requestFocus();
+              }),
+            ),
+        ],
+      ),
+      if (_dateError != null) ErrorText(_dateError!),
+      if (_isPlan || _noteOpen) ...[
+        const SizedBox(height: 12),
+        TextField(
+          key: const ValueKey('txn-note'),
+          controller: _note,
+          focusNode: _noteFocus,
+          textCapitalization: TextCapitalization.sentences,
+          textInputAction: TextInputAction.done,
+          maxLength: _isPlan ? 60 : 80,
+          decoration: InputDecoration(
+            labelText: _isPlan
+                ? '¿Qué compraste? (opcional)'
+                : 'Concepto (opcional)',
+            hintText: _isPlan ? 'Ej. Celular' : 'Ej. Tacos con la familia',
+            border: const OutlineInputBorder(),
+            isDense: true,
+            counterText: '',
+          ),
+          // A meses faltan datos más abajo: solo cierra el teclado.
+          onSubmitted: _isPlan ? null : (_) => _save(),
+        ),
+      ],
+    ];
+  }
+
+  /// De lo más usado a lo menos (§5w): tipo (y repetir), moneda y deuda.
+  /// Vacía si no hay nada que elegir (un retiro de ahorro).
   List<Widget> _moreFields(
     AppState state,
     AppColors colors,
@@ -1305,31 +1372,6 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
   ) {
     final recurringId = widget.txn?.recurringId;
     return [
-      DateChips(
-        value: _date,
-        today: state.today,
-        helpText: 'Fecha del movimiento',
-        onChanged: (d) => setState(() {
-          _date = d;
-          _dateError = null;
-        }),
-      ),
-      if (_dateError != null) ErrorText(_dateError!),
-      const SizedBox(height: 16),
-      TextField(
-        key: const ValueKey('txn-note'),
-        controller: _note,
-        textCapitalization: TextCapitalization.sentences,
-        textInputAction: TextInputAction.done,
-        maxLength: 80,
-        decoration: const InputDecoration(
-          labelText: 'Concepto (opcional)',
-          hintText: 'Ej. Tacos con la familia',
-          border: OutlineInputBorder(),
-          counterText: '',
-        ),
-        onSubmitted: (_) => _save(),
-      ),
       if (!_isWithdrawal) ...[
         const SectionLabel('Tipo'),
         SegmentedButton<Nature>(
@@ -1750,6 +1792,8 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           child: const Text('Poner día de corte'),
         ),
       ],
+      const SectionLabel('¿Cuándo la compraste?'),
+      ..._dateAndNote(state),
       ..._countFields(muted),
       SectionLabel(
         _isStore ? 'El monto es (con intereses, si tiene)' : 'El monto es',
@@ -1759,48 +1803,18 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
         runSpacing: 8,
         children: [
           for (final each in const [false, true])
-            ChoiceChip(
+            OptionPill(
               key: ValueKey('txn-each-$each'),
-              label: Text(
-                !each
-                    ? 'Toda la compra'
-                    : _monthly
-                    ? 'Lo de cada mes'
-                    : 'Lo de cada abono',
-              ),
+              label: !each
+                  ? 'Toda la compra'
+                  : _monthly
+                  ? 'Lo de cada mes'
+                  : 'Lo de cada abono',
               selected: _each == each,
-              showCheckmark: false,
-              onSelected: (_) => setState(() => _each = each),
+              onTap: () => setState(() => _each = each),
             ),
         ],
       ),
-      const SizedBox(height: 16),
-      TextField(
-        key: const ValueKey('txn-note'),
-        controller: _note,
-        textCapitalization: TextCapitalization.sentences,
-        textInputAction: TextInputAction.done,
-        maxLength: 60,
-        decoration: const InputDecoration(
-          labelText: '¿Qué compraste? (opcional)',
-          hintText: 'Ej. Celular',
-          border: OutlineInputBorder(),
-          counterText: '',
-        ),
-      ),
-      const SectionLabel('¿Cuándo la compraste?'),
-      DateChips(
-        value: _date,
-        today: state.today,
-        helpText: 'Fecha de la compra',
-        onChanged: (d) => setState(() {
-          _date = d;
-          _dateError = null;
-          _firstPay = null;
-          _recordPast = null;
-        }),
-      ),
-      if (_dateError != null) ErrorText(_dateError!),
       if (_isStore) _firstPayTile(state.today),
       ..._planSummary(state, muted, free),
     ];
@@ -1818,12 +1832,11 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
           runSpacing: 8,
           children: [
             for (final f in kStoreFrequencies)
-              ChoiceChip(
+              OptionPill(
                 key: ValueKey('txn-store-${f.code}'),
-                label: Text(f.label),
+                label: f.label,
                 selected: _storeFrequency == f,
-                showCheckmark: false,
-                onSelected: (_) => setState(() {
+                onTap: () => setState(() {
                   _storeFrequency = f;
                   _countError = null;
                 }),
@@ -1833,23 +1846,17 @@ class _TxnEditorSheetState extends State<TxnEditorSheet> {
       ],
       SectionLabel(_monthly ? '¿A cuántos meses?' : '¿En cuántos abonos?'),
       if (_monthly)
-        // Sin el margen de toque de cada una, las siete caben en un renglón.
+        // Las siete caben en un renglón de 360 dp.
         Wrap(
           spacing: 6,
-          runSpacing: 10,
+          runSpacing: 8,
           children: [
             for (final n in [...kMsiMonths, null])
-              ChoiceChip(
+              OptionPill(
                 key: ValueKey('txn-months-${n ?? 'other'}'),
-                label: Text(n == null ? 'Otro' : '$n'),
+                label: n == null ? 'Otro' : '$n',
                 selected: _months == n,
-                showCheckmark: false,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 5,
-                  vertical: 11,
-                ),
-                onSelected: (_) => setState(() {
+                onTap: () => setState(() {
                   _months = n;
                   _countError = null;
                 }),

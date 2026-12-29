@@ -3,8 +3,10 @@ import 'package:flutter/services.dart';
 
 import '../../core/dates.dart';
 import '../../core/money.dart';
+import '../../core/periods.dart' show formatDayMonthShort;
 import '../../core/recurrence.dart';
 import '../theme.dart';
+import 'option_pill.dart';
 
 /// Lee el monto escrito. Devuelve los centavos o el mensaje de error.
 ({int? cents, String? error}) readAmount(String text) {
@@ -135,7 +137,8 @@ class FrequencyField extends StatelessWidget {
   }
 }
 
-/// Chips "Hoy", "Ayer" y "Otra fecha" (abre el calendario).
+/// Cinta de pastillas "Hoy", "Ayer" y "Otra fecha" (abre el calendario; ya
+/// elegida dice cuál, "15 oct"). `trailing` agrega otras opciones al final.
 class DateChips extends StatelessWidget {
   const DateChips({
     super.key,
@@ -143,37 +146,38 @@ class DateChips extends StatelessWidget {
     required this.today,
     required this.onChanged,
     this.helpText,
+    this.trailing = const [],
   });
 
   final DateTime value;
   final DateTime today;
   final ValueChanged<DateTime> onChanged;
   final String? helpText;
+  final List<Widget> trailing;
 
   @override
   Widget build(BuildContext context) {
     final yesterday = addDays(today, -1);
     final isOther = value != today && value != yesterday;
     return Wrap(
-      spacing: 8,
+      // Con el concepto, las cuatro caben en un renglón de 360 dp.
+      spacing: 6,
       runSpacing: 8,
       children: [
-        ChoiceChip(
-          label: const Text('Hoy'),
+        OptionPill(
+          label: 'Hoy',
           selected: value == today,
-          onSelected: (_) => onChanged(today),
+          onTap: () => onChanged(today),
         ),
-        ChoiceChip(
-          label: const Text('Ayer'),
+        OptionPill(
+          label: 'Ayer',
           selected: value == yesterday,
-          onSelected: (_) => onChanged(yesterday),
+          onTap: () => onChanged(yesterday),
         ),
-        ChoiceChip(
-          avatar: const Icon(Icons.calendar_today_rounded),
-          label: Text(isOther ? formatDateMedium(value) : 'Otra fecha'),
+        OptionPill(
+          label: isOther ? formatDayMonthShort(value, today) : 'Otra fecha',
           selected: isOther,
-          showCheckmark: false,
-          onSelected: (_) async {
+          onTap: () async {
             final d = await pickDate(
               context,
               initial: value,
@@ -183,6 +187,7 @@ class DateChips extends StatelessWidget {
             if (d != null) onChanged(d);
           },
         ),
+        ...trailing,
       ],
     );
   }

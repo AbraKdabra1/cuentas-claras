@@ -63,7 +63,9 @@ void main() {
     expect(inSavings(r'$2,000'), findsWidgets);
     await tapAndSettle(tester, inSavings('Retirar'));
     expect(captureKind(tester), TxnKind.withdrawal);
-    await openMoreOptions(tester);
+    // Un retiro no tiene más opciones: la fecha y el concepto ya se ven.
+    expect(moreOptions, findsNothing);
+    expect(inSheet('Concepto'), findsOneWidget);
     expect(inSheet('Tipo'), findsNothing);
     expect(inSheet('Repetir automáticamente'), findsNothing);
     await tester.enterText(find.byKey(amountField), '500');

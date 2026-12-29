@@ -27,8 +27,12 @@ void main() {
     await openCapture(tester);
     expect(find.byKey(amountField), findsOneWidget);
     expect(captureKind(tester), TxnKind.expense);
-    expect(find.text('Hoy · Variable'), findsOneWidget);
+    expect(find.text('Variable'), findsOneWidget);
     expect(find.text('Fijo'), findsNothing);
+    // Fecha y concepto, en una cinta a la vista (§5aj).
+    for (final option in ['Hoy', 'Ayer', 'Otra fecha', 'Concepto']) {
+      expect(find.text(option), findsOneWidget);
+    }
     expect(find.byKey(noteField), findsNothing);
 
     // Opciones de Fijo, ingreso y con el teclado abierto.
@@ -87,7 +91,7 @@ void main() {
     await tester.enterText(find.byKey(amountField), '1,234.5');
     await tapAndSettle(tester, find.text('Comida'));
     await tapAndSettle(tester, find.text('Restaurantes'));
-    await openMoreOptions(tester);
+    await openNote(tester);
     await tester.enterText(find.byKey(noteField), 'Tacos');
     await tapAndSettle(tester, find.text('Guardar'));
 

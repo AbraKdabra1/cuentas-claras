@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/models.dart';
 import 'category_avatar.dart';
+import 'option_pill.dart';
 
 /// Selector de la categoría de un movimiento o un fijo (§5ad).
 ///
@@ -397,47 +398,15 @@ class CategoryPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final color = categoryColor(context, category);
-    return Semantics(
+    return OptionPill(
+      label: category.name,
+      icon: categoryIcon(category.icon),
+      iconColor: color,
       selected: selected,
-      button: true,
-      child: Material(
-        color: selected
-            ? color
-            : theme.colorScheme.surfaceContainerLowest.withValues(alpha: 0.75),
-        shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(11, 10, 14, 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  categoryIcon(category.icon),
-                  size: 18,
-                  color: selected ? _on(color) : color,
-                ),
-                const SizedBox(width: 7),
-                Flexible(
-                  child: Text(
-                    category.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: selected ? _on(color) : null,
-                      fontWeight: selected ? FontWeight.w600 : null,
-                      letterSpacing: 0,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+      fill: color,
+      onFill: _on(color),
+      onTap: onTap,
     );
   }
 }

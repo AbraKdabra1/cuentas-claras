@@ -92,7 +92,7 @@ void main() {
     );
     await openCapture(tester);
     // "Pagado con" a la vista, con la principal (§5p).
-    expect(inSheet('Hoy · Variable'), findsOneWidget);
+    expect(inSheet('Variable'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('txn-pay-Pagado con')),

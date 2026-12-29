@@ -114,9 +114,16 @@ TxnKind captureKind(WidgetTester tester) => tester
     .selected
     .single;
 
+/// "Más opciones" en la hoja de captura.
+Finder get moreOptions => find.byKey(const ValueKey('txn-more'));
+
 /// Despliega "Más opciones" en la hoja de captura.
 Future<void> openMoreOptions(WidgetTester tester) =>
-    tapAndSettle(tester, find.byKey(const ValueKey('txn-more')));
+    tapAndSettle(tester, moreOptions);
+
+/// Toca "Concepto" en la cinta de la captura y abre su campo (§5aj).
+Future<void> openNote(WidgetTester tester) =>
+    tapAndSettle(tester, find.byKey(const ValueKey('txn-note-open')));
 
 /// Botón de regresar de la barra (`pageBack` busca "Back", en inglés).
 Future<void> goBack(WidgetTester tester) =>
