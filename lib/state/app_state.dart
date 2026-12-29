@@ -9,6 +9,7 @@ import '../core/app_info.dart';
 import '../core/card_cycles.dart';
 import '../core/currency.dart';
 import '../core/dates.dart';
+import '../core/periods.dart' show kEarlyPaydayDays;
 import '../core/quincena.dart';
 import '../core/recurrence.dart';
 import '../core/updates.dart';
@@ -35,6 +36,7 @@ import 'goals.dart';
 import 'lendings.dart';
 import 'payoff.dart';
 import 'plans.dart';
+import 'placement.dart';
 import 'quincena_plan.dart';
 import 'reminders.dart';
 import 'stats.dart';
@@ -99,6 +101,7 @@ class AppState extends ChangeNotifier {
   List<DebtMove> _debtMoves = const [];
   List<Period> _periods = const [];
   List<SetAside> _setAsides = const [];
+  List<PaymentMark> _paymentMarks = const [];
   List<CardCycle> _cardCycles = const [];
   List<Account> _accounts = const [];
   List<AccountMove> _accountMoves = const [];
@@ -110,7 +113,7 @@ class AppState extends ChangeNotifier {
   late DateTime _month;
   TxnFilter _filter = const TxnFilter();
 
-  /// Quincena que se ve en Fijos (su clave); `null` = la actual.
+  /// Quincena que se ve en Fijos (su clave); `null` = [payQuincena].
   String? _quincenaKey;
 
   DateTime get today => dateOnly(clock());
@@ -355,6 +358,7 @@ class AppState extends ChangeNotifier {
       goals,
       lendings,
       lendingMoves,
+      paymentMarks,
     ) = await (
       repo.getAccounts(),
       repo.getAccountMoves(),
@@ -362,6 +366,7 @@ class AppState extends ChangeNotifier {
       repo.getGoals(),
       repo.getLendings(),
       repo.getLendingMoves(),
+      repo.getPaymentMarks(),
     ).wait;
     _categories = cats;
     _categoryById = {for (final c in cats) c.id!: c};
@@ -371,6 +376,7 @@ class AppState extends ChangeNotifier {
     _debtMoves = moves;
     _periods = periods;
     _setAsides = setAsides;
+    _paymentMarks = paymentMarks;
     _cardCycles = cycles;
     _accounts = accounts;
     _accountMoves = accountMoves;
@@ -782,17 +788,27 @@ class AppState extends ChangeNotifier {
 
   Quincena get currentQuincena => Quincena.of(today, payDay: payDayInfo.payDay);
 
+  /// La quincena para la que toca separar dinero: la actual o, si ya le
+  /// pagaron la siguiente (hasta 5 días antes, §5f), esa.
+  Quincena get payQuincena {
+    final q = currentQuincena;
+    final open = openPeriod;
+    if (open == null) return q;
+    final early = daysBetween(open.startDate, q.next.start);
+    return early > 0 && early <= kEarlyPaydayDays ? q.next : q;
+  }
+
   /// La quincena que se ve en Fijos.
   Quincena get quincena {
     final key = _quincenaKey;
     final q = key == null
         ? null
         : Quincena.fromKey(key, payDay: payDayInfo.payDay);
-    return q ?? currentQuincena;
+    return q ?? payQuincena;
   }
 
   void setQuincena(Quincena q) {
-    final key = q == currentQuincena ? null : q.key;
+    final key = q == payQuincena ? null : q.key;
     if (key == _quincenaKey) return;
     _quincenaKey = key;
     notifyListeners();
@@ -836,6 +852,132 @@ class AppState extends ChangeNotifier {
     } else {
       await repo.unmarkSetAside(id, q.key);
     }
+    await reload();
+  }
+
+  // --------------------------------------------- separar el dinero (§5ai)
+
+  /// La cuenta de donde sale un gasto: la que dice o, si no dice o ya no
+  /// está, la principal.
+  Account? spendFrom(int? id) {
+    final a = accountById(id);
+    return a == null || a.archived ? mainAccount : a;
+  }
+
+  Account? _saveTo(int? id) {
+    final a = accountById(id);
+    return a == null || a.archived ? savingAccounts.firstOrNull : a;
+  }
+
+  /// La tarjeta a la que se carga un gasto fijo, si se paga con una.
+  Debt? cardOf(Recurring r) {
+    final d = r.debtId == null ? null : debtById(r.debtId!);
+    return d?.type == DebtType.card ? d : null;
+  }
+
+  /// La cuenta donde le pagan: de ahí se reparte el dinero.
+  Account? get homeAccount => accountById(paydayAccountId);
+
+  /// Cuánto dejar en cada lugar en esa quincena.
+  Placement placementOf(Quincena q) => _cached(
+    'placement-${q.key}',
+    () => placementFor(
+      plan: planFor(q),
+      today: today,
+      fromNow: q == payQuincena,
+      home: homeAccount,
+      accounts: activeAccounts,
+      spendFrom: spendFrom,
+      saveTo: _saveTo,
+      cards: {
+        for (final d in _debts)
+          if (d.type == DebtType.card) d.id!: d,
+      },
+      statements: [for (final c in configuredCards) cardStatusOf(c)],
+      already: (card, c) => alreadySetAside(
+        card,
+        c,
+        txns: _txns,
+        recurring: _recurring,
+        setAsides: _setAsides,
+        payDay: q.payDay,
+      ),
+      stores: [
+        for (final ps in planSchedulesAll)
+          if (ps.plan.isStore && !_closedDebtIds.contains(ps.plan.debtId)) ps,
+      ],
+      marks: _paymentMarks,
+    ),
+  );
+
+  PaymentMark _markFor(PlacedItem i, Quincena q) => PaymentMark(
+    kind: i.plan == null ? PaymentMarkKind.card : PaymentMarkKind.plan,
+    refId: i.plan?.plan.id ?? i.statement!.cycle.id!,
+    quincena: i.plan == null ? '' : q.key,
+    amountCents: i.share,
+    createdAt: clock(),
+  );
+
+  /// Palomea lo que falta de estos pagos: ya separó su dinero. Solo es un
+  /// registro: no crea movimientos.
+  Future<void> markSeparated(Iterable<PlacedItem> items, Quincena q) async {
+    final left = [
+      for (final i in items)
+        if (!i.done) i,
+    ];
+    await repo.markAll(
+      fixed: [
+        for (final i in left)
+          if (i.fixed case final item?)
+            SetAside(
+              recurringId: item.recurring.id!,
+              quincena: q.key,
+              amountCents: item.share,
+              createdAt: clock(),
+            ),
+      ],
+      others: [
+        for (final i in left)
+          if (i.fixed == null) _markFor(i, q),
+      ],
+    );
+    await reload();
+  }
+
+  /// Palomea o despalomea un pago.
+  Future<void> toggleSeparated(PlacedItem i, Quincena q) async {
+    if (!i.done) return markSeparated([i], q);
+    if (i.fixed case final item?) return setSetAside(item, q, false);
+    await repo.unmarkPayment(_markFor(i, q));
+    await reload();
+  }
+
+  /// De dónde sale un gasto fijo: una cuenta o una tarjeta. Solo cambia sus
+  /// próximos pagos; si abona a una deuda, la sigue abonando.
+  Future<void> setRecurringSource(
+    Recurring r, {
+    int? accountId,
+    int? cardId,
+  }) async {
+    final debtId = cardId ?? (cardOf(r) == null ? r.debtId : null);
+    await repo.updateRecurring(
+      r.copyWith(
+        accountId: () => cardId == null ? accountId : null,
+        debtId: () => debtId,
+      ),
+    );
+    await reload();
+  }
+
+  /// De qué cuenta salen los abonos de una compra con crédito de tienda.
+  Future<void> setPlanAccount(Plan p, int? accountId) async {
+    await repo.updatePlan(p.copyWith(accountId: () => accountId));
+    await reload();
+  }
+
+  /// Con qué cuenta se paga una tarjeta.
+  Future<void> setCardAccount(Debt card, int? accountId) async {
+    await repo.updateDebt(card.copyWith(accountId: () => accountId));
     await reload();
   }
 
@@ -989,6 +1131,8 @@ class AppState extends ChangeNotifier {
         accountId: accountId ?? paydayAccountId,
       ),
     );
+    // Fijos y Separa tu dinero vuelven a la quincena que toca.
+    _quincenaKey = null;
     await reload();
     final i = _periods.indexWhere((p) => p.id == id);
     return (opened: _periods[i], closed: i > 0 ? _periods[i - 1] : null);

@@ -7,6 +7,7 @@ import '../../core/recurrence.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
 import '../../state/subscriptions.dart';
+import '../screens/pay_sources_screen.dart';
 import '../theme.dart';
 import '../widgets/account_widgets.dart';
 import '../widgets/category_picker.dart';
@@ -15,6 +16,7 @@ import '../widgets/debt_widgets.dart';
 import '../widgets/form_fields.dart';
 import '../widgets/glass.dart';
 import '../widgets/goal_widgets.dart';
+import '../widgets/payment_source_field.dart';
 
 /// Abre el editor de un fijo (nuevo o, con `recurring`, existente) y muestra
 /// el aviso al cerrarse. `draft` es uno nuevo con datos ya puestos (p. ej. el
@@ -147,10 +149,38 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
       _kind == TxnKind.expense &&
       _state.debtById(_debtId ?? -1)?.type == DebtType.card;
 
+  /// De dónde sale un gasto fijo (§5ai): una cuenta o, si no abona a una
+  /// deuda, una tarjeta de crédito. Sin cuentas ni tarjetas no sale.
+  Widget? _sourceField(AppState state) {
+    final options = paySourceOptions(
+      state,
+      cards: _debtId == null || _isCardPurchase,
+      currentCard: _debtId,
+    );
+    if (options.every((o) => o.value == kNoAccountOption)) return null;
+    return PaymentSourceField(
+      key: const ValueKey('recurring-source'),
+      label: '¿De dónde sale?',
+      options: options,
+      value: _isCardPurchase
+          ? debtOption(_debtId!)
+          : accountSourceValue(state, _accountId),
+      onChanged: (v) => setState(() {
+        final source = parsePaymentOption(v);
+        if (source.debt != null) {
+          _debtId = source.debt;
+        } else if (_isCardPurchase) {
+          _debtId = null;
+        }
+        _accountId = source.account;
+      }),
+    );
+  }
+
   /// Cuenta de sus pagos (§5o): la elegida o, sin elegir, la principal (y
   /// la primera de ahorro como destino de un apartado).
   List<Widget> _accountFields(AppState state) {
-    if (_isCardPurchase || !state.hasAccounts) return const [];
+    if (_kind == TxnKind.expense || !state.hasAccounts) return const [];
     final defaults = state.defaultAccountsFor(_kind);
     final current = {_accountId, _toAccountId};
     List<Account> options(bool Function(Account a) test) => [
@@ -178,7 +208,7 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
       case TxnKind.income || TxnKind.expense || TxnKind.withdrawal:
         return [
           picker(
-            _kind == TxnKind.income ? 'A la cuenta' : 'Cuenta',
+            'A la cuenta',
             options((_) => true),
             _accountId ?? defaults.from,
             (id) => _accountId = id,
@@ -469,17 +499,27 @@ class _RecurringEditorSheetState extends State<RecurringEditorSheet> {
               : null,
           onSelected: _pickCategory,
         ),
-        if (_kind == TxnKind.expense &&
-            state.debts.any((d) => !d.closed || d.id == _debtId)) ...[
-          const SizedBox(height: 16),
-          DebtDropdown(
-            debts: [
-              for (final d in state.debts)
-                if (!d.closed || d.id == _debtId) d,
+        if (_kind == TxnKind.expense) ...[
+          if (_sourceField(state) case final field?) ...[
+            const SizedBox(height: 16),
+            field,
+          ],
+          // Las tarjetas se eligen en "¿De dónde sale?".
+          if (!_isCardPurchase)
+            if ([
+                  for (final d in state.debts)
+                    if (d.type != DebtType.card &&
+                        (!d.closed || d.id == _debtId))
+                      d,
+                ]
+                case final debts when debts.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              DebtDropdown(
+                debts: debts,
+                value: _debtId,
+                onChanged: (id) => setState(() => _debtId = id),
+              ),
             ],
-            value: _debtId,
-            onChanged: (id) => setState(() => _debtId = id),
-          ),
           if (_debtId case final id?)
             if (state.debtById(id) case final debt?)
               Padding(

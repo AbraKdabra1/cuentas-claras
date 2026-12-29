@@ -8,7 +8,7 @@ const String kDbFileName = 'cuentas_claras.db';
 
 /// Versión actual del esquema. Para cambiarlo: súbela y agrega la migración
 /// correspondiente en [_migrations]; nunca borres ni recrees tablas con datos.
-const int kDbVersion = 16;
+const int kDbVersion = 17;
 
 /// Datos de la v5 (CLAUDE.md §5f): los ingresos fijos quincenales pasan a
 /// cobro manual y, si no hay periodos, el primero empieza en el último
@@ -406,6 +406,22 @@ CREATE TABLE lending_moves(
   // [applySubscriptionsV16].
   16: [
     'ALTER TABLE recurring ADD COLUMN subscription INTEGER NOT NULL DEFAULT 0',
+  ],
+  // v17: separar el dinero (fase 39, §5ai): de qué cuenta se paga cada tarjeta
+  // y las palomitas de los estados de cuenta y abonos (los fijos ya tienen las
+  // suyas en set_asides).
+  17: [
+    'ALTER TABLE debts ADD COLUMN account_id INTEGER',
+    '''
+CREATE TABLE payment_marks(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  ref_id INTEGER NOT NULL,
+  quincena TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(kind, ref_id, quincena)
+)''',
   ],
 };
 

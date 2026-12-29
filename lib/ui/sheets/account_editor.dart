@@ -19,8 +19,9 @@ typedef _AccountResult = ({String message, Account? created});
 
 /// Abre el editor de una cuenta nueva (con `type`, ya elegido) o existente
 /// (§5o). Si la nueva es la primera de ahorro o inversión y hay algo apartado
-/// sin cuenta, pregunta qué hacer con eso.
-Future<void> showAccountEditor(
+/// sin cuenta, pregunta qué hacer con eso. Devuelve la cuenta agregada, si la
+/// hubo.
+Future<Account?> showAccountEditor(
   BuildContext context, {
   Account? account,
   AccountType? type,
@@ -32,7 +33,7 @@ Future<void> showAccountEditor(
     context: context,
     builder: (_) => AccountEditorSheet(account: account, type: type),
   );
-  if (result == null) return;
+  if (result == null) return null;
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(result.message)));
@@ -44,6 +45,7 @@ Future<void> showAccountEditor(
       context.mounted) {
     await offerToMoveSaved(context, created);
   }
+  return created;
 }
 
 /// "Tienes $X apartados sin cuenta": darlos por pasados a `account` (ya
@@ -122,7 +124,11 @@ class _AccountEditorSheetState extends State<AccountEditorSheet> {
   void initState() {
     super.initState();
     final a = _old;
-    _name = TextEditingController(text: a?.name ?? '');
+    _name = TextEditingController(
+      text:
+          a?.name ??
+          (widget.type == AccountType.cash ? AccountType.cash.label : ''),
+    );
     _balance = TextEditingController();
     final gat = a?.gatBp;
     _gat = TextEditingController(

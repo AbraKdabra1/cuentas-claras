@@ -695,6 +695,7 @@ class Debt {
     this.rateBp,
     this.catBp,
     this.payCents,
+    this.accountId,
   });
 
   /// Días del corte a la fecha límite si no se dice otra cosa (§5h).
@@ -720,6 +721,10 @@ class Debt {
   /// Lo que se le paga al mes a mano, para el plan de deudas (§5ab). `null`
   /// = no se ha dicho; 0 = tarjeta que se paga completa cada mes.
   final int? payCents;
+
+  /// Tarjeta: la cuenta con la que se paga (§5ai); ahí se queda el dinero de
+  /// lo que se le carga. `null` = la principal.
+  final int? accountId;
 
   /// Tarjeta con día de corte: tiene ciclos (§5h).
   bool get isConfiguredCard => type == DebtType.card && cutDay != null;
@@ -756,6 +761,7 @@ class Debt {
     int? Function()? rateBp,
     int? Function()? catBp,
     int? Function()? payCents,
+    int? Function()? accountId,
   }) => Debt(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -771,6 +777,7 @@ class Debt {
     rateBp: rateBp != null ? rateBp() : this.rateBp,
     catBp: catBp != null ? catBp() : this.catBp,
     payCents: payCents != null ? payCents() : this.payCents,
+    accountId: accountId != null ? accountId() : this.accountId,
   );
 
   Map<String, Object?> toMap() => {
@@ -788,6 +795,7 @@ class Debt {
     'rate_bp': rateBp,
     'cat_bp': catBp,
     'pay_cents': payCents,
+    'account_id': accountId,
   };
 
   factory Debt.fromMap(Map<String, Object?> m) => Debt(
@@ -808,6 +816,8 @@ class Debt {
     catBp: _intOrNull(m['cat_bp']),
     // Los respaldos de antes de la v12 no lo traen.
     payCents: _intOrNull(m['pay_cents']),
+    // Los de antes de la v17 no la traen.
+    accountId: _intOrNull(m['account_id']),
   );
 }
 
@@ -1462,5 +1472,64 @@ List<DateTime> planDates(
         if (c.debtId == card.id) c.cutDate,
     ]..sort(),
     n: p.installments,
+  );
+}
+
+/// Un pago que no es fijo y que también se separa (§5ai).
+enum PaymentMarkKind {
+  /// El estado de cuenta de una tarjeta (`ref_id` = su ciclo).
+  card('card'),
+
+  /// Los abonos de una compra con crédito de tienda (`ref_id` = la compra).
+  plan('plan');
+
+  const PaymentMarkKind(this.code);
+  final String code;
+
+  static PaymentMarkKind fromCode(String code) =>
+      values.firstWhere((k) => k.code == code);
+}
+
+/// "Ya separé esto" de un estado de cuenta o de unos abonos (§5ai). Como las
+/// de los fijos ([SetAside]), es solo una palomita: no mueve dinero.
+class PaymentMark {
+  const PaymentMark({
+    this.id,
+    required this.kind,
+    required this.refId,
+    this.quincena = '',
+    required this.amountCents,
+    required this.createdAt,
+  });
+
+  final int? id;
+  final PaymentMarkKind kind;
+  final int refId;
+
+  /// Abonos: la clave de su quincena. Un estado de cuenta se paga una sola
+  /// vez: va vacía.
+  final String quincena;
+
+  /// Lo que se separó: si después sube lo que hay que pagar, falta la
+  /// diferencia.
+  final int amountCents;
+  final DateTime createdAt;
+
+  Map<String, Object?> toMap() => {
+    if (id != null) 'id': id,
+    'kind': kind.code,
+    'ref_id': refId,
+    'quincena': quincena,
+    'amount_cents': amountCents,
+    'created_at': createdAt.toIso8601String(),
+  };
+
+  factory PaymentMark.fromMap(Map<String, Object?> m) => PaymentMark(
+    id: _intOrNull(m['id']),
+    kind: PaymentMarkKind.fromCode(m['kind'] as String),
+    refId: _int(m['ref_id']),
+    quincena: m['quincena'] as String,
+    amountCents: _int(m['amount_cents']),
+    createdAt: DateTime.parse(m['created_at'] as String),
   );
 }

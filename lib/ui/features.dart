@@ -15,7 +15,9 @@ import 'screens/afore_screen.dart';
 import 'screens/calendar_screen.dart';
 import 'screens/categories_screen.dart';
 import 'screens/debt_plan_screen.dart';
+import 'screens/pay_sources_screen.dart';
 import 'screens/pc_screen.dart';
+import 'screens/placement_screen.dart';
 import 'screens/savings_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/subscriptions_screen.dart';
@@ -236,6 +238,23 @@ List<Feature> featuresFor(AppState state) {
       'La mitad de lo mensual cada quincena; palomea lo que ya separaste.',
       words: 'palomitas sobres quincenal canva',
       open: (_, goTo) => goTo(HomePlace.fixed),
+    ),
+    Feature(
+      FeatureGroup.payments,
+      Icons.account_balance_wallet_outlined,
+      'Separar mi dinero',
+      'Cuánto dejar en tu tarjeta, cuánto pasar a otra cuenta y cuánto en '
+          'efectivo.',
+      words: 'repartir distribuir retirar cajero banco debito nomina quincena',
+      open: (c, _) => unawaited(openPlacement(c)),
+    ),
+    Feature(
+      FeatureGroup.payments,
+      Icons.tune_rounded,
+      'De dónde sale cada pago',
+      'Marca cuáles pagas con tu tarjeta, con otra cuenta o en efectivo.',
+      words: 'marcar elegir debito credito banco fijos',
+      open: (c, _) => unawaited(openPaySources(c)),
     ),
     Feature(
       FeatureGroup.payments,

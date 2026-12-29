@@ -118,7 +118,10 @@ class _DebtMoveSheetState extends State<DebtMoveSheet> {
     );
     _note = TextEditingController(text: m?.note ?? '');
     _date = m?.date ?? _state.today;
-    _accountId = m == null ? _state.mainAccount?.id : m.accountId;
+    // Una tarjeta, de la cuenta con la que dijo que la paga (§5ai).
+    _accountId = m == null
+        ? _state.spendFrom(_debt.accountId)?.id
+        : m.accountId;
   }
 
   @override

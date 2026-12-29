@@ -148,6 +148,9 @@ respeta las decisiones de la sección 3 salvo que Abraham pida otra cosa.
     §5ag.
 41. **Suscripciones** (pedido el 28-dic-2026, fase 38): cuánto suman al mes y al año, y aviso si una
     subió. Reglas en §5ah.
+42. **Separar el dinero** (pedido el 29-dic-2026, fase 39): marcar de dónde sale cada pago y ver
+    cuánto dejar en la cuenta donde le pagan, cuánto pasar a otra y cuánto en efectivo. Reglas en
+    §5ai.
 
 Las ideas que estaban "fuera de v1" (bloqueo, recordatorio diario, widget, .xlsx, PC y monedas) ya
 se hicieron en las fases 21 a 25 (§12). El 27-dic-2026 Abraham aceptó otras cinco mejoras (fases 27
@@ -1768,6 +1771,62 @@ al elegir una categoría de ese grupo, hasta que se toque.
 - **Entradas:** en Fijos, al final de Gastos fijos, "Suscripciones: $548 al mes" (si hay alguna), y en
   "¿Qué quieres hacer?".
 
+## 5ai. Separar el dinero (fase 39; pedido el 29-dic-2026)
+
+A Abraham le costaba saber, al cobrar, qué parte de sus pagos se queda en la tarjeta (débito), qué parte
+pasa a otra cuenta y qué parte en efectivo. Los "lugares" son sus **cuentas** (§5o): no hay etiquetas
+aparte que mantener.
+
+**Marcar** ("¿De dónde sale?"): cada gasto fijo sale de una cuenta (`recurring.account_id`; sin marcar,
+la principal) o se carga a una tarjeta de crédito (`recurring.debt_id`). Lo que abona a otra deuda solo
+elige cuenta y la sigue abonando. Se marca en el editor de fijos o todo de una vez en `PaySourcesScreen`:
+gastos fijos, compras con crédito de tienda y con qué cuenta se paga cada tarjeta. Solo cambia los
+próximos pagos.
+
+**Esquema v17** (migración en `onUpgrade`, sin borrar nada):
+
+```sql
+ALTER TABLE debts ADD COLUMN account_id INTEGER;  -- tarjeta: con qué cuenta se paga; NULL = la principal
+CREATE TABLE payment_marks(                       -- palomitas de lo que no es fijo
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,                             -- 'card' (estado de cuenta) | 'plan' (abonos de tienda)
+  ref_id INTEGER NOT NULL,                        -- card_cycles.id | plans.id
+  quincena TEXT NOT NULL,                         -- 'plan': su quincena; 'card': vacía
+  amount_cents INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(kind, ref_id, quincena)
+);
+```
+
+**Reparto** de una quincena (puro, `lib/state/placement.dart`, `placementFor`), por lugar:
+- Cada gasto fijo con su parte de la quincena (§5d); usa **la misma palomita** de Fijos. Lo que se carga
+  a una tarjeta de crédito se guarda en la cuenta con la que se paga esa tarjeta.
+- Los apartados fijos, en su cuenta de ahorro.
+- El estado de cuenta pendiente de cada tarjeta configurada, completo, en la quincena de su fecha
+  límite. Se le resta lo ya palomeado para los fijos cargados en ese corte (`alreadySetAside`), para no
+  pedir dos veces el mismo dinero; un pago parcial se toma primero de eso. Si el monto sube después de
+  palomearlo, falta la diferencia.
+- Los abonos de tienda sin registrar que caen en la quincena, completos.
+- Lo vencido sin pagar sale en la quincena que toca; una que ya pasó solo muestra sus fijos.
+- Orden: donde le pagan (`paydayAccountId`), las demás para gastar, ahorro y lo que no tiene cuenta.
+- **La quincena que toca** (`payQuincena`): la actual o, si le pagaron hasta 5 días antes, la siguiente.
+  Es la que abren Fijos y esta pantalla; al registrar un cobro vuelven a ella.
+
+**Pantalla "Separa tu dinero"** (`PlacementScreen`): "Te falta separar $X" con su barra y una tarjeta por
+lugar: cuánto y qué hacer ("Déjalo aquí", "Pásalo de BBVA débito", "Retíralo de BBVA débito") y sus pagos
+con palomita (mantener presionado un fijo anota otro monto). **Ya lo separé** palomea todo lo de ese lugar;
+en otra cuenta o en efectivo, **Ya lo pasé** / **Ya lo retiré** abre Transferir con todo puesto y
+palomea al guardar (así su saldo queda bien). A una de ahorro no se ofrece transferir: contaría como
+apartado. Palomear no registra gastos ni mueve lo libre. Sin cuentas, explica para qué agregarlas.
+
+**Entradas:** en la quincena de Fijos, "Cuánto dejar en cada lugar" con el resumen ("BBVA débito $434 ·
+Efectivo $3,000"); al registrar "Me pagaron", si hay algo por separar en dos lugares o más; y en "¿Qué
+quieres hacer?". En Fijos, cada pago que no sale de donde le pagan dice de dónde.
+
+**Otros:** al pagar una tarjeta, "Desde" trae su cuenta. Borrar o archivar una cuenta regresa a la
+principal los fijos, abonos y tarjetas que la usaban. Borrar una compra o una deuda borra sus palomitas;
+"Borrar todo" también. El respaldo JSON las incluye (uno de antes de la v17 se restaura igual).
+
 ## 6. Pantallas
 
 Barra inferior (`NavigationBar` con `PageView`; se desliza entre pestañas), desde la fase 18
@@ -1806,6 +1865,9 @@ con nombre, tipo, monto, categoría, frecuencia, primer pago, fecha de fin opcio
 
 **Suscripciones (desde Fijos y el índice de funciones, §5ah):** cuánto suman al mes y al año, y si
 alguna subió.
+
+**Separa tu dinero y ¿De dónde sale? (desde Fijos, al cobrar y el índice de funciones, §5ai):** cuánto va
+en cada cuenta y en efectivo, y marcar con qué se paga cada cosa.
 
 **Deudas (banda en Fijos, fase 3b):** arriba el total adeudado; por deuda: nombre, tipo, restante
 por cubrir, barra de avance, y según el tipo "faltan N pagos · termina en mayo 2027" o "usado 45 %
@@ -1871,7 +1933,7 @@ lib/
              card_stats.dart  reminders.dart  accounts.dart  plans.dart
              home_widget_data.dart  pc_page.dart  frequent.dart  compare.dart  goals.dart
              payoff.dart (plan de deudas)  calendar.dart  lendings.dart
-             subscriptions.dart
+             subscriptions.dart  placement.dart
              (puros salvo app_state)
   ui/        home_shell.dart (PageView de 4 pestañas)  theme.dart
              features.dart (índice de funciones, §5w)
@@ -1880,6 +1942,7 @@ lib/
                       money (Dinero), account, analysis + month_view, settings, debts_view
                       (banda), savings, goal, categories, debt_detail, debt_plan, card, afore,
                       pc, calendar, lending (Me deben), subscriptions,
+                      placement (Separa tu dinero), pay_sources (¿De dónde sale?),
                       features (¿Qué quieres hacer?)
              sheets/  txn_editor, payday_sheet, recurring_editor, debt_editor, category_editor,
                       card_cycle_sheet, account_editor, transfer_sheet, plan_sheet,
@@ -1887,7 +1950,7 @@ lib/
                       split_part_sheet
              widgets/ glass, collapsible_section, period_switcher, category_avatar,
                       category_picker, txn_tile, charts, common, payment_source_field,
-                      goal_widgets, payment_row, lock_gate
+                      goal_widgets, payment_row, set_aside_tile, lock_gate
 android/…/kotlin/…/  MainActivity.kt (canales)  LibreWidget.kt (widget)
 test/
 ```
@@ -2080,6 +2143,13 @@ varios años son pocos miles) y recarga después de cada cambio.
   el año; aviso con lo que subió solo en su primer cobro; el fijo creado desde la captura; respaldo y
   v15 sin la columna, migración v15→v16. Widgets: agregar, desde Fijos, el interruptor según la
   categoría, corregir un cobro pregunta por el precio (y no en uno viejo), letra grande.
+- Fase 39: separar el dinero: cada fijo a su lugar (sin marcar, a la principal; donde le pagan, primero;
+  lo de ahorro aparte), cuenta archivada; palomear un lugar es lo mismo que en Fijos y no crea
+  movimientos; estado de cuenta (su quincena, su cuenta, si sube, pagado, vencido, sin pedir otra vez
+  lo ya apartado, pago parcial); abonos de tienda; de cuenta a tarjeta y de vuelta, lo que abona a un
+  préstamo; la quincena que toca al cobrar antes; respaldo y v16 sin las palomitas; borrar; migración
+  v16→v17. Widgets: desde Fijos, "Ya lo retiré" con Transferir (y cerrarla sin guardar), marcar todo de
+  una vez, el editor, al cobrar, sin cuentas, letra grande.
 - Widget: la app arranca con BD en memoria en pantalla de teléfono
   (`tester.view.physicalSize = Size(1080, 2340)`, `devicePixelRatio = 2.75`), recorre las
   pestañas (y Fijos y Ajustes) y abre la hoja de captura **sin errores de desbordamiento**. Con BD usa
@@ -2183,6 +2253,7 @@ Trabaja una fase a la vez; al cerrar cada una, resume en 5 líneas qué quedó y
 | 36 | Me deben (§5af): esquema v14 | Pruebas de §8 en verde; migración v13→v14 sin pérdida |
 | 37 | Dividir un ticket en varias categorías (§5ag): esquema v15 | Pruebas de §8 en verde; migración v14→v15 sin pérdida |
 | 38 | Suscripciones (§5ah): esquema v16 | Pruebas de §8 en verde; migración v15→v16 sin pérdida |
+| 39 | Separar el dinero por cuenta y efectivo (§5ai): esquema v17 | Pruebas de §8 en verde; migración v16→v17 sin pérdida |
 
 Después de la fase 7, pídele a Abraham que use la app una semana y anote lo que le estorbe antes
 de agregar funciones nuevas.

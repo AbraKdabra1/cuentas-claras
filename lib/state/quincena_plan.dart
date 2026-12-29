@@ -131,6 +131,34 @@ DateTime? _previousPayment(Recurring r, DateTime due) {
   return list.isEmpty ? null : list.last;
 }
 
+/// Las palomitas de cada fijo, por quincena.
+Map<int, Map<String, SetAside>> marksByRecurring(Iterable<SetAside> marks) {
+  final out = <int, Map<String, SetAside>>{};
+  for (final s in marks) {
+    (out[s.recurringId] ??= {})[s.quincena] = s;
+  }
+  return out;
+}
+
+/// Lo palomeado para el pago de `due`: las quincenas que empiezan después del
+/// pago anterior y a más tardar ese día.
+int savedForPayment(
+  Recurring r,
+  DateTime due,
+  Map<String, SetAside> marksOfR, {
+  required int payDay,
+}) {
+  final prev = _previousPayment(r, due);
+  var saved = 0;
+  for (final m in marksOfR.values) {
+    final start = Quincena.fromKey(m.quincena, payDay: payDay)?.start;
+    if (start == null || start.isAfter(due)) continue;
+    if (prev != null && !start.isAfter(prev)) continue;
+    saved += m.amountCents;
+  }
+  return saved;
+}
+
 PaymentProgress _progress(
   Recurring r,
   Quincena q,
@@ -139,14 +167,7 @@ PaymentProgress _progress(
   Map<String, SetAside> marksOfR,
   DateTime today,
 ) {
-  final prev = _previousPayment(r, due);
-  var saved = 0;
-  for (final m in marksOfR.values) {
-    final start = Quincena.fromKey(m.quincena, payDay: q.payDay)?.start;
-    if (start == null || start.isAfter(due)) continue;
-    if (prev != null && !start.isAfter(prev)) continue;
-    saved += m.amountCents;
-  }
+  final saved = savedForPayment(r, due, marksOfR, payDay: q.payDay);
   // Quincenas que quedan hasta el pago; la vista cuenta si no está palomeada.
   var left = marksOfR.containsKey(q.key) ? 0 : 1;
   for (var x = q.next; !x.start.isAfter(due); x = x.next) {
@@ -174,10 +195,7 @@ QuincenaPlan quincenaPlan(
   required Iterable<SetAside> setAsides,
   required DateTime today,
 }) {
-  final marks = <int, Map<String, SetAside>>{};
-  for (final s in setAsides) {
-    (marks[s.recurringId] ??= {})[s.quincena] = s;
-  }
+  final marks = marksByRecurring(setAsides);
 
   final items = <QuincenaItem>[];
   for (final r in recurring) {

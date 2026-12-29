@@ -9,6 +9,8 @@ import 'package:cuentas_claras/ui/screens/debt_plan_screen.dart';
 import 'package:cuentas_claras/ui/screens/features_screen.dart';
 import 'package:cuentas_claras/ui/screens/money_screen.dart';
 import 'package:cuentas_claras/ui/screens/movements_screen.dart';
+import 'package:cuentas_claras/ui/screens/pay_sources_screen.dart';
+import 'package:cuentas_claras/ui/screens/placement_screen.dart';
 import 'package:cuentas_claras/ui/screens/recurring_screen.dart';
 import 'package:cuentas_claras/ui/screens/savings_screen.dart';
 import 'package:cuentas_claras/ui/screens/settings_screen.dart';
@@ -139,6 +141,8 @@ void main() {
         'Pagos fijos': find.byType(RecurringScreen),
         'Agregar un pago fijo': find.byType(RecurringEditorSheet),
         'Apartar para mis pagos de la quincena': find.byType(RecurringScreen),
+        'Separar mi dinero': find.byType(PlacementScreen),
+        'De dónde sale cada pago': find.byType(PaySourcesScreen),
         'Mis tarjetas y deudas': find.byType(MoneyScreen),
         'Plan para salir de deudas': find.byType(DebtPlanScreen),
         'Crédito de Mercado Libre o de tienda': find.byType(DebtEditorSheet),

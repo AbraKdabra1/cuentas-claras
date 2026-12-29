@@ -593,6 +593,7 @@ class Repository {
   /// (desligados) salvo que `deleteTxns`.
   Future<void> deletePlan(int id, {bool deleteTxns = false}) {
     return db.transaction((tx) async {
+      await _deleteMarks(tx, PaymentMarkKind.plan, id);
       if (deleteTxns) {
         await tx.delete('txns', where: 'plan_id = ?', whereArgs: [id]);
       } else {
@@ -675,6 +676,14 @@ class Repository {
         );
       }
       await tx.delete('debt_moves', where: 'debt_id = ?', whereArgs: [id]);
+      for (final r in await tx.query(
+        'card_cycles',
+        columns: ['id'],
+        where: 'debt_id = ?',
+        whereArgs: [id],
+      )) {
+        await _deleteMarks(tx, PaymentMarkKind.card, r['id']! as int);
+      }
       await tx.delete('card_cycles', where: 'debt_id = ?', whereArgs: [id]);
       // Sus compras a meses o abonos (§5p); sus gastos quedan desligados.
       final plans = await tx.query(
@@ -684,6 +693,7 @@ class Repository {
         whereArgs: [id],
       );
       for (final r in plans) {
+        await _deleteMarks(tx, PaymentMarkKind.plan, r['id']! as int);
         await tx.update(
           'txns',
           {'plan_id': null},
@@ -859,8 +869,8 @@ class Repository {
   }
 
   /// Borra la cuenta o, si tiene movimientos, la archiva (y deja de ser la
-  /// principal). Los fijos que la usaban pasan a la principal. Devuelve
-  /// `true` si se archivó.
+  /// principal). Los fijos, abonos y tarjetas que se pagaban con ella pasan a
+  /// la principal. Devuelve `true` si se archivó.
   Future<bool> deleteOrArchiveAccount(int id) => db.transaction((tx) async {
     final inUse = await _accountInUse(tx, id);
     if (inUse) {
@@ -873,9 +883,14 @@ class Repository {
     } else {
       await tx.delete('accounts', where: 'id = ?', whereArgs: [id]);
     }
-    for (final column in ['account_id', 'to_account_id']) {
+    for (final (table, column) in [
+      ('recurring', 'account_id'),
+      ('recurring', 'to_account_id'),
+      ('plans', 'account_id'),
+      ('debts', 'account_id'),
+    ]) {
       await tx.update(
-        'recurring',
+        table,
         {column: null},
         where: '$column = ?',
         whereArgs: [id],
@@ -1049,6 +1064,52 @@ class Repository {
     'set_asides',
     where: 'recurring_id = ? AND quincena = ?',
     whereArgs: [recurringId, quincena],
+  );
+
+  // ---------------------------- palomitas de otros pagos (§5ai)
+
+  Future<List<PaymentMark>> getPaymentMarks() async {
+    final rows = await db.query('payment_marks', orderBy: 'id');
+    return rows.map(PaymentMark.fromMap).toList();
+  }
+
+  /// Palomea varios pagos de una vez, todos o ninguno: los fijos en
+  /// `set_asides` y los demás en `payment_marks`. Si alguno ya estaba,
+  /// reemplaza su monto.
+  Future<void> markAll({
+    Iterable<SetAside> fixed = const [],
+    Iterable<PaymentMark> others = const [],
+  }) => db.transaction((tx) async {
+    for (final s in fixed) {
+      await tx.insert(
+        'set_asides',
+        s.toMap()..remove('id'),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    for (final m in others) {
+      await tx.insert(
+        'payment_marks',
+        m.toMap()..remove('id'),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+  });
+
+  Future<void> unmarkPayment(PaymentMark m) => db.delete(
+    'payment_marks',
+    where: 'kind = ? AND ref_id = ? AND quincena = ?',
+    whereArgs: [m.kind.code, m.refId, m.quincena],
+  );
+
+  static Future<void> _deleteMarks(
+    DatabaseExecutor tx,
+    PaymentMarkKind kind,
+    int refId,
+  ) => tx.delete(
+    'payment_marks',
+    where: 'kind = ? AND ref_id = ?',
+    whereArgs: [kind.code, refId],
   );
 
   // -------------------------------------------------------- periodos (§5f)
@@ -1253,6 +1314,7 @@ class Repository {
     'goals',
     'lendings',
     'lending_moves',
+    'payment_marks',
   ];
   static const backupFormat = 'cuentas_claras_backup';
   static const backupFormatVersion = 1;
@@ -1313,6 +1375,8 @@ class Repository {
       // Los de antes de la v14 no traen a quién le prestó: queda vacío.
       data['lendings']!.forEach(Lending.fromMap);
       data['lending_moves']!.forEach(LendingMove.fromMap);
+      // Los de antes de la v17 no traen estas palomitas: quedan vacías.
+      data['payment_marks']!.forEach(PaymentMark.fromMap);
     } catch (e) {
       throw BackupException('El respaldo está dañado o incompleto.');
     }

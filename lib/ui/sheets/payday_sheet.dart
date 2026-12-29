@@ -6,6 +6,7 @@ import '../../core/money.dart';
 import '../../core/periods.dart';
 import '../../data/models.dart';
 import '../../state/app_state.dart';
+import '../screens/placement_screen.dart';
 import '../theme.dart';
 import '../widgets/account_widgets.dart';
 import '../widgets/common.dart';
@@ -16,8 +17,20 @@ typedef _Registered = ({Period opened, Period? closed});
 
 /// "Me pagaron" (CLAUDE.md §5f): pide monto y fecha y registra el cobro. Si
 /// el periodo que se cerró tuvo sobrante, pregunta si pasa al nuevo o se
-/// manda a ahorro; si faltó, avisa que se descuenta del nuevo.
+/// manda a ahorro; si faltó, avisa que se descuenta del nuevo. Después, si
+/// hay dinero que repartir en varios lugares, abre Separa tu dinero (§5ai).
 Future<void> showPaydaySheet(BuildContext context) async {
+  final state = AppScope.read(context);
+  final navigator = Navigator.of(context);
+  final opened = await _registerPayday(context);
+  // Un cobro viejo no: ese dinero ya se repartió.
+  if (opened == null || state.openPeriod?.id != opened.id) return;
+  final p = state.placementOf(state.quincena);
+  if (p.pending == 0 || p.groups.length < 2 || !navigator.mounted) return;
+  await openPlacement(navigator.context);
+}
+
+Future<Period?> _registerPayday(BuildContext context) async {
   final state = AppScope.read(context);
   final messenger = ScaffoldMessenger.of(context);
   // El botón que abrió la hoja puede desaparecer al guardar (el aviso "¿Ya
@@ -31,24 +44,24 @@ Future<void> showPaydaySheet(BuildContext context) async {
     context: context,
     builder: (_) => const PaydaySheet(),
   );
-  if (result == null) return;
+  if (result == null) return null;
   final closed = result.closed;
   final carry = result.opened.carryCents;
   if (closed == null) {
     say('Cobro registrado: empieza tu periodo.');
-    return;
+    return result.opened;
   }
   if (carry < 0) {
     say(
       'Cobro registrado. Faltaron ${formatMoney(-carry)} del periodo '
       'anterior: se descuentan de este.',
     );
-    return;
+    return result.opened;
   }
   // Sin sobrante no hay nada que preguntar (y sin pregunta, se pasa).
   if (carry == 0 || !navigator.mounted) {
     say('Cobro registrado: empieza un periodo nuevo.');
-    return;
+    return result.opened;
   }
   final choice = await showDialog<_LeftoverChoice>(
     context: navigator.context,
@@ -72,6 +85,7 @@ Future<void> showPaydaySheet(BuildContext context) async {
       await state.carryLeftover(closed);
       say('${formatMoney(carry)} pasaron a tu nuevo periodo.');
   }
+  return result.opened;
 }
 
 /// Hoja para registrar un cobro: monto (sugiere el del último) y fecha.

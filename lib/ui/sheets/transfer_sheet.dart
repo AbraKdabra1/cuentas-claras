@@ -14,31 +14,41 @@ import '../widgets/form_fields.dart';
 import '../widgets/glass.dart';
 import '../widgets/goal_widgets.dart';
 
-/// Abre "Transferir" entre dos cuentas (§5o), con la de origen ya elegida si
-/// se da.
-Future<void> showTransferSheet(BuildContext context, {Account? from}) async {
+/// Abre "Transferir" entre dos cuentas (§5o), con la de origen, la de destino
+/// y el monto ya puestos si se dan. Devuelve `true` si se registró.
+Future<bool> showTransferSheet(
+  BuildContext context, {
+  Account? from,
+  Account? to,
+  int? cents,
+}) async {
   final messenger = ScaffoldMessenger.of(context);
   final message = await showGlassSheet<String>(
     context: context,
-    builder: (_) => TransferSheet(from: from),
+    builder: (_) => TransferSheet(from: from, to: to, cents: cents),
   );
-  if (message == null) return;
+  if (message == null) return false;
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(message)));
+  return true;
 }
 
 class TransferSheet extends StatefulWidget {
-  const TransferSheet({super.key, this.from});
+  const TransferSheet({super.key, this.from, this.to, this.cents});
 
   final Account? from;
+  final Account? to;
+  final int? cents;
 
   @override
   State<TransferSheet> createState() => _TransferSheetState();
 }
 
 class _TransferSheetState extends State<TransferSheet> {
-  final _amount = TextEditingController();
+  late final _amount = TextEditingController(
+    text: widget.cents == null ? '' : formatMoneyInput(widget.cents!),
+  );
   final _note = TextEditingController();
   int? _fromId;
   int? _toId;
@@ -61,6 +71,7 @@ class _TransferSheetState extends State<TransferSheet> {
     _fromId = widget.from?.id ?? state.mainAccount?.id ?? accounts.firstOrNull?.id;
     // Por defecto, a la primera de ahorro (o a otra cualquiera).
     _toId =
+        widget.to?.id ??
         accounts.where((a) => a.type.isSaving && a.id != _fromId).firstOrNull?.id ??
         accounts.where((a) => a.id != _fromId).firstOrNull?.id;
   }
@@ -129,7 +140,8 @@ class _TransferSheetState extends State<TransferSheet> {
         AmountField(
           key: const ValueKey('transfer-amount'),
           controller: _amount,
-          autofocus: true,
+          // Con el monto puesto basta con guardar: sin teclado encima.
+          autofocus: widget.cents == null,
           color: context.appColors.saving,
           errorText: _amountError,
           onChanged: (_) {

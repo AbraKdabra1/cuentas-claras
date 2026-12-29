@@ -704,6 +704,38 @@ void main() {
     await repo.close();
   });
 
+  test('migrar v16 → v17: deudas y palomitas siguen igual', () async {
+    final v16 = await openAppDatabase(
+      factory: databaseFactoryFfi,
+      path: path,
+      version: 16,
+    );
+    await v16.insert('debts', {
+      'name': 'BBVA Azul',
+      'type': 'card',
+      'opening_cents': 0,
+      'opening_date': '2026-10-31',
+      'cut_day': 12,
+    });
+    await v16.insert('set_asides', {
+      'recurring_id': 1,
+      'quincena': '2026-12-1',
+      'amount_cents': 25000,
+      'created_at': '2026-12-15T10:00:00.000',
+    });
+    final before = await totals(v16);
+    await v16.close();
+
+    final repo = await Repository.open(factory: databaseFactoryFfi, path: path);
+    expect(await repo.db.getVersion(), kDbVersion);
+    expect(await totals(repo.db), before);
+    final card = (await repo.getDebts()).single;
+    expect((card.cutDay, card.accountId), (12, null));
+    expect((await repo.getSetAsides()).single.amountCents, 25000);
+    expect(await repo.getPaymentMarks(), isEmpty);
+    await repo.close();
+  });
+
   test('una BD nueva y una migrada tienen el mismo esquema', () async {
     final old = await openAppDatabase(
       factory: databaseFactoryFfi,

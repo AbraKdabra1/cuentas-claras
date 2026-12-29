@@ -344,6 +344,7 @@ class _DebtEditorSheetState extends State<DebtEditorSheet> {
       rateBp: rate,
       catBp: cat,
       payCents: old?.payCents,
+      accountId: old?.accountId,
     );
     final CardStatement? lastStatement = lastCut == null
         ? null
